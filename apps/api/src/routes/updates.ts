@@ -11,17 +11,69 @@ import { MAINTENANCE_FLAG_PATH } from '../middlewares/maintenance.js';
 import { sendError, sendOk } from '../lib/response.js';
 
 const execFileAsync = promisify(execFile);
-const LOCK_FILE_PATH = path.resolve(process.cwd(), 'tmp', 'update.lock');
 const CURRENT_VERSION = '0.1.0';
+const DEFAULT_REPO_URL = 'https://github.com/gustavoturbo62-cmyk/FastLine-ISP.git';
+
+function resolveRepoRoot(): string {
+  const cwd = process.cwd();
+  if (fs.existsSync(path.join(cwd, 'package.json')) && fs.existsSync(path.join(cwd, 'apps', 'api'))) {
+    return cwd;
+  }
+  const parent2 = path.resolve(cwd, '../..');
+  if (fs.existsSync(path.join(parent2, 'apps', 'api'))) {
+    return parent2;
+  }
+  return cwd;
+}
+
+const REPO_ROOT = resolveRepoRoot();
+const LOCK_FILE_PATH = path.join(REPO_ROOT, 'tmp', 'update.lock');
+
+async function getCurrentCommitSha(): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync('git', ['rev-parse', '--short=7', 'HEAD'], {
+      cwd: REPO_ROOT,
+    });
+    const sha = stdout.trim();
+    return sha || null;
+  } catch {
+    return null;
+  }
+}
+
+function parseGitHubRepo(url: string): { owner: string; repo: string } | null {
+  const match = url.match(/github\.com[:/]([^/]+)\/([^/.]+)/i);
+  if (!match) return null;
+  return { owner: match[1], repo: match[2] };
+}
+
+function copyDirRecursive(src: string, dest: string) {
+  if (!fs.existsSync(src)) return;
+  fs.mkdirSync(dest, { recursive: true });
+  for (const entry of fs.readdirSync(dest)) {
+    fs.rmSync(path.join(dest, entry), { recursive: true, force: true });
+  }
+  fs.cpSync(src, dest, { recursive: true });
+}
 
 export const updatesRouter = Router();
 
+// Prevent browser HTTP 304 stale caching on updater endpoints
+updatesRouter.use((_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  next();
+});
+
 // Status endpoint remains accessible during maintenance mode
-updatesRouter.get('/status', (_req, res) => {
+updatesRouter.get('/status', async (_req, res) => {
+  const currentSha = await getCurrentCommitSha();
   return sendOk(res, {
     updating: fs.existsSync(LOCK_FILE_PATH),
     maintenance: fs.existsSync(MAINTENANCE_FLAG_PATH),
     currentVersion: CURRENT_VERSION,
+    currentSha,
   });
 });
 
@@ -39,14 +91,6 @@ const updateConfigSchema = z.object({
   autoBackupDb: z.boolean().default(true),
   runMigrations: z.boolean().default(false),
 });
-
-function parseGitHubRepo(url: string): { owner: string; repo: string } | null {
-  const match = url.match(/github\.com[:/]([^/]+)\/([^/.]+)/i);
-  if (!match) return null;
-  return { owner: match[1], repo: match[2] };
-}
-
-const DEFAULT_REPO_URL = 'https://github.com/gustavoturbo62-cmyk/FastLine-ISP.git';
 
 updatesRouter.get('/config', async (_req, res) => {
   const cfg = await prisma.systemUpdateConfig.findUnique({ where: { id: 'default' } });
@@ -75,7 +119,7 @@ updatesRouter.put('/config', async (req, res) => {
   const saved = await prisma.systemUpdateConfig.upsert({
     where: { id: 'default' },
     update: {
-      repoUrl: d.repoUrl,
+      repoUrl: d.repoUrl || DEFAULT_REPO_URL,
       branch: d.branch,
       strategy: d.strategy,
       autoBackupDb: d.autoBackupDb,
@@ -84,7 +128,7 @@ updatesRouter.put('/config', async (req, res) => {
     },
     create: {
       id: 'default',
-      repoUrl: d.repoUrl,
+      repoUrl: d.repoUrl || DEFAULT_REPO_URL,
       branch: d.branch,
       strategy: d.strategy,
       autoBackupDb: d.autoBackupDb,
@@ -104,12 +148,18 @@ updatesRouter.put('/config', async (req, res) => {
 
 updatesRouter.get('/check', async (_req, res) => {
   const cfg = await prisma.systemUpdateConfig.findUnique({ where: { id: 'default' } });
-  const repoInfo = parseGitHubRepo(cfg?.repoUrl || DEFAULT_REPO_URL);
+  const repoUrl = cfg?.repoUrl || DEFAULT_REPO_URL;
+  const branch = cfg?.branch || 'main';
+  const strategy = cfg?.strategy || 'git_pull';
+  const repoInfo = parseGitHubRepo(repoUrl);
+  const currentSha = await getCurrentCommitSha();
 
   if (!repoInfo) {
     return sendOk(res, {
       currentVersion: CURRENT_VERSION,
-      latestVersion: CURRENT_VERSION,
+      currentSha,
+      latestVersion: currentSha ?? CURRENT_VERSION,
+      latestSha: currentSha,
       hasUpdate: false,
       configured: false,
       message: 'Configura la URL del repositorio de GitHub para verificar nuevas versiones.',
@@ -126,15 +176,17 @@ updatesRouter.get('/check', async (_req, res) => {
     }
 
     const endpoint =
-      cfg?.strategy === 'release'
+      strategy === 'release'
         ? `https://api.github.com/repos/${repoInfo.owner}/${repoInfo.repo}/releases/latest`
-        : `https://api.github.com/repos/${repoInfo.owner}/${repoInfo.repo}/commits/${encodeURIComponent(cfg?.branch ?? 'main')}`;
+        : `https://api.github.com/repos/${repoInfo.owner}/${repoInfo.repo}/commits/${encodeURIComponent(branch)}`;
 
-    const resp = await fetch(endpoint, { headers });
+    const resp = await fetch(endpoint, { headers, signal: AbortSignal.timeout(8000) });
     if (!resp.ok) {
       return sendOk(res, {
         currentVersion: CURRENT_VERSION,
-        latestVersion: CURRENT_VERSION,
+        currentSha,
+        latestVersion: currentSha ?? CURRENT_VERSION,
+        latestSha: currentSha,
         hasUpdate: false,
         configured: true,
         message: `GitHub API devolvió HTTP ${resp.status}. Verifica la URL, rama o token.`,
@@ -145,20 +197,41 @@ updatesRouter.get('/check', async (_req, res) => {
       tag_name?: string;
       body?: string;
       sha?: string;
-      commit?: { message?: string };
+      commit?: { message?: string; author?: { date?: string } };
+      published_at?: string;
     };
 
-    const latestVersion =
-      cfg?.strategy === 'release'
-        ? data.tag_name ?? CURRENT_VERSION
-        : (data.sha ?? '').slice(0, 7) || CURRENT_VERSION;
+    if (strategy === 'release') {
+      const latestTag = (data.tag_name ?? CURRENT_VERSION).replace(/^v/i, '');
+      return sendOk(res, {
+        currentVersion: CURRENT_VERSION,
+        currentSha,
+        latestVersion: latestTag,
+        latestSha: null,
+        hasUpdate: latestTag !== CURRENT_VERSION,
+        configured: true,
+        changelog: data.body ?? 'Sin notas de versión.',
+        publishedAt: data.published_at ?? null,
+      });
+    }
+
+    const latestSha = (data.sha ?? '').slice(0, 7) || null;
+    const hasUpdate = Boolean(latestSha && currentSha ? latestSha !== currentSha : false);
 
     return sendOk(res, {
       currentVersion: CURRENT_VERSION,
-      latestVersion,
-      hasUpdate: latestVersion !== CURRENT_VERSION,
+      currentSha,
+      latestVersion: latestSha ?? CURRENT_VERSION,
+      latestSha,
+      hasUpdate,
       configured: true,
-      changelog: data.body ?? data.commit?.message ?? 'Sin notas de versión.',
+      changelog: data.commit?.message ?? 'Sin notas de versión.',
+      publishedAt: data.commit?.author?.date ?? null,
+      message: currentSha
+        ? hasUpdate
+          ? `Nueva actualización disponible (${currentSha} → ${latestSha}).`
+          : `Tu sistema ya está actualizado en el último commit (${currentSha}).`
+        : 'Este directorio aún no está vinculado a Git.',
     });
   } catch (err) {
     return sendError(
@@ -176,24 +249,21 @@ updatesRouter.post('/apply', async (req, res) => {
   }
 
   const cfg = await prisma.systemUpdateConfig.findUnique({ where: { id: 'default' } });
-  const repoUrl = cfg?.repoUrl || DEFAULT_REPO_URL;
   const branch = cfg?.branch || 'main';
   const strategy = cfg?.strategy || 'git_pull';
   const autoBackupDb = cfg?.autoBackupDb ?? true;
   const runMigrations = cfg?.runMigrations ?? false;
-  if (!repoUrl) {
-    return sendError(res, 400, 'NOT_CONFIGURED', 'Configura primero el repositorio de GitHub.');
-  }
 
   fs.mkdirSync(path.dirname(LOCK_FILE_PATH), { recursive: true });
   fs.writeFileSync(LOCK_FILE_PATH, new Date().toISOString());
   fs.writeFileSync(MAINTENANCE_FLAG_PATH, new Date().toISOString());
 
+  const fromSha = await getCurrentCommitSha();
   const logEntry = await prisma.systemUpdateLog.create({
     data: {
       triggeredById: req.auth!.sub,
-      fromVersion: CURRENT_VERSION,
-      toVersion: strategy === 'release' ? 'latest-release' : branch,
+      fromVersion: fromSha ? `${CURRENT_VERSION} · ${fromSha}` : CURRENT_VERSION,
+      toVersion: branch,
       status: 'RUNNING',
       outputLog: `[${new Date().toISOString()}] Iniciando actualización segura (${strategy})...\n`,
     },
@@ -202,63 +272,121 @@ updatesRouter.post('/apply', async (req, res) => {
   const logs: string[] = [];
   let backupPath: string | null = null;
   let previousSha: string | null = null;
+  let toSha: string | null = fromSha;
+
+  const pushLog = (line: string) => {
+    logs.push(`[${new Date().toLocaleTimeString('es-PE', { hour12: false })}] ${line}`);
+  };
 
   try {
+    // 1. Optional PostgreSQL backup (read-only dump — never modifies data)
     if (autoBackupDb && process.env.DATABASE_URL) {
-      const backupsDir = path.resolve(process.cwd(), process.env.BACKUPS_DIR ?? './backups');
+      const backupsDir = path.resolve(REPO_ROOT, 'apps', 'api', 'backups');
       fs.mkdirSync(backupsDir, { recursive: true });
       backupPath = path.join(backupsDir, `pre-update-${Date.now()}.sql`);
       try {
         await execFileAsync('pg_dump', [process.env.DATABASE_URL, '-f', backupPath]);
-        logs.push(`Backup PostgreSQL creado en ${backupPath}`);
+        pushLog(`Backup PostgreSQL creado: ${path.basename(backupPath)}`);
       } catch (dumpErr) {
-        logs.push(
-          `Aviso: pg_dump no disponible en este entorno (${dumpErr instanceof Error ? dumpErr.message : 'error'}).`,
+        pushLog(
+          `Aviso: pg_dump no disponible (${dumpErr instanceof Error ? dumpErr.message : 'error'}).`,
         );
       }
     }
 
+    // 2. Pull latest code (never touches .env, uploads/, backups/ or DB)
     if (strategy === 'git_pull') {
-      const { stdout: shaOut } = await execFileAsync('git', ['rev-parse', 'HEAD']);
+      const { stdout: shaOut } = await execFileAsync('git', ['rev-parse', '--short=7', 'HEAD'], {
+        cwd: REPO_ROOT,
+      });
       previousSha = shaOut.trim();
-      logs.push(`Commit previo registrado para rollback: ${previousSha}`);
-      await execFileAsync('git', ['fetch', 'origin', branch]);
-      await execFileAsync('git', ['reset', '--hard', `origin/${branch}`]);
-      logs.push(`Código actualizado a origin/${branch}`);
-    } else {
-      logs.push('Estrategia release precompilado lista: verifica artifact SHA-256 antes del swap.');
+      pushLog(`Commit previo (rollback): ${previousSha}`);
+
+      await execFileAsync('git', ['fetch', 'origin', branch], { cwd: REPO_ROOT });
+      await execFileAsync('git', ['reset', '--hard', `origin/${branch}`], { cwd: REPO_ROOT });
+
+      const { stdout: nextShaOut } = await execFileAsync('git', ['rev-parse', '--short=7', 'HEAD'], {
+        cwd: REPO_ROOT,
+      });
+      toSha = nextShaOut.trim();
+      pushLog(`Código actualizado a origin/${branch} (${toSha})`);
     }
 
+    // 3. Optional additive Prisma schema push (NEVER --accept-data-loss)
     if (runMigrations) {
-      await execFileAsync('npx', ['prisma', 'migrate', 'deploy']);
-      logs.push('Migraciones aditivas aplicadas con prisma migrate deploy.');
+      await execFileAsync('npx', ['--workspace=@fastline/api', 'prisma', 'db', 'push', '--skip-generate'], {
+        cwd: REPO_ROOT,
+      });
+      pushLog('Esquema Prisma sincronizado de forma aditiva (sin pérdida de datos).');
     } else {
-      logs.push('Modo solo código: base de datos PostgreSQL intacta.');
+      pushLog('Modo solo código: base de datos PostgreSQL intacta.');
+    }
+
+    // 4. Rebuild production bundles
+    pushLog('Compilando paquetes de producción (npm run build)...');
+    await execFileAsync('npm', ['run', 'build'], {
+      cwd: REPO_ROOT,
+      timeout: 180_000,
+    });
+    pushLog('Compilación completada correctamente.');
+
+    // 5. Publish static bundles to Nginx root if on VPS
+    const vpsWebRoot = '/var/www/fastline/web';
+    const vpsAdminRoot = '/var/www/fastline/admin';
+    if (fs.existsSync(vpsWebRoot) && fs.existsSync(path.join(REPO_ROOT, 'apps/web/dist'))) {
+      copyDirRecursive(path.join(REPO_ROOT, 'apps/web/dist'), vpsWebRoot);
+      pushLog('Frontend web publicado en /var/www/fastline/web');
+    }
+    if (fs.existsSync(vpsAdminRoot) && fs.existsSync(path.join(REPO_ROOT, 'apps/admin/dist'))) {
+      copyDirRecursive(path.join(REPO_ROOT, 'apps/admin/dist'), vpsAdminRoot);
+      pushLog('Panel admin publicado en /var/www/fastline/admin');
     }
 
     await prisma.systemUpdateLog.update({
       where: { id: logEntry.id },
       data: {
         status: 'SUCCESS',
+        toVersion: toSha ? `${CURRENT_VERSION} · ${toSha}` : branch,
         backupPath,
         outputLog: logs.join('\n'),
         finishedAt: new Date(),
       },
     });
 
-    return sendOk(res, { id: logEntry.id, status: 'SUCCESS', logs });
+    // Clear lock files before reloading PM2
+    if (fs.existsSync(LOCK_FILE_PATH)) fs.unlinkSync(LOCK_FILE_PATH);
+    if (fs.existsSync(MAINTENANCE_FLAG_PATH)) fs.unlinkSync(MAINTENANCE_FLAG_PATH);
+
+    // Trigger graceful PM2 reload after sending HTTP response (only in production VPS)
+    if (process.env.NODE_ENV === 'production') {
+      const reloadTimer = setTimeout(() => {
+        execFile('pm2', ['reload', 'fastline-api', '--update-env'], { cwd: REPO_ROOT }, () => {
+          // ignore if pm2 is unavailable
+        });
+      }, 1200);
+      reloadTimer.unref?.();
+    }
+
+    return sendOk(res, {
+      id: logEntry.id,
+      status: 'SUCCESS',
+      fromSha: previousSha,
+      toSha,
+      logs,
+      reloading: process.env.NODE_ENV === 'production',
+    });
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : 'Error durante la actualización';
-    logs.push(`ERROR: ${errMsg}`);
+    pushLog(`ERROR: ${errMsg}`);
     let finalStatus: 'FAILED' | 'ROLLED_BACK' = 'FAILED';
 
     if (previousSha) {
       try {
-        await execFileAsync('git', ['reset', '--hard', previousSha]);
-        logs.push(`Rollback automático ejecutado a ${previousSha}`);
+        await execFileAsync('git', ['reset', '--hard', previousSha], { cwd: REPO_ROOT });
+        pushLog(`Rollback automático ejecutado a ${previousSha}`);
         finalStatus = 'ROLLED_BACK';
       } catch {
-        logs.push('No se pudo completar el rollback automático.');
+        pushLog('No se pudo completar el rollback automático.');
       }
     }
 
@@ -272,7 +400,7 @@ updatesRouter.post('/apply', async (req, res) => {
       },
     });
 
-    return sendError(res, 500, 'UPDATE_FAILED', errMsg, { status: finalStatus, logs });
+    return sendError(res, 500, 'UPDATE_FAILED', errMsg, { logs });
   } finally {
     if (fs.existsSync(LOCK_FILE_PATH)) fs.unlinkSync(LOCK_FILE_PATH);
     if (fs.existsSync(MAINTENANCE_FLAG_PATH)) fs.unlinkSync(MAINTENANCE_FLAG_PATH);
@@ -282,7 +410,7 @@ updatesRouter.post('/apply', async (req, res) => {
 updatesRouter.get('/logs', async (_req, res) => {
   const logs = await prisma.systemUpdateLog.findMany({
     orderBy: { startedAt: 'desc' },
-    take: 25,
+    take: 50,
     include: { triggeredBy: { select: { fullName: true, email: true } } },
   });
   return sendOk(res, logs);
