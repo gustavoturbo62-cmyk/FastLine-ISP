@@ -1,0 +1,565 @@
+import { useMemo, useState, type ReactNode } from 'react';
+import {
+  Search,
+  Download,
+  ChevronLeft,
+  ChevronRight,
+  ChevronDown,
+  ChevronUp,
+  ArrowUpDown,
+} from 'lucide-react';
+import type { TableStyle } from '@fastline/shared';
+import { useSystemConfig } from '../providers/SystemConfigProvider.js';
+import { NO_AUTOFILL_INPUT_PROPS } from '../lib/noAutofill.js';
+
+export interface TableColumn<T> {
+  key: string;
+  label: string;
+  sortable?: boolean;
+  align?: 'left' | 'right' | 'center';
+  render?: (row: T) => ReactNode;
+  csvValue?: (row: T) => string;
+}
+
+interface GlobalDataTableProps<T extends { id: string }> {
+  rows: T[];
+  columns: TableColumn<T>[];
+  loading?: boolean;
+  emptyMessage?: string;
+  searchPlaceholder?: string;
+  styleOverride?: TableStyle;
+  csvFilename?: string;
+  pageSize?: number;
+  /** Optional inline filters rendered next to the search bar (e.g. Role/Status selects) */
+  toolbarFilters?: ReactNode;
+  /** Optional primary action rendered at the right end of the toolbar */
+  toolbarAction?: ReactNode;
+  /** Show or hide CSV export button (default: true) */
+  showCsv?: boolean;
+  /** How many fields stay visible before collapsing extra info on mobile cards (default: 3) */
+  mobileVisibleFields?: number;
+  /** Automatically collapse cards on mobile when they have many columns or long text (default: true) */
+  mobileAutoCollapse?: boolean;
+  /** Override mobile layout mode ('stacked-cards' | 'collapsible-rows') */
+  mobileLayoutOverride?: 'stacked-cards' | 'collapsible-rows';
+}
+
+function getRawCellText<T>(row: T, col: TableColumn<T>): string {
+  if (col.csvValue) return col.csvValue(row);
+  const raw = (row as Record<string, unknown>)[col.key];
+  if (raw === null || raw === undefined) return '';
+  return String(raw);
+}
+
+/** Builds compact numbered pagination list like [1, 2, 3, '...', 8] */
+function buildPageNumbers(current: number, total: number): Array<number | 'ellipsis'> {
+  if (total <= 5) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+  const pages: Array<number | 'ellipsis'> = [1];
+  const start = Math.max(2, current - 1);
+  const end = Math.min(total - 1, current + 1);
+
+  if (start > 2) pages.push('ellipsis');
+  for (let i = start; i <= end; i++) pages.push(i);
+  if (end < total - 1) pages.push('ellipsis');
+  pages.push(total);
+  return pages;
+}
+
+export function GlobalDataTable<T extends { id: string }>({
+  rows,
+  columns,
+  loading = false,
+  emptyMessage = 'No hay registros para mostrar.',
+  searchPlaceholder = 'Buscar...',
+  styleOverride,
+  csvFilename = 'export.csv',
+  pageSize = 8,
+  toolbarFilters,
+  toolbarAction,
+  showCsv = true,
+  mobileVisibleFields = 3,
+  mobileAutoCollapse = true,
+  mobileLayoutOverride,
+}: GlobalDataTableProps<T>) {
+  const { appearance } = useSystemConfig();
+  const activeStyle = styleOverride ?? appearance.tableStyle;
+  const mobileLayout = mobileLayoutOverride ?? appearance.tableMobileLayout;
+
+  const [query, setQuery] = useState('');
+  const [sortKey, setSortKey] = useState<string | null>(null);
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const [page, setPage] = useState(1);
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    let list = rows;
+    if (q) {
+      list = rows.filter((r) =>
+        columns.some((col) => getRawCellText(r, col).toLowerCase().includes(q)),
+      );
+    }
+    if (sortKey) {
+      list = [...list].sort((a, b) => {
+        const av = String((a as Record<string, unknown>)[sortKey] ?? '');
+        const bv = String((b as Record<string, unknown>)[sortKey] ?? '');
+        return sortDir === 'asc' ? av.localeCompare(bv) : bv.localeCompare(av);
+      });
+    }
+    return list;
+  }, [rows, columns, query, sortKey, sortDir]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const startIdx = (safePage - 1) * pageSize;
+  const paged = filtered.slice(startIdx, startIdx + pageSize);
+  const rangeStart = filtered.length === 0 ? 0 : startIdx + 1;
+  const rangeEnd = Math.min(filtered.length, startIdx + paged.length);
+  const pageNumbers = useMemo(() => buildPageNumbers(safePage, totalPages), [safePage, totalPages]);
+
+  function exportCsv() {
+    const header = columns.map((c) => `"${c.label.replace(/"/g, '""')}"`).join(',');
+    const body = filtered.map((r) =>
+      columns
+        .map((c) => `"${getRawCellText(r, c).replace(/"/g, '""')}"`)
+        .join(','),
+    );
+    const blob = new Blob([[header, ...body].join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = csvFilename;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function toggleSort(key: string) {
+    if (sortKey === key) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDir('asc');
+    }
+  }
+
+  function toggleRowExpand(id: string) {
+    setExpandedIds((p) => ({ ...p, [id]: !p[id] }));
+  }
+
+  const isBordered = activeStyle === 'BORDERED_GRID';
+  const isAccentHeader = activeStyle === 'ACCENT_HEADER';
+  const isGlass = activeStyle === 'MODERN_GLASS';
+  const isCompact = activeStyle === 'COMPACT_DENSE';
+
+  const cellPad = isCompact ? 'px-3.5 py-2.5 text-xs' : 'px-5 py-3.5 text-sm';
+
+  const renderCell = (row: T, col: TableColumn<T>) =>
+    col.render ? col.render(row) : String((row as Record<string, unknown>)[col.key] ?? '—');
+
+  const getAlignClass = (col: TableColumn<T>) =>
+    col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : 'text-left';
+
+  return (
+    <div
+      className={`rounded-3xl border overflow-hidden transition-shadow ${
+        isGlass ? 'backdrop-blur-md' : ''
+      }`}
+      style={{
+        borderColor: 'var(--border-subtle)',
+        backgroundColor: isGlass
+          ? 'color-mix(in srgb, var(--bg-surface) 76%, transparent)'
+          : 'var(--bg-surface)',
+        boxShadow:
+          activeStyle === 'ELEVATED_MODERN' ? 'var(--md3-elevation-2)' : 'var(--md3-elevation-1)',
+      }}
+    >
+      {/* Clean Modern Toolbar */}
+      <div className="flex flex-wrap items-center gap-2.5 p-4 sm:px-5 sm:pt-5 sm:pb-3 min-w-0">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search
+            className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            style={{ color: 'var(--text-muted)' }}
+          />
+          <input
+            type="text"
+            value={query}
+            {...NO_AUTOFILL_INPUT_PROPS}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setPage(1);
+            }}
+            placeholder={searchPlaceholder}
+            className="w-full min-w-0 h-10 pl-10 pr-3.5 text-sm rounded-xl border outline-none transition-all duration-150 hover:border-[var(--border-strong)] focus:border-[var(--brand-accent)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--brand-accent)_20%,transparent)]"
+            style={{
+              backgroundColor: 'var(--bg-canvas)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-primary)',
+            }}
+          />
+        </div>
+
+        {toolbarFilters && (
+          <div className="flex flex-wrap items-center gap-2 min-w-0">{toolbarFilters}</div>
+        )}
+
+        {showCsv && (
+          <button
+            type="button"
+            onClick={exportCsv}
+            title="Exportar a CSV"
+            className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl text-xs font-medium border cursor-pointer hover:border-[var(--border-strong)] transition-colors shrink-0"
+            style={{
+              borderColor: 'var(--border-subtle)',
+              backgroundColor: 'var(--bg-canvas)',
+              color: 'var(--text-muted)',
+            }}
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">CSV</span>
+          </button>
+        )}
+
+        {toolbarAction && <div className="shrink-0">{toolbarAction}</div>}
+      </div>
+
+      {/* Desktop table (borderless zebra striping, zero horizontal scroll on md+) */}
+      <div className="hidden md:block w-full">
+        {loading ? (
+          <div className="px-5 py-4 space-y-2.5">
+            {[1, 2, 3, 4].map((i) => (
+              <div
+                key={i}
+                className="h-14 rounded-xl animate-pulse"
+                style={{ backgroundColor: 'var(--bg-subtle)' }}
+              />
+            ))}
+          </div>
+        ) : paged.length === 0 ? (
+          <div className="py-14 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
+            {emptyMessage}
+          </div>
+        ) : (
+          <table className={`w-full text-left ${isBordered ? 'border-collapse' : ''}`}>
+            <thead>
+              <tr
+                style={{
+                  backgroundColor: isAccentHeader ? 'var(--brand-accent)' : 'transparent',
+                }}
+              >
+                {columns.map((col) => (
+                  <th
+                    key={col.key}
+                    className={`${isCompact ? 'px-3.5 py-2' : 'px-5 py-3'} text-xs font-medium select-none ${getAlignClass(col)} ${
+                      isBordered
+                        ? 'border-b border-r last:border-r-0 border-[var(--border-subtle)]'
+                        : ''
+                    }`}
+                    style={{
+                      color: isAccentHeader ? '#FFFFFF' : 'var(--text-muted)',
+                    }}
+                  >
+                    {col.sortable ? (
+                      <button
+                        type="button"
+                        onClick={() => toggleSort(col.key)}
+                        className={`inline-flex items-center gap-1 cursor-pointer hover:opacity-80 ${
+                          col.align === 'right' ? 'flex-row-reverse' : ''
+                        }`}
+                      >
+                        {col.label}
+                        <ArrowUpDown className="w-3 h-3 opacity-60" />
+                      </button>
+                    ) : (
+                      col.label
+                    )}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {paged.map((row, idx) => {
+                const isZebra = idx % 2 === 1;
+                return (
+                  <tr
+                    key={row.id}
+                    className={`transition-colors duration-150 hover:bg-[color-mix(in_srgb,var(--brand-accent)_6%,var(--bg-subtle))] ${
+                      isBordered ? 'border-b last:border-b-0 border-[var(--border-subtle)]' : ''
+                    }`}
+                    style={{
+                      backgroundColor: isZebra
+                        ? 'color-mix(in srgb, var(--bg-subtle) 68%, transparent)'
+                        : 'transparent',
+                    }}
+                  >
+                    {columns.map((col) => (
+                      <td
+                        key={col.key}
+                        className={`${cellPad} break-words align-middle ${getAlignClass(col)} ${
+                          isBordered ? 'border-r last:border-r-0 border-[var(--border-subtle)]' : ''
+                        }`}
+                      >
+                        {renderCell(row, col)}
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {/* Mobile / Tablet responsive cards — automatically collapsible when there's lots of info */}
+      <div className="md:hidden px-4 pb-3 space-y-2.5">
+        {loading ? (
+          <div className="space-y-2.5">
+            <div
+              className="h-24 rounded-2xl animate-pulse"
+              style={{ backgroundColor: 'var(--bg-subtle)' }}
+            />
+            <div
+              className="h-24 rounded-2xl animate-pulse"
+              style={{ backgroundColor: 'var(--bg-subtle)' }}
+            />
+          </div>
+        ) : paged.length === 0 ? (
+          <div className="py-10 px-4 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
+            {emptyMessage}
+          </div>
+        ) : (
+          paged.map((row) => {
+            const primaryCol = columns[0];
+            const otherCols = columns.slice(1);
+
+            const hasLongContent = otherCols.some((c) => getRawCellText(row, c).length > 56);
+            const alwaysCollapsible = mobileLayout === 'collapsible-rows';
+            const shouldCollapse =
+              otherCols.length > 0 &&
+              (alwaysCollapsible ||
+                (mobileAutoCollapse &&
+                  (columns.length > mobileVisibleFields || hasLongContent)));
+
+            const previewLimit = alwaysCollapsible ? 0 : Math.max(0, mobileVisibleFields - 1);
+            const visibleCols = shouldCollapse ? otherCols.slice(0, previewLimit) : otherCols;
+            const hiddenCols = shouldCollapse ? otherCols.slice(previewLimit) : [];
+            const isOpen = Boolean(expandedIds[row.id]);
+
+            return (
+              <article
+                key={row.id}
+                className="rounded-2xl border transition-colors overflow-hidden"
+                style={{
+                  backgroundColor: 'var(--bg-canvas)',
+                  borderColor: isOpen ? 'var(--border-strong)' : 'var(--border-subtle)',
+                }}
+              >
+                {shouldCollapse ? (
+                  <button
+                    type="button"
+                    onClick={() => toggleRowExpand(row.id)}
+                    aria-expanded={isOpen}
+                    className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-[var(--bg-subtle)] transition-colors"
+                  >
+                    <div className="min-w-0 flex-1">
+                      {primaryCol && (
+                        <>
+                          <div
+                            className="text-[10px] font-medium uppercase tracking-wider leading-none mb-1"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            {primaryCol.label}
+                          </div>
+                          <div className="text-sm font-semibold break-words leading-snug">
+                            {renderCell(row, primaryCol)}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                    <span
+                      className="w-7 h-7 rounded-full border inline-flex items-center justify-center shrink-0 transition-colors"
+                      style={{
+                        borderColor: 'var(--border-subtle)',
+                        backgroundColor: 'var(--bg-surface)',
+                        color: 'var(--text-muted)',
+                      }}
+                    >
+                      {isOpen ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                    </span>
+                  </button>
+                ) : (
+                  primaryCol && (
+                    <div
+                      className="px-3.5 pt-3 pb-2.5 border-b"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      <div
+                        className="text-[10px] font-medium uppercase tracking-wider leading-none mb-1"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        {primaryCol.label}
+                      </div>
+                      <div className="text-sm font-semibold break-words leading-snug">
+                        {renderCell(row, primaryCol)}
+                      </div>
+                    </div>
+                  )
+                )}
+
+                {visibleCols.length > 0 && (
+                  <div
+                    className={`px-3.5 py-2.5 space-y-2 ${shouldCollapse ? 'border-t' : ''}`}
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    {visibleCols.map((col) => (
+                      <div
+                        key={col.key}
+                        className="flex items-start justify-between gap-3 text-xs"
+                      >
+                        <span
+                          className="font-medium shrink-0"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          {col.label}
+                        </span>
+                        <span className="text-right break-words min-w-0 font-medium">
+                          {renderCell(row, col)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {shouldCollapse && hiddenCols.length > 0 && isOpen && (
+                  <div
+                    className="px-3.5 py-2.5 space-y-2 border-t"
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      backgroundColor: 'var(--bg-surface)',
+                    }}
+                  >
+                    {hiddenCols.map((col) => (
+                      <div
+                        key={col.key}
+                        className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-0.5 sm:gap-3 text-xs"
+                      >
+                        <span
+                          className="text-[11px] font-medium shrink-0"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          {col.label}
+                        </span>
+                        <span className="sm:text-right break-words min-w-0">
+                          {renderCell(row, col)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {shouldCollapse && hiddenCols.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => toggleRowExpand(row.id)}
+                    className="w-full px-3.5 py-2 border-t flex items-center justify-center gap-1.5 text-[11px] font-medium cursor-pointer hover:bg-[var(--bg-subtle)] transition-colors"
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      color: isOpen ? 'var(--text-muted)' : 'var(--brand-accent)',
+                    }}
+                  >
+                    {isOpen ? (
+                      <>
+                        <span>Ocultar detalles</span>
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      </>
+                    ) : (
+                      <>
+                        <span>
+                          Ver {hiddenCols.length}{' '}
+                          {hiddenCols.length === 1 ? 'campo más' : 'campos más'}
+                        </span>
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      </>
+                    )}
+                  </button>
+                )}
+              </article>
+            );
+          })
+        )}
+      </div>
+
+      {/* Modern Numbered Pagination Footer */}
+      <div
+        className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-t text-xs"
+        style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
+      >
+        <span className="tabular-nums">
+          {filtered.length === 0
+            ? 'Mostrando 0 de 0'
+            : `Mostrando ${rangeStart}–${rangeEnd} de ${filtered.length}`}
+        </span>
+
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            disabled={safePage <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            className="h-8 w-8 inline-flex items-center justify-center rounded-xl disabled:opacity-35 cursor-pointer hover:bg-[var(--bg-subtle)] transition-colors"
+            aria-label="Página anterior"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+
+          {pageNumbers.map((item, idx) =>
+            item === 'ellipsis' ? (
+              <span
+                key={`ellipsis-${idx}`}
+                className="h-8 min-w-[24px] inline-flex items-center justify-center select-none text-xs"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                …
+              </span>
+            ) : (
+              <button
+                key={item}
+                type="button"
+                onClick={() => setPage(item)}
+                aria-current={item === safePage ? 'page' : undefined}
+                className="h-8 min-w-[32px] px-2 inline-flex items-center justify-center rounded-xl text-xs font-semibold tabular-nums cursor-pointer transition-all"
+                style={
+                  item === safePage
+                    ? {
+                        backgroundColor: 'var(--brand-primary)',
+                        color: 'var(--brand-primary-foreground)',
+                        boxShadow: 'var(--md3-elevation-1)',
+                      }
+                    : {
+                        color: 'var(--text-primary)',
+                      }
+                }
+              >
+                {item}
+              </button>
+            ),
+          )}
+
+          <button
+            type="button"
+            disabled={safePage >= totalPages}
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            className="h-8 w-8 inline-flex items-center justify-center rounded-xl disabled:opacity-35 cursor-pointer hover:bg-[var(--bg-subtle)] transition-colors"
+            aria-label="Página siguiente"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

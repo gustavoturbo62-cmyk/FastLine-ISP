@@ -1,0 +1,746 @@
+import fs from 'node:fs';
+import { Router } from 'express';
+import { z } from 'zod';
+import { DEFAULT_BOOTSTRAP_CONFIG } from '@fastline/shared';
+import { prisma } from '../lib/prisma.js';
+import { parseOctuviaWebhook } from '../lib/octuvia.js';
+import { broadcastRealtimeEvent } from '../lib/realtime.js';
+import { resolveUploadPath } from '../lib/storage.js';
+import { hashPassword } from '../lib/password.js';
+import { recordAudit } from '../lib/audit.js';
+import { sendError, sendOk } from '../lib/response.js';
+
+export const publicRouter = Router();
+
+const setupCompleteSchema = z.object({
+  fullName: z.string().trim().min(2, 'Nombre completo requerido'),
+  email: z.string().trim().email('Correo electrónico inválido'),
+  password: z.string().min(8, 'La contraseña debe tener al menos 8 caracteres'),
+  companyTradeName: z.string().trim().min(2, 'Nombre comercial requerido'),
+  companyLegalName: z.string().trim().min(2, 'Razón social requerida').optional(),
+  tenantSlug: z
+    .string()
+    .trim()
+    .min(2)
+    .max(40)
+    .regex(/^[a-z0-9-]+$/, 'Usa solo minúsculas, números y guiones'),
+});
+
+publicRouter.get('/setup/status', async (_req, res) => {
+  try {
+    const count = await prisma.user.count();
+    return sendOk(res, { needsSetup: count === 0, dbConnected: true });
+  } catch {
+    return sendOk(res, { needsSetup: false, dbConnected: false });
+  }
+});
+
+publicRouter.post('/setup/complete', async (req, res) => {
+  const parsed = setupCompleteSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return sendError(
+      res,
+      400,
+      'VALIDATION_ERROR',
+      'Revisa los datos del asistente inicial.',
+      parsed.error.flatten().fieldErrors,
+    );
+  }
+
+  try {
+    const existingUsers = await prisma.user.count();
+    if (existingUsers > 0) {
+      return sendError(
+        res,
+        403,
+        'SETUP_ALREADY_COMPLETED',
+        'El asistente de instalación ya fue completado y está bloqueado.',
+      );
+    }
+
+    const { fullName, email, password, companyTradeName, companyLegalName, tenantSlug } =
+      parsed.data;
+    const passwordHash = await hashPassword(password);
+
+    const superRole = await prisma.role.upsert({
+      where: { slug: 'superadmin' },
+      update: {},
+      create: {
+        slug: 'superadmin',
+        name: 'Super Administrador',
+        description: 'Acceso total a la plataforma',
+        permissions: [
+          'dashboard.read',
+          'settings.read',
+          'settings.write',
+          'users.read',
+          'users.create',
+          'users.update',
+          'users.delete',
+          'users.manage',
+          'roles.read',
+          'roles.manage',
+          'tenants.read',
+          'tenants.manage',
+          'audit.read',
+          'system.update',
+        ],
+        isSystem: true,
+      },
+    });
+
+    const starterPlan = await prisma.plan.findUnique({ where: { code: 'enterprise' } });
+
+    const result = await prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: {
+          fullName,
+          email: email.toLowerCase(),
+          passwordHash,
+          roleId: superRole.id,
+          isActive: true,
+        },
+      });
+
+      const tenant = await tx.tenant.create({
+        data: {
+          slug: tenantSlug,
+          name: companyTradeName,
+          isActive: true,
+          planId: starterPlan?.id ?? null,
+        },
+      });
+
+      await tx.tenantMember.create({
+        data: {
+          tenantId: tenant.id,
+          userId: user.id,
+          roleId: superRole.id,
+        },
+      });
+
+      await tx.companySettings.upsert({
+        where: { id: 'default' },
+        update: {
+          tradeName: companyTradeName,
+          legalName: companyLegalName || companyTradeName,
+        },
+        create: {
+          id: 'default',
+          tradeName: companyTradeName,
+          legalName: companyLegalName || companyTradeName,
+          supportEmail: email.toLowerCase(),
+        },
+      });
+
+      await tx.systemAppearance.upsert({
+        where: { id: 'default' },
+        update: {},
+        create: { id: 'default' },
+      });
+
+      return { userId: user.id, tenantId: tenant.id };
+    });
+
+    await recordAudit({
+      userId: result.userId,
+      tenantId: result.tenantId,
+      action: 'setup.complete',
+      entity: 'System',
+      ipAddress: req.ip,
+    });
+
+    return sendOk(res, { completed: true, ...result }, undefined, 201);
+  } catch (err) {
+    return sendError(
+      res,
+      500,
+      'SETUP_ERROR',
+      err instanceof Error ? err.message : 'Error completando el asistente inicial.',
+    );
+  }
+});
+
+publicRouter.get('/bootstrap-config', async (req, res) => {
+  try {
+    const requestedTenantSlug =
+      typeof req.query.tenant === 'string' ? req.query.tenant.trim() : '';
+
+    const [company, appearance, userCount, primaryTenant] = await Promise.all([
+      prisma.companySettings.findUnique({ where: { id: 'default' } }),
+      prisma.systemAppearance.findUnique({ where: { id: 'default' } }),
+      prisma.user.count(),
+      requestedTenantSlug
+        ? prisma.tenant.findFirst({
+            where: { slug: requestedTenantSlug, isActive: true },
+            select: { name: true, brandingOverride: true },
+          })
+        : prisma.tenant.findFirst({
+            where: { isActive: true },
+            orderBy: { createdAt: 'asc' },
+            select: { name: true, brandingOverride: true },
+          }),
+    ]);
+
+    const override = (primaryTenant?.brandingOverride ?? {}) as Record<string, unknown>;
+    const appearanceOverride =
+      override.appearance && typeof override.appearance === 'object'
+        ? (override.appearance as Record<string, unknown>)
+        : null;
+    const nestedCompany =
+      override.company && typeof override.company === 'object'
+        ? (override.company as Record<string, unknown>)
+        : {};
+    const companyOverride = { ...nestedCompany, ...override };
+
+    const baseCompany = company
+      ? {
+          legalName: company.legalName,
+          tradeName: company.tradeName,
+          logoLightUrl: company.logoLightUrl,
+          logoDarkUrl: company.logoDarkUrl,
+          faviconUrl: company.faviconUrl,
+          supportEmail: company.supportEmail,
+          locale: company.locale,
+        }
+      : DEFAULT_BOOTSTRAP_CONFIG.company;
+
+    const baseAppearance = appearance ?? DEFAULT_BOOTSTRAP_CONFIG.appearance;
+
+    return sendOk(res, {
+      company: primaryTenant
+        ? {
+            ...baseCompany,
+            legalName:
+              typeof companyOverride.legalName === 'string' && companyOverride.legalName
+                ? companyOverride.legalName
+                : primaryTenant?.name || baseCompany.legalName,
+            tradeName:
+              typeof companyOverride.tradeName === 'string' && companyOverride.tradeName
+                ? companyOverride.tradeName
+                : primaryTenant?.name || baseCompany.tradeName,
+            logoLightUrl:
+              (typeof companyOverride.logoLightUrl === 'string' && companyOverride.logoLightUrl) ||
+              baseCompany.logoLightUrl,
+            logoDarkUrl:
+              (typeof companyOverride.logoDarkUrl === 'string' && companyOverride.logoDarkUrl) ||
+              baseCompany.logoDarkUrl,
+            faviconUrl:
+              (typeof companyOverride.faviconUrl === 'string' && companyOverride.faviconUrl) ||
+              baseCompany.faviconUrl,
+            supportEmail:
+              (typeof companyOverride.supportEmail === 'string' && companyOverride.supportEmail) ||
+              baseCompany.supportEmail,
+            locale:
+              typeof companyOverride.locale === 'string' && companyOverride.locale
+                ? companyOverride.locale
+                : baseCompany.locale,
+          }
+        : baseCompany,
+      appearance: appearanceOverride
+        ? { ...baseAppearance, ...appearanceOverride }
+        : baseAppearance,
+      needsSetup: userCount === 0,
+      version: DEFAULT_BOOTSTRAP_CONFIG.version,
+    });
+  } catch {
+    return sendOk(res, {
+      ...DEFAULT_BOOTSTRAP_CONFIG,
+      needsSetup: false,
+    });
+  }
+});
+
+publicRouter.get('/consulta', async (req, res) => {
+  const rawDni = typeof req.query.dni === 'string' ? req.query.dni.trim() : '';
+  if (!rawDni || rawDni.length < 6 || rawDni.length > 20 || !/^[a-zA-Z0-9-]+$/.test(rawDni)) {
+    return sendError(res, 400, 'VALIDATION_ERROR', 'Ingresa un número de DNI válido.');
+  }
+
+  try {
+    const customer = await prisma.customer.findFirst({
+      where: {
+        documentNumber: { equals: rawDni, mode: 'insensitive' },
+        status: { not: 'INACTIVE' },
+      },
+      orderBy: [{ status: 'asc' }, { updatedAt: 'desc' }],
+      include: {
+        service: {
+          select: {
+            id: true,
+            name: true,
+            category: true,
+            priceCents: true,
+            currency: true,
+            billingCycle: true,
+            downloadMbps: true,
+            uploadMbps: true,
+          },
+        },
+        installations: {
+          orderBy: { installedAt: 'desc' },
+          take: 15,
+          select: {
+            id: true,
+            code: true,
+            status: true,
+            installedAt: true,
+            address: true,
+            city: true,
+            zone: true,
+            routerModel: true,
+            customerSignature: true,
+            technicianSignature: true,
+            shareToken: true,
+          },
+        },
+        receipts: {
+          orderBy: { issuedAt: 'desc' },
+          take: 25,
+        },
+      },
+    });
+
+    if (!customer) {
+      return sendError(
+        res,
+        404,
+        'CUSTOMER_NOT_FOUND',
+        'No encontramos un cliente activo registrado con ese DNI.',
+      );
+    }
+
+    const [globalCompany, globalAppearance, tenant] = await Promise.all([
+      prisma.companySettings.findUnique({ where: { id: 'default' } }),
+      prisma.systemAppearance.findUnique({ where: { id: 'default' } }),
+      customer.tenantId
+        ? prisma.tenant.findUnique({
+            where: { id: customer.tenantId },
+            select: { name: true, brandingOverride: true },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    const override = (tenant?.brandingOverride ?? {}) as Record<string, unknown>;
+    const nestedCompany =
+      override.company && typeof override.company === 'object'
+        ? (override.company as Record<string, unknown>)
+        : {};
+    const companyOverride = { ...nestedCompany, ...override };
+    const appearanceOverride =
+      override.appearance && typeof override.appearance === 'object'
+        ? (override.appearance as Record<string, unknown>)
+        : {};
+
+    return sendOk(res, {
+      customer: {
+        id: customer.id,
+        code: customer.code,
+        fullName: customer.fullName,
+        documentType: customer.documentType ?? 'DNI',
+        documentNumber: customer.documentNumber,
+        email: customer.email,
+        phone: customer.phone,
+        address: customer.address,
+        city: customer.city,
+        zone: customer.zone,
+        status: customer.status,
+      },
+      service: customer.service,
+      installations: customer.installations,
+      receipts: customer.receipts,
+      branding: {
+        tradeName:
+          (typeof companyOverride.tradeName === 'string' && companyOverride.tradeName) ||
+          tenant?.name ||
+          globalCompany?.tradeName ||
+          'FASTLINE',
+        legalName:
+          (typeof companyOverride.legalName === 'string' && companyOverride.legalName) ||
+          tenant?.name ||
+          globalCompany?.legalName ||
+          'FASTLINE',
+        supportEmail:
+          (typeof companyOverride.supportEmail === 'string' && companyOverride.supportEmail) ||
+          globalCompany?.supportEmail ||
+          null,
+        logoLightUrl:
+          (companyOverride.logoLightUrl as string | null | undefined) ??
+          globalCompany?.logoLightUrl ??
+          null,
+        logoDarkUrl:
+          (companyOverride.logoDarkUrl as string | null | undefined) ??
+          globalCompany?.logoDarkUrl ??
+          null,
+        accentColor:
+          (typeof appearanceOverride.lightPrimaryColor === 'string' &&
+            appearanceOverride.lightPrimaryColor) ||
+          globalAppearance?.lightPrimaryColor ||
+          '#094F98',
+      },
+    });
+  } catch {
+    return sendError(res, 500, 'INTERNAL_ERROR', 'Error al consultar la información del cliente.');
+  }
+});
+
+publicRouter.get('/receipts/:token', async (req, res) => {
+  const token = String(req.params.token ?? '').trim();
+  if (!token || token.length < 8) {
+    return sendError(res, 400, 'INVALID_TOKEN', 'Enlace de recibo inválido.');
+  }
+
+  try {
+    const receipt = await prisma.receipt.findUnique({
+      where: { shareToken: token },
+      include: {
+        customer: {
+          select: {
+            id: true,
+            code: true,
+            fullName: true,
+            documentType: true,
+            documentNumber: true,
+            email: true,
+            phone: true,
+            address: true,
+            city: true,
+            zone: true,
+          },
+        },
+        service: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            priceCents: true,
+            currency: true,
+            downloadMbps: true,
+            uploadMbps: true,
+          },
+        },
+      },
+    });
+
+    if (!receipt) {
+      return sendError(res, 404, 'NOT_FOUND', 'Este recibo no existe o el enlace ya no está disponible.');
+    }
+
+    const [globalCompany, globalAppearance, tenant] = await Promise.all([
+      prisma.companySettings.findUnique({ where: { id: 'default' } }),
+      prisma.systemAppearance.findUnique({ where: { id: 'default' } }),
+      receipt.tenantId
+        ? prisma.tenant.findUnique({
+            where: { id: receipt.tenantId },
+            select: { name: true, brandingOverride: true },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    const override = (tenant?.brandingOverride ?? {}) as Record<string, unknown>;
+    const nestedCompany =
+      override.company && typeof override.company === 'object'
+        ? (override.company as Record<string, unknown>)
+        : {};
+    const companyOverride = { ...nestedCompany, ...override };
+    const appearanceOverride =
+      override.appearance && typeof override.appearance === 'object'
+        ? (override.appearance as Record<string, unknown>)
+        : {};
+
+    return sendOk(res, {
+      receipt,
+      branding: {
+        tradeName:
+          (typeof companyOverride.tradeName === 'string' && companyOverride.tradeName) ||
+          tenant?.name ||
+          globalCompany?.tradeName ||
+          'FASTLINE',
+        legalName:
+          (typeof companyOverride.legalName === 'string' && companyOverride.legalName) ||
+          tenant?.name ||
+          globalCompany?.legalName ||
+          'FASTLINE',
+        supportEmail:
+          (typeof companyOverride.supportEmail === 'string' && companyOverride.supportEmail) ||
+          globalCompany?.supportEmail ||
+          null,
+        logoLightUrl:
+          (companyOverride.logoLightUrl as string | null | undefined) ??
+          globalCompany?.logoLightUrl ??
+          null,
+        logoDarkUrl:
+          (companyOverride.logoDarkUrl as string | null | undefined) ??
+          globalCompany?.logoDarkUrl ??
+          null,
+        accentColor:
+          (typeof appearanceOverride.lightPrimaryColor === 'string' &&
+            appearanceOverride.lightPrimaryColor) ||
+          globalAppearance?.lightPrimaryColor ||
+          '#094F98',
+      },
+    });
+  } catch {
+    return sendError(res, 500, 'INTERNAL_ERROR', 'Error al cargar el recibo.');
+  }
+});
+
+publicRouter.get('/installations/:token', async (req, res) => {
+  const token = String(req.params.token ?? '').trim();
+  if (!token || token.length < 8) {
+    return sendError(res, 400, 'INVALID_TOKEN', 'Enlace de acta inválido.');
+  }
+
+  try {
+    const record = await prisma.installationRecord.findUnique({
+      where: { shareToken: token },
+      include: {
+        customer: {
+          select: {
+            id: true,
+            code: true,
+            fullName: true,
+            documentType: true,
+            documentNumber: true,
+            phone: true,
+            email: true,
+            address: true,
+            city: true,
+            zone: true,
+          },
+        },
+        service: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            category: true,
+            priceCents: true,
+            currency: true,
+            downloadMbps: true,
+            uploadMbps: true,
+          },
+        },
+        technician: {
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+          },
+        },
+        tenant: {
+          select: {
+            id: true,
+            name: true,
+            brandingOverride: true,
+          },
+        },
+      },
+    });
+
+    if (!record) {
+      return sendError(res, 404, 'NOT_FOUND', 'Esta acta no existe o el enlace ya no está disponible.');
+    }
+
+    const [globalCompany, globalAppearance] = await Promise.all([
+      prisma.companySettings.findUnique({ where: { id: 'default' } }),
+      prisma.systemAppearance.findUnique({ where: { id: 'default' } }),
+    ]);
+
+    const override = (record.tenant?.brandingOverride ?? {}) as Record<string, unknown>;
+    const appearanceOverride =
+      override.appearance && typeof override.appearance === 'object'
+        ? (override.appearance as Record<string, unknown>)
+        : {};
+
+    const tradeName =
+      (typeof override.tradeName === 'string' && override.tradeName) ||
+      record.tenant?.name ||
+      globalCompany?.tradeName ||
+      'FASTLINE';
+    const legalName =
+      (typeof override.legalName === 'string' && override.legalName) ||
+      record.tenant?.name ||
+      globalCompany?.legalName ||
+      tradeName;
+    const logoLightUrl =
+      typeof override.logoLightUrl === 'string' && override.logoLightUrl
+        ? override.logoLightUrl
+        : (globalCompany?.logoLightUrl ?? null);
+    const logoDarkUrl =
+      typeof override.logoDarkUrl === 'string' && override.logoDarkUrl
+        ? override.logoDarkUrl
+        : (globalCompany?.logoDarkUrl ?? null);
+    const supportEmail =
+      typeof override.supportEmail === 'string' && override.supportEmail
+        ? override.supportEmail
+        : (globalCompany?.supportEmail ?? null);
+    const phone =
+      typeof override.phone === 'string' && override.phone
+        ? override.phone
+        : (globalCompany?.phone ?? null);
+    const address =
+      typeof override.address === 'string' && override.address
+        ? override.address
+        : (globalCompany?.address ?? null);
+    const accentColor =
+      typeof appearanceOverride.lightAccentColor === 'string' && appearanceOverride.lightAccentColor
+        ? appearanceOverride.lightAccentColor
+        : (globalAppearance?.lightAccentColor ?? '#0070F3');
+
+    const { tenant: _ignoredTenant, ...cleanRecord } = record;
+    const rawChecklist =
+      cleanRecord.checklist &&
+      typeof cleanRecord.checklist === 'object' &&
+      !Array.isArray(cleanRecord.checklist)
+        ? (cleanRecord.checklist as Record<string, unknown>)
+        : {};
+
+    return sendOk(res, {
+      record: {
+        ...cleanRecord,
+        materials: Array.isArray(cleanRecord.materials) ? cleanRecord.materials : [],
+        checklist: {
+          signalTested: Boolean(rawChecklist.signalTested),
+          speedTested: Boolean(rawChecklist.speedTested),
+          wifiConfigured: Boolean(rawChecklist.wifiConfigured),
+          cablesLabeled: Boolean(rawChecklist.cablesLabeled),
+          customerTrained: Boolean(rawChecklist.customerTrained),
+        },
+      },
+      branding: {
+        tradeName,
+        legalName,
+        logoLightUrl,
+        logoDarkUrl,
+        supportEmail,
+        phone,
+        address,
+        accentColor,
+      },
+    });
+  } catch (err) {
+    return sendError(
+      res,
+      500,
+      'INTERNAL_ERROR',
+      err instanceof Error ? err.message : 'Error cargando el acta pública.',
+    );
+  }
+});
+
+// Serve uploaded chat media files from disk (safe path traversal guard)
+publicRouter.get('/uploads/:tenant/:filename', (req, res) => {
+  const filePath = resolveUploadPath(String(req.params.tenant ?? ''), String(req.params.filename ?? ''));
+  if (!filePath || !fs.existsSync(filePath)) {
+    return sendError(res, 404, 'FILE_NOT_FOUND', 'Archivo no encontrado.');
+  }
+  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  return res.sendFile(filePath);
+});
+
+// Inbound webhook receiver for Octuvia (WhatsApp / external chat gateway)
+publicRouter.post('/webhooks/octuvia', async (req, res) => {
+  try {
+    const parsed = parseOctuviaWebhook(req.body);
+    if (!parsed) {
+      return sendError(res, 400, 'EMPTY_MESSAGE', 'El webhook no contiene texto ni archivo.');
+    }
+
+    const { contactPhone, contactName, body, messageType, mediaUrl, mediaName } = parsed;
+
+    const existingConv = contactPhone
+      ? await prisma.conversation.findFirst({
+          where: { contactPhone, channel: 'WHATSAPP' },
+          orderBy: { lastMessageAt: 'desc' },
+          include: {
+            customer: { select: { id: true, code: true, fullName: true, phone: true, email: true } },
+          },
+        })
+      : null;
+
+    if (existingConv) {
+      const msg = await prisma.$transaction(async (tx) => {
+        const createdMsg = await tx.message.create({
+          data: {
+            conversationId: existingConv.id,
+            senderType: 'CUSTOMER',
+            senderName: contactName,
+            body,
+            messageType,
+            mediaUrl,
+            mediaName,
+            isRead: false,
+          },
+        });
+        await tx.conversation.update({
+          where: { id: existingConv.id },
+          data: {
+            lastMessage: body,
+            lastMessageAt: createdMsg.createdAt,
+            unreadCount: { increment: 1 },
+            status: 'OPEN',
+            isArchived: false,
+          },
+        });
+        return createdMsg;
+      });
+
+      broadcastRealtimeEvent({
+        type: 'message.created',
+        tenantId: existingConv.tenantId,
+        payload: { ...msg, reactions: {} },
+      });
+
+      return sendOk(res, { conversationId: existingConv.id, messageId: msg.id }, undefined, 201);
+    }
+
+    const firstTenant = await prisma.tenant.findFirst({
+      where: { isActive: true },
+      select: { id: true },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    const created = await prisma.conversation.create({
+      data: {
+        tenantId: firstTenant?.id ?? null,
+        contactName,
+        contactPhone,
+        channel: 'WHATSAPP',
+        status: 'OPEN',
+        unreadCount: 1,
+        lastMessage: body,
+        lastMessageAt: new Date(),
+        messages: {
+          create: {
+            senderType: 'CUSTOMER',
+            senderName: contactName,
+            body,
+            messageType,
+            mediaUrl,
+            mediaName,
+            isRead: false,
+          },
+        },
+      },
+      include: {
+        customer: { select: { id: true, code: true, fullName: true, phone: true, email: true } },
+      },
+    });
+
+    broadcastRealtimeEvent({
+      type: 'conversation.created',
+      tenantId: created.tenantId,
+      payload: created,
+    });
+
+    return sendOk(res, { conversationId: created.id }, undefined, 201);
+  } catch (err) {
+    return sendError(
+      res,
+      500,
+      'WEBHOOK_ERROR',
+      err instanceof Error ? err.message : 'Error procesando webhook de Octuvia.',
+    );
+  }
+});

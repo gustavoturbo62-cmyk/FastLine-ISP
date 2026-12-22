@@ -1,0 +1,590 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import {
+  API_CONNECTION_TYPES,
+  appearanceSchema,
+  DEFAULT_APPEARANCE_VERCEL,
+  getAccessibleForeground,
+} from '@fastline/shared';
+import { prisma } from '../lib/prisma.js';
+import { decryptSecret, encryptSecret } from '../lib/crypto.js';
+import { requireAuth, requirePermission } from '../middlewares/auth.js';
+import { recordAudit } from '../lib/audit.js';
+import { sendError, sendOk } from '../lib/response.js';
+
+export const settingsRouter = Router();
+settingsRouter.use(requireAuth);
+
+const assetUrlSchema = z
+  .string()
+  .trim()
+  .max(700_000, 'La imagen es demasiado grande (máximo ~500 KB)')
+  .refine(
+    (val) =>
+      val === '' ||
+      val.startsWith('https://') ||
+      val.startsWith('http://') ||
+      val.startsWith('/') ||
+      val.startsWith('data:image/'),
+    'Usa una URL válida (https://...) o sube una imagen',
+  )
+  .nullable()
+  .optional();
+
+const companySchema = z.object({
+  legalName: z.string().trim().min(2),
+  tradeName: z.string().trim().min(2),
+  taxId: z.string().trim().nullable().optional(),
+  logoLightUrl: assetUrlSchema,
+  logoDarkUrl: assetUrlSchema,
+  faviconUrl: assetUrlSchema,
+  supportEmail: z.string().trim().email().nullable().optional().or(z.literal('')),
+  phone: z.string().trim().nullable().optional(),
+  website: z.string().trim().nullable().optional(),
+  address: z.string().trim().nullable().optional(),
+  country: z.string().trim().min(2).max(5).default('CO'),
+  timezone: z.string().trim().default('America/Bogota'),
+  currency: z.string().trim().min(3).max(5).default('USD'),
+  locale: z.string().trim().min(2).max(10).default('es'),
+});
+
+type TenantBrandingOverride = Partial<z.infer<typeof companySchema>>;
+
+function normalizeCompanyPayload(parsed: z.infer<typeof companySchema>) {
+  return {
+    ...parsed,
+    supportEmail: parsed.supportEmail || null,
+    logoLightUrl: parsed.logoLightUrl || null,
+    logoDarkUrl: parsed.logoDarkUrl || null,
+    faviconUrl: parsed.faviconUrl || null,
+  };
+}
+
+settingsRouter.get('/company', requirePermission('settings.read'), async (req, res) => {
+  const globalCompany = await prisma.companySettings.findUnique({ where: { id: 'default' } });
+  const tenantId = req.auth?.tenantId ?? null;
+
+  if (!tenantId) {
+    return sendOk(res, {
+      ...(globalCompany ?? {}),
+      tenantId: null,
+      tenantName: null,
+      tenantSlug: null,
+      isTenantScoped: false,
+    });
+  }
+
+  const tenant = await prisma.tenant.findUnique({
+    where: { id: tenantId },
+    select: { id: true, name: true, slug: true, brandingOverride: true },
+  });
+
+  if (!tenant) {
+    return sendOk(res, {
+      ...(globalCompany ?? {}),
+      tenantId: null,
+      tenantName: null,
+      tenantSlug: null,
+      isTenantScoped: false,
+    });
+  }
+
+  const { appearance: _ignoredAppearance, ...companyOverride } = (tenant.brandingOverride ??
+    {}) as TenantBrandingOverride & { appearance?: unknown };
+  return sendOk(res, {
+    ...(globalCompany ?? {}),
+    ...companyOverride,
+    legalName: companyOverride.legalName ?? globalCompany?.legalName ?? tenant.name,
+    tradeName: companyOverride.tradeName ?? globalCompany?.tradeName ?? tenant.name,
+    tenantId: tenant.id,
+    tenantName: tenant.name,
+    tenantSlug: tenant.slug,
+    isTenantScoped: true,
+    hasTenantOverride: Object.keys(companyOverride).length > 0,
+  });
+});
+
+settingsRouter.put('/company', requirePermission('settings.write'), async (req, res) => {
+  const parsed = companySchema.safeParse(req.body);
+  if (!parsed.success) {
+    return sendError(
+      res,
+      400,
+      'VALIDATION_ERROR',
+      'Datos de empresa inválidos.',
+      parsed.error.flatten().fieldErrors,
+    );
+  }
+  const data = normalizeCompanyPayload(parsed.data);
+  const tenantId = req.auth?.tenantId ?? null;
+
+  if (tenantId) {
+    const tenant = await prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { id: true, slug: true, name: true, brandingOverride: true },
+    });
+
+    if (tenant) {
+      const existing = (tenant.brandingOverride ?? {}) as Record<string, unknown>;
+      const mergedOverride = { ...existing, ...data };
+
+      const updatedTenant = await prisma.tenant.update({
+        where: { id: tenantId },
+        data: {
+          name: data.tradeName,
+          brandingOverride: mergedOverride,
+        },
+        select: { id: true, slug: true, name: true, brandingOverride: true },
+      });
+
+      await recordAudit({
+        userId: req.auth!.sub,
+        tenantId,
+        action: 'settings.company.update',
+        entity: 'Tenant',
+        metadata: { tenantId, tradeName: data.tradeName },
+        ipAddress: req.ip,
+      });
+
+      return sendOk(res, {
+        ...data,
+        tenantId: updatedTenant.id,
+        tenantName: updatedTenant.name,
+        tenantSlug: updatedTenant.slug,
+        isTenantScoped: true,
+        hasTenantOverride: true,
+      });
+    }
+  }
+
+  const updated = await prisma.companySettings.upsert({
+    where: { id: 'default' },
+    update: data,
+    create: { id: 'default', ...data },
+  });
+  await recordAudit({
+    userId: req.auth!.sub,
+    tenantId: req.auth!.tenantId,
+    action: 'settings.company.update',
+    entity: 'CompanySettings',
+    ipAddress: req.ip,
+  });
+  return sendOk(res, { ...updated, isTenantScoped: false });
+});
+
+settingsRouter.get('/appearance', requirePermission('settings.read'), async (req, res) => {
+  const globalAppearance = await prisma.systemAppearance.findUnique({ where: { id: 'default' } });
+  const base = globalAppearance ?? DEFAULT_APPEARANCE_VERCEL;
+  const tenantId = req.auth?.tenantId ?? null;
+
+  if (!tenantId) {
+    return sendOk(res, base);
+  }
+
+  const tenant = await prisma.tenant.findUnique({
+    where: { id: tenantId },
+    select: { brandingOverride: true },
+  });
+  const override = (tenant?.brandingOverride ?? {}) as Record<string, unknown>;
+  const tenantAppearance =
+    override.appearance && typeof override.appearance === 'object'
+      ? (override.appearance as Record<string, unknown>)
+      : null;
+
+  if (!tenantAppearance) {
+    return sendOk(res, base);
+  }
+
+  return sendOk(res, {
+    ...base,
+    ...tenantAppearance,
+  });
+});
+
+settingsRouter.put('/appearance', requirePermission('settings.write'), async (req, res) => {
+  const parsed = appearanceSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return sendError(
+      res,
+      400,
+      'VALIDATION_ERROR',
+      'Configuración visual inválida.',
+      parsed.error.flatten().fieldErrors,
+    );
+  }
+
+  const d = parsed.data;
+  // Server-side WCAG auto-computation
+  const payload = {
+    ...d,
+    lightPrimaryForeground: getAccessibleForeground(d.lightPrimaryColor),
+    darkPrimaryForeground: getAccessibleForeground(d.darkPrimaryColor),
+  };
+
+  const tenantId = req.auth?.tenantId ?? null;
+  if (tenantId) {
+    const tenant = await prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { id: true, brandingOverride: true },
+    });
+
+    if (tenant) {
+      const existing = (tenant.brandingOverride ?? {}) as Record<string, unknown>;
+      await prisma.tenant.update({
+        where: { id: tenantId },
+        data: {
+          brandingOverride: {
+            ...existing,
+            appearance: payload,
+          },
+        },
+      });
+
+      await recordAudit({
+        userId: req.auth!.sub,
+        tenantId,
+        action: 'settings.appearance.update',
+        entity: 'Tenant',
+        metadata: {
+          tenantId,
+          presetName: d.presetName,
+          toastStyle: d.toastStyle,
+          tableStyle: d.tableStyle,
+        },
+        ipAddress: req.ip,
+      });
+
+      return sendOk(res, payload);
+    }
+  }
+
+  const updated = await prisma.systemAppearance.upsert({
+    where: { id: 'default' },
+    update: payload,
+    create: { id: 'default', ...payload },
+  });
+
+  await recordAudit({
+    userId: req.auth!.sub,
+    tenantId: req.auth!.tenantId,
+    action: 'settings.appearance.update',
+    entity: 'SystemAppearance',
+    metadata: { presetName: d.presetName, toastStyle: d.toastStyle, tableStyle: d.tableStyle },
+    ipAddress: req.ip,
+  });
+
+  return sendOk(res, updated);
+});
+
+settingsRouter.post(
+  '/appearance/reset',
+  requirePermission('settings.write'),
+  async (req, res) => {
+    const tenantId = req.auth?.tenantId ?? null;
+    if (tenantId) {
+      const tenant = await prisma.tenant.findUnique({
+        where: { id: tenantId },
+        select: { id: true, brandingOverride: true },
+      });
+
+      if (tenant) {
+        const existing = (tenant.brandingOverride ?? {}) as Record<string, unknown>;
+        await prisma.tenant.update({
+          where: { id: tenantId },
+          data: {
+            brandingOverride: {
+              ...existing,
+              appearance: DEFAULT_APPEARANCE_VERCEL,
+            },
+          },
+        });
+
+        await recordAudit({
+          userId: req.auth!.sub,
+          tenantId,
+          action: 'settings.appearance.reset',
+          entity: 'Tenant',
+          metadata: { tenantId },
+          ipAddress: req.ip,
+        });
+
+        return sendOk(res, DEFAULT_APPEARANCE_VERCEL);
+      }
+    }
+
+    const updated = await prisma.systemAppearance.upsert({
+      where: { id: 'default' },
+      update: DEFAULT_APPEARANCE_VERCEL,
+      create: { id: 'default', ...DEFAULT_APPEARANCE_VERCEL },
+    });
+    await recordAudit({
+      userId: req.auth!.sub,
+      tenantId: req.auth!.tenantId,
+      action: 'settings.appearance.reset',
+      entity: 'SystemAppearance',
+      ipAddress: req.ip,
+    });
+    return sendOk(res, updated);
+  },
+);
+
+const apiConnectionSchema = z.object({
+  slug: z
+    .string()
+    .trim()
+    .min(2)
+    .regex(/^[a-z0-9-]+$/, 'Solo minúsculas, números y guiones'),
+  name: z.string().trim().min(2),
+  type: z.enum(API_CONNECTION_TYPES).default('CUSTOM'),
+  baseUrl: z.string().trim().default(''),
+  authType: z
+    .enum(['bearer', 'api_key', 'basic', 'custom_header', 'none'])
+    .default('bearer'),
+  authHeaderName: z.string().trim().nullable().optional(),
+  apiKey: z.string().optional(),
+  apiSecret: z.string().optional(),
+  extraConfig: z.record(z.unknown()).nullable().optional(),
+  isEnabled: z.boolean().default(true),
+});
+
+function sanitizeConnection(c: {
+  id: string;
+  slug: string;
+  name: string;
+  type: string;
+  baseUrl: string;
+  authType: string;
+  authHeaderName: string | null;
+  apiKeyEnc: string | null;
+  apiSecretEnc: string | null;
+  extraConfig: unknown;
+  isEnabled: boolean;
+  lastTestedAt: Date | null;
+  lastTestStatus: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}) {
+  return {
+    id: c.id,
+    slug: c.slug,
+    name: c.name,
+    type: c.type,
+    baseUrl: c.baseUrl,
+    authType: c.authType,
+    authHeaderName: c.authHeaderName,
+    hasApiKey: Boolean(c.apiKeyEnc),
+    hasApiSecret: Boolean(c.apiSecretEnc),
+    extraConfig: c.extraConfig,
+    isEnabled: c.isEnabled,
+    lastTestedAt: c.lastTestedAt,
+    lastTestStatus: c.lastTestStatus,
+    createdAt: c.createdAt,
+    updatedAt: c.updatedAt,
+  };
+}
+
+settingsRouter.get(
+  '/api-connections',
+  requirePermission('settings.read'),
+  async (_req, res) => {
+    const items = await prisma.apiConnection.findMany({ orderBy: { createdAt: 'desc' } });
+    return sendOk(res, items.map(sanitizeConnection));
+  },
+);
+
+settingsRouter.post(
+  '/api-connections',
+  requirePermission('settings.write'),
+  async (req, res) => {
+    const parsed = apiConnectionSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return sendError(
+        res,
+        400,
+        'VALIDATION_ERROR',
+        'Datos de conexión API inválidos.',
+        parsed.error.flatten().fieldErrors,
+      );
+    }
+    const d = parsed.data;
+    const created = await prisma.apiConnection.create({
+      data: {
+        slug: d.slug,
+        name: d.name,
+        type: d.type,
+        baseUrl: d.baseUrl,
+        authType: d.authType,
+        authHeaderName: d.authHeaderName ?? null,
+        apiKeyEnc: d.apiKey ? encryptSecret(d.apiKey) : null,
+        apiSecretEnc: d.apiSecret ? encryptSecret(d.apiSecret) : null,
+        extraConfig: d.extraConfig ? (d.extraConfig as object) : undefined,
+        isEnabled: d.isEnabled,
+      },
+    });
+    return sendOk(res, sanitizeConnection(created), undefined, 201);
+  },
+);
+
+settingsRouter.put(
+  '/api-connections/:id',
+  requirePermission('settings.write'),
+  async (req, res) => {
+    const parsed = apiConnectionSchema.partial().safeParse(req.body);
+    if (!parsed.success) {
+      return sendError(res, 400, 'VALIDATION_ERROR', 'Datos inválidos.');
+    }
+    const d = parsed.data;
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const updated = await prisma.apiConnection.update({
+      where: { id },
+      data: {
+        ...(d.slug !== undefined && { slug: d.slug }),
+        ...(d.name !== undefined && { name: d.name }),
+        ...(d.type !== undefined && { type: d.type }),
+        ...(d.baseUrl !== undefined && { baseUrl: d.baseUrl }),
+        ...(d.authType !== undefined && { authType: d.authType }),
+        ...(d.authHeaderName !== undefined && { authHeaderName: d.authHeaderName }),
+        ...(d.apiKey ? { apiKeyEnc: encryptSecret(d.apiKey) } : {}),
+        ...(d.apiSecret ? { apiSecretEnc: encryptSecret(d.apiSecret) } : {}),
+        ...(d.extraConfig !== undefined && {
+          extraConfig: d.extraConfig ? (d.extraConfig as object) : undefined,
+        }),
+        ...(d.isEnabled !== undefined && { isEnabled: d.isEnabled }),
+      },
+    });
+    return sendOk(res, sanitizeConnection(updated));
+  },
+);
+
+settingsRouter.delete(
+  '/api-connections/:id',
+  requirePermission('settings.write'),
+  async (req, res) => {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    await prisma.apiConnection.delete({ where: { id } });
+    return sendOk(res, { deleted: true });
+  },
+);
+
+settingsRouter.post(
+  '/api-connections/:id/test',
+  requirePermission('settings.write'),
+  async (req, res) => {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const conn = await prisma.apiConnection.findUnique({ where: { id } });
+    if (!conn) {
+      return sendError(res, 404, 'NOT_FOUND', 'Conexión no encontrada.');
+    }
+
+    let status: 'ok' | 'error' = 'ok';
+    let detail = 'Conexión verificada correctamente.';
+
+    try {
+      if (conn.baseUrl && /^https?:\/\//i.test(conn.baseUrl)) {
+        const headers: Record<string, string> = {};
+        if (conn.apiKeyEnc) {
+          const apiKey = decryptSecret(conn.apiKeyEnc);
+          if (conn.authType === 'bearer') {
+            headers.Authorization = `Bearer ${apiKey}`;
+          } else if (conn.authType === 'custom_header' && conn.authHeaderName) {
+            headers[conn.authHeaderName] = apiKey;
+          } else if (conn.authType === 'api_key') {
+            headers['x-api-key'] = apiKey;
+          }
+        }
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 5000);
+        const resp = await fetch(conn.baseUrl, {
+          method: 'HEAD',
+          headers,
+          signal: controller.signal,
+        }).finally(() => clearTimeout(timeout));
+        detail = `HTTP ${resp.status} recibido de ${conn.baseUrl}`;
+        status = resp.status < 500 ? 'ok' : 'error';
+      } else {
+        status = conn.slug === 'facturalo-pe' ? 'error' : 'ok';
+        detail =
+          conn.slug === 'facturalo-pe'
+            ? 'La URL base no es válida. Usa https://api.facturalo.pe/api/v3'
+            : 'Sin URL base válida para ping; clave cifrada verificada.';
+        if (conn.apiKeyEnc) decryptSecret(conn.apiKeyEnc);
+      }
+    } catch (err) {
+      status = 'error';
+      detail = err instanceof Error ? err.message : 'Error al probar la conexión.';
+    }
+
+    const updated = await prisma.apiConnection.update({
+      where: { id: conn.id },
+      data: { lastTestedAt: new Date(), lastTestStatus: status },
+    });
+
+    return sendOk(res, { status, detail, connection: sanitizeConnection(updated) });
+  },
+);
+
+const workspaceConfigSchema = z.object({
+  contractTemplate: z.unknown().optional(),
+  messageBadges: z.unknown().optional(),
+  quickReplies: z.unknown().optional(),
+  chatStyle: z.unknown().optional(),
+  automationConfig: z.unknown().optional(),
+});
+
+settingsRouter.get('/workspace-config', async (req, res) => {
+  const scopeKey = req.auth?.tenantId ?? 'global';
+  const row = await prisma.tenantWorkspaceConfig.findUnique({ where: { scopeKey } });
+  return sendOk(res, {
+    scopeKey,
+    contractTemplate: row?.contractTemplate ?? null,
+    messageBadges: row?.messageBadges ?? null,
+    quickReplies: row?.quickReplies ?? null,
+    chatStyle: row?.chatStyle ?? null,
+    automationConfig: row?.automationConfig ?? null,
+  });
+});
+
+settingsRouter.put('/workspace-config', async (req, res) => {
+  const parsed = workspaceConfigSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return sendError(res, 400, 'VALIDATION_ERROR', 'Configuración de workspace inválida.');
+  }
+  const scopeKey = req.auth?.tenantId ?? 'global';
+  const d = parsed.data;
+
+  const updated = await prisma.tenantWorkspaceConfig.upsert({
+    where: { scopeKey },
+    create: {
+      scopeKey,
+      ...(d.contractTemplate !== undefined
+        ? { contractTemplate: d.contractTemplate as object }
+        : {}),
+      ...(d.messageBadges !== undefined ? { messageBadges: d.messageBadges as object } : {}),
+      ...(d.quickReplies !== undefined ? { quickReplies: d.quickReplies as object } : {}),
+      ...(d.chatStyle !== undefined ? { chatStyle: d.chatStyle as object } : {}),
+      ...(d.automationConfig !== undefined
+        ? { automationConfig: d.automationConfig as object }
+        : {}),
+    },
+    update: {
+      ...(d.contractTemplate !== undefined
+        ? { contractTemplate: d.contractTemplate as object }
+        : {}),
+      ...(d.messageBadges !== undefined ? { messageBadges: d.messageBadges as object } : {}),
+      ...(d.quickReplies !== undefined ? { quickReplies: d.quickReplies as object } : {}),
+      ...(d.chatStyle !== undefined ? { chatStyle: d.chatStyle as object } : {}),
+      ...(d.automationConfig !== undefined
+        ? { automationConfig: d.automationConfig as object }
+        : {}),
+    },
+  });
+
+  return sendOk(res, {
+    scopeKey: updated.scopeKey,
+    contractTemplate: updated.contractTemplate,
+    messageBadges: updated.messageBadges,
+    quickReplies: updated.quickReplies,
+    chatStyle: updated.chatStyle,
+    automationConfig: updated.automationConfig,
+  });
+});

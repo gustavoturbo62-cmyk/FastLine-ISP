@@ -1,0 +1,20 @@
+{
+  "name": "fastline-saas",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "packages/shared",
+    "apps/api",
+    "apps/web",
+    "apps/admin"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,web,admin -c cyan,green,magenta \"npm run dev --workspace=@fastline/api\" \"npm run dev --workspace=@fastline/web\" \"npm run dev --workspace=@fastline/admin\"",
+    "build": "npm run build --workspace=@fastline/shared && npm run build --workspace=@fastline/api && npm run build --workspace=@fastline/web && npm run build --workspace=@fastline/admin",
+    "typecheck": "npm run typecheck --workspace=@fastline/shared && npm run typecheck --workspace=@fastline/api && npm run typecheck --workspace=@fastline/web && npm run typecheck --workspace=@fastline/admin"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.3"
+  }
+}

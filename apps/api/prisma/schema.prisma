@@ -1,0 +1,855 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ThemeMode {
+  LIGHT
+  DARK
+  SYSTEM
+}
+
+enum ToastStyle {
+  MINIMAL
+  FILLED
+  GLASS
+  BORDERED
+  PILL_FLOATING
+  ACCENT_BAR
+}
+
+enum ToastPosition {
+  TOP_RIGHT
+  TOP_CENTER
+  BOTTOM_RIGHT
+  BOTTOM_CENTER
+}
+
+enum ModalStyle {
+  CLEAN
+  CENTERED_ICON
+  DESTRUCTIVE_BANNER
+  GLASS
+  MINIMAL_BORDER
+  SPLIT_ACTION
+}
+
+enum TableStyle {
+  MINIMAL_CLEAN
+  STRIPED_SOFT
+  BORDERED_GRID
+  CARD_ROWS
+  COMPACT_DENSE
+  ELEVATED_MODERN
+  MODERN_GLASS
+  ACCENT_HEADER
+  SOFT_ROUNDED
+}
+
+enum InputStyle {
+  OUTLINED_CLEAN
+  FILLED_TONAL
+  UNDERLINE_MINIMAL
+  PILL_SOFT
+  FLOATING_LABEL
+  SHADOW_CARD
+}
+
+enum ContentModalStyle {
+  CENTERED_CLEAN
+  ELEVATED_HEADER
+  GLASS_MODERN
+  TOP_ACCENT_BAR
+  FULL_MOBILE_SHEET
+  MINIMAL_FRAMED
+}
+
+enum OffCanvasStyle {
+  SLIDE_CLEAN
+  FLOATING_DETACHED
+  GLASS_BLUR
+  ACCENT_BORDER
+  HEADER_TONAL
+  COMPACT_NARROW
+}
+
+enum ModalPosition {
+  CENTER
+  TOP_CENTER
+  BOTTOM_CENTER
+  TOP_RIGHT
+  BOTTOM_RIGHT
+}
+
+enum CalendarStyle {
+  MINIMAL_CLEAN
+  BORDERED_GRID
+  SOFT_PILL
+  ELEVATED_CARD
+  COMPACT_DENSE
+  ACCENT_RANGE
+}
+
+enum DateStyle {
+  INPUT_ICON
+  FLOATING_LABEL
+  UNDERLINE_CLEAN
+  PILL_SOFT
+  SPLIT_BADGE
+  MONO_COMPACT
+}
+
+enum NumberInputStyle {
+  STANDARD_CLEAN
+  STEPPER_SIDE
+  STEPPER_INLINE
+  PILL_COUNTER
+  BORDERED_UNIT
+  MINIMAL_UNDERLINE
+}
+
+enum ApiConnectionType {
+  EMAIL_API
+  PAYMENT
+  WEBHOOK
+  AI_PROVIDER
+  STORAGE
+  CUSTOM
+}
+
+enum UpdateStatus {
+  PENDING
+  RUNNING
+  SUCCESS
+  FAILED
+  ROLLED_BACK
+}
+
+enum CustomerStatus {
+  ACTIVE
+  SUSPENDED
+  PENDING
+  INACTIVE
+}
+
+enum CustomerType {
+  RESIDENTIAL
+  BUSINESS
+}
+
+enum ServiceCategory {
+  INTERNET
+  TV
+  BUNDLE
+  ADDON
+  OTHER
+}
+
+enum BillingCycle {
+  MONTHLY
+  QUARTERLY
+  SEMIANNUAL
+  ANNUAL
+  ONE_TIME
+}
+
+enum ServiceStatus {
+  ACTIVE
+  INACTIVE
+  DRAFT
+}
+
+enum InstallationStatus {
+  DRAFT
+  SCHEDULED
+  IN_PROGRESS
+  INSTALLED
+  COMPLETED
+  CANCELLED
+}
+
+enum ConversationChannel {
+  WHATSAPP
+  WEB
+  EMAIL
+  INTERNAL
+}
+
+enum ConversationStatus {
+  OPEN
+  PENDING
+  RESOLVED
+}
+
+enum MessageSenderType {
+  AGENT
+  CUSTOMER
+  SYSTEM
+}
+
+model Role {
+  id            String         @id @default(cuid())
+  slug          String         @unique // superadmin | tenant_admin | staff | user
+  name          String
+  description   String?
+  permissions   String[]       // e.g. ["settings.read", "settings.write", "users.manage", "system.update"]
+  isSystem      Boolean        @default(false)
+  users         User[]
+  tenantMembers TenantMember[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+}
+
+model User {
+  id            String            @id @default(cuid())
+  email         String            @unique
+  passwordHash  String
+  pinLookupHash String?           @unique
+  fullName      String
+  avatarUrl     String?
+  roleId        String
+  role          Role              @relation(fields: [roleId], references: [id])
+  isActive      Boolean           @default(true)
+  totpSecretEnc String?           // Optional 2FA (AES-256-GCM)
+  totpEnabled   Boolean           @default(false)
+  lastLoginAt   DateTime?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  refreshTokens RefreshToken[]
+  memberships   TenantMember[]
+  auditLogs     AuditLog[]
+  updateLogs    SystemUpdateLog[]
+  installations InstallationRecord[] @relation("InstallationTechnician")
+  sentMessages  Message[]
+}
+
+model RefreshToken {
+  id          String    @id @default(cuid())
+  tokenHash   String    @unique
+  userId      String?
+  user        User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  customerId  String?
+  customer    Customer? @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  deviceLabel String?
+  userAgent   String?
+  ipAddress   String?
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  lastUsedAt  DateTime  @default(now())
+  createdAt   DateTime  @default(now())
+
+  @@index([userId])
+  @@index([customerId])
+}
+
+model Plan {
+  id           String   @id @default(cuid())
+  code         String   @unique // free | pro | enterprise
+  name         String
+  priceMonthly Int      // cents
+  maxUsers     Int      @default(5)
+  features     Json     // e.g. { maxSubscribers, mikrotikSync, customDomain }
+  tenants      Tenant[]
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Tenant {
+  id               String         @id @default(cuid())
+  slug             String         @unique
+  name             String
+  customDomain     String?        @unique
+  isActive         Boolean        @default(true)
+  planId           String?
+  plan             Plan?          @relation(fields: [planId], references: [id], onDelete: SetNull)
+  brandingOverride Json?          // Optional logo / primaryColor override
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  memberships      TenantMember[]
+  subscription     Subscription?
+  auditLogs        AuditLog[]
+  customers        Customer[]
+  services         Service[]
+  installations    InstallationRecord[]
+  conversations    Conversation[]
+  ftthProjects     FtthProject[]
+  ftthNodes        FtthNode[]
+  ftthCables       FtthCable[]
+}
+
+model TenantMember {
+  id        String   @id @default(cuid())
+  tenantId  String
+  userId    String
+  roleId    String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      Role     @relation(fields: [roleId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, userId])
+  @@index([userId])
+}
+
+model Subscription {
+  id                 String    @id @default(cuid())
+  tenantId           String    @unique
+  tenant             Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  provider           String    // stripe | mercadopago | wompi | manual
+  externalCustomerId String?
+  externalSubId      String?
+  status             String    // trialing | active | past_due | canceled
+  currentPeriodEnd   DateTime?
+  updatedAt          DateTime  @updatedAt
+}
+
+model CompanySettings {
+  id           String   @id @default("default")
+  legalName    String
+  tradeName    String
+  taxId        String?
+  logoLightUrl String?
+  logoDarkUrl  String?
+  faviconUrl   String?
+  supportEmail String?
+  phone        String?
+  website      String?
+  address      String?
+  country      String   @default("CO")
+  timezone     String   @default("America/Bogota")
+  currency     String   @default("USD")
+  locale       String   @default("es")
+  updatedAt    DateTime @updatedAt
+}
+
+model SystemAppearance {
+  id                     String        @id @default("default")
+  presetName             String        @default("vercel-minimal")
+  defaultThemeMode       ThemeMode     @default(SYSTEM)
+  allowUserThemeToggle   Boolean       @default(true)
+
+  // Light Mode Palette & Backgrounds (+ auto-computed WCAG foreground)
+  lightPrimaryColor      String        @default("#000000")
+  lightPrimaryForeground String        @default("#FFFFFF")
+  lightSecondaryColor    String        @default("#18181B")
+  lightAccentColor       String        @default("#0070F3")
+  lightDangerColor       String        @default("#EE0000")
+  lightBackgroundColor   String        @default("#FAFAFA")
+  lightSurfaceColor      String        @default("#FFFFFF")
+
+  // Dark Mode Palette & Backgrounds (+ auto-computed WCAG foreground)
+  darkPrimaryColor       String        @default("#FFFFFF")
+  darkPrimaryForeground  String        @default("#000000")
+  darkSecondaryColor     String        @default("#E4E4E7")
+  darkAccentColor        String        @default("#3291FF")
+  darkDangerColor        String        @default("#FF4545")
+  darkBackgroundColor    String        @default("#000000")
+  darkSurfaceColor       String        @default("#0A0A0A")
+
+  borderRadius           String        @default("0.5rem")
+  fontFamily             String        @default("Geist")
+  fontScale              String        @default("normal")
+
+  // Global Toast Settings (6 modern styles)
+  toastStyle             ToastStyle    @default(MINIMAL)
+  toastPosition          ToastPosition @default(TOP_RIGHT)
+  toastDurationMs        Int           @default(4000)
+  toastShowProgress      Boolean       @default(true)
+
+  // Global Confirmation Modal Settings (6 styles)
+  modalStyle             ModalStyle    @default(CLEAN)
+  modalPosition          ModalPosition @default(CENTER)
+  modalBackdrop          String        @default("blur")
+  modalAnimation         String        @default("scale")
+
+  // Global Responsive Table Settings (6 styles, zero horizontal scroll)
+  tableStyle             TableStyle       @default(MINIMAL_CLEAN)
+  tableMobileLayout      String           @default("stacked-cards")
+
+  // Global Calendar, Date Field & Number Input Settings (6 styles each)
+  calendarStyle          CalendarStyle     @default(MINIMAL_CLEAN)
+  dateStyle              DateStyle         @default(INPUT_ICON)
+  numberInputStyle       NumberInputStyle  @default(STEPPER_SIDE)
+
+  // Global Form Inputs, Content Modals & Off-Canvas Drawers (6 styles each)
+  inputStyle             InputStyle        @default(OUTLINED_CLEAN)
+  contentModalStyle      ContentModalStyle @default(CENTERED_CLEAN)
+  offCanvasStyle         OffCanvasStyle    @default(SLIDE_CLEAN)
+
+  updatedAt              DateTime          @updatedAt
+}
+
+model ApiConnection {
+  id             String            @id @default(cuid())
+  slug           String            @unique
+  name           String
+  type           ApiConnectionType @default(CUSTOM)
+  baseUrl        String            @default("")
+  authType       String            @default("bearer") // bearer | api_key | basic | custom_header | none
+  authHeaderName String?
+  apiKeyEnc      String?           // AES-256-GCM
+  apiSecretEnc   String?           // AES-256-GCM
+  extraConfig    Json?
+  isEnabled      Boolean           @default(true)
+  lastTestedAt   DateTime?
+  lastTestStatus String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+}
+
+model SystemUpdateConfig {
+  id             String   @id @default("default")
+  repoUrl        String   @default("")
+  branch         String   @default("main")
+  strategy       String   @default("git_pull") // git_pull | release
+  githubTokenEnc String?
+  autoBackupDb   Boolean  @default(true)
+  runMigrations  Boolean  @default(false)
+  updatedAt      DateTime @updatedAt
+}
+
+model SystemUpdateLog {
+  id            String       @id @default(cuid())
+  triggeredById String?
+  triggeredBy   User?        @relation(fields: [triggeredById], references: [id], onDelete: SetNull)
+  fromVersion   String
+  toVersion     String
+  status        UpdateStatus @default(PENDING)
+  backupPath    String?
+  outputLog     String?      @db.Text
+  startedAt     DateTime     @default(now())
+  finishedAt    DateTime?
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  tenantId  String?
+  tenant    Tenant?  @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action    String
+  entity    String
+  metadata  Json?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([entity, createdAt])
+}
+
+model TenantWorkspaceConfig {
+  id               String   @id @default(cuid())
+  scopeKey         String   @unique // tenantId or "global"
+  contractTemplate Json?
+  messageBadges    Json?
+  quickReplies     Json?
+  chatStyle        Json?
+  automationConfig Json?
+  updatedAt        DateTime @updatedAt
+}
+
+model Customer {
+  id             String         @id @default(cuid())
+  tenantId       String?
+  tenant         Tenant?        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  code           String?
+  type           CustomerType   @default(RESIDENTIAL)
+  fullName       String
+  documentType   String?        @default("CC")
+  documentNumber String?
+  email          String?
+  phone          String?
+  secondaryPhone String?
+  address        String?
+  city           String?
+  zone           String?
+  status         CustomerStatus @default(ACTIVE)
+  serviceId      String?
+  service        Service?       @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  autoBillingEnabled Boolean    @default(false)
+  billingDay         Int?
+  billingDueDays     Int        @default(15)
+  notes          String?              @db.Text
+  installations  InstallationRecord[]
+  conversations  Conversation[]
+  ftthNodes      FtthNode[]
+  ftthPorts      FtthPort[]
+  refreshTokens  RefreshToken[]
+  receipts       Receipt[]
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@unique([tenantId, code])
+  @@index([tenantId, status])
+  @@index([tenantId, serviceId])
+  @@index([tenantId, createdAt])
+  @@index([documentNumber])
+}
+
+model Service {
+  id           String          @id @default(cuid())
+  tenantId     String?
+  tenant       Tenant?         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  code         String?
+  name         String
+  description  String?         @db.Text
+  category     ServiceCategory   @default(INTERNET)
+  categories   ServiceCategory[] @default([INTERNET])
+  priceCents   Int               @default(0)
+  currency     String          @default("PEN")
+  billingCycle BillingCycle    @default(MONTHLY)
+  downloadMbps Int?
+  uploadMbps   Int?
+  features     String[]        @default([])
+  isFeatured   Boolean           @default(false)
+  status       ServiceStatus     @default(ACTIVE)
+  customers    Customer[]
+  installations InstallationRecord[]
+  receipts     Receipt[]
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  @@unique([tenantId, code])
+  @@index([tenantId, status])
+  @@index([tenantId, category])
+  @@index([tenantId, createdAt])
+}
+
+model InstallationRecord {
+  id                  String             @id @default(cuid())
+  tenantId            String?
+  tenant              Tenant?            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  code                String?
+  shareToken          String?            @unique
+  customerId          String
+  customer            Customer           @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  serviceId           String?
+  service             Service?           @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  technicianId        String?
+  technician          User?              @relation("InstallationTechnician", fields: [technicianId], references: [id], onDelete: SetNull)
+  technicianName      String?
+  status              InstallationStatus @default(DRAFT)
+  installedAt         DateTime           @default(now())
+  address             String?
+  city                String?
+  zone                String?
+  coordinates         String?
+  routerModel         String?
+  routerSerial        String?
+  opticalPowerDbm     String?
+  vlanOrPppoe         String?
+  materials           Json?
+  checklist           Json?
+  customerSignature   String?            @db.Text
+  technicianSignature String?            @db.Text
+  signedByName        String?
+  signedByDocument    String?
+  observations        String?            @db.Text
+  ftthNodes           FtthNode[]
+  ftthPorts           FtthPort[]
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  @@unique([tenantId, code])
+  @@index([tenantId, status])
+  @@index([tenantId, customerId])
+  @@index([tenantId, installedAt])
+  @@index([tenantId, createdAt])
+}
+
+model Conversation {
+  id            String              @id @default(cuid())
+  tenantId      String?
+  tenant        Tenant?             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customerId    String?
+  customer      Customer?           @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  contactName   String
+  contactPhone  String?
+  contactEmail  String?
+  subject       String?
+  channel       ConversationChannel @default(INTERNAL)
+  status        ConversationStatus  @default(OPEN)
+  isPinned      Boolean             @default(false)
+  isArchived    Boolean             @default(false)
+  botPausedBy   String?
+  unreadCount   Int                 @default(0)
+  lastMessage   String?             @db.Text
+  lastMessageAt DateTime            @default(now())
+  messages      Message[]
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+
+  @@index([tenantId, status])
+  @@index([tenantId, lastMessageAt])
+  @@index([tenantId, customerId])
+}
+
+model Receipt {
+  id               String    @id @default(cuid())
+  tenantId         String?
+  customerId       String
+  customer         Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  serviceId        String?
+  service          Service?  @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  code             String
+  shareToken       String    @unique
+  periodLabel      String
+  issuedAt         DateTime  @default(now())
+  dueDate          DateTime
+  status           String    @default("PENDING") // PENDING | PAID | OVERDUE | VOID
+  currency         String    @default("PEN")
+  igvRate          Int       @default(18)
+  subtotalCents    Int
+  igvCents         Int
+  totalCents       Int
+  items            Json
+  technicalDetails Json?
+  notes            String?   @db.Text
+  paidAt           DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([tenantId, code])
+  @@index([tenantId, customerId])
+  @@index([tenantId, status])
+  @@index([customerId, issuedAt])
+}
+
+model Message {
+  id             String            @id @default(cuid())
+  conversationId String
+  conversation   Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderType     MessageSenderType @default(AGENT)
+  senderUserId   String?
+  senderUser     User?             @relation(fields: [senderUserId], references: [id], onDelete: SetNull)
+  senderName     String
+  body           String            @db.Text
+  messageType    String            @default("TEXT") // TEXT | IMAGE | VIDEO | AUDIO | DOCUMENT
+  mediaUrl       String?           @db.Text
+  mediaName      String?
+  mediaMime      String?
+  mediaSize      Int?
+  replyToId      String?
+  replyToBody    String?           @db.Text
+  replyToSender  String?
+  forwardedFrom  String?
+  reactions      Json?
+  isPinned       Boolean           @default(false)
+  editedAt       DateTime?
+  isRead         Boolean           @default(true)
+  createdAt      DateTime          @default(now())
+
+  @@index([conversationId, createdAt])
+}
+
+/* ─────────────────────────── FTTH Maps Module ─────────────────────────── */
+
+enum FtthNodeType {
+  POP
+  POLE
+  NAP
+  CTO
+  SPLICE_BOX
+  RESERVE
+  CLIENT
+}
+
+enum FtthNodeStatus {
+  PLANNED
+  ACTIVE
+  MAINTENANCE
+  FAULT
+  INACTIVE
+}
+
+enum FtthCableType {
+  BACKBONE
+  DISTRIBUTION
+  DROP
+}
+
+enum FtthCableStatus {
+  PLANNED
+  ACTIVE
+  MAINTENANCE
+  FAULT
+}
+
+enum FtthPortStatus {
+  FREE
+  OCCUPIED
+  RESERVED
+  FAULT
+}
+
+enum FtthSplitterType {
+  BALANCED_1_2
+  BALANCED_1_4
+  BALANCED_1_8
+  BALANCED_1_16
+  BALANCED_1_32
+  UNBALANCED_5_95
+  UNBALANCED_10_90
+  UNBALANCED_20_80
+  UNBALANCED_30_70
+  UNBALANCED_40_60
+}
+
+model FtthProject {
+  id          String      @id @default(cuid())
+  tenantId    String?
+  tenant      Tenant?     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  code        String?
+  name        String
+  description String?     @db.Text
+  centerLat   Float       @default(-12.0464)
+  centerLng   Float       @default(-77.0428)
+  defaultZoom Float       @default(14)
+  color       String      @default("#2563eb")
+  isDefault   Boolean     @default(false)
+  nodes       FtthNode[]
+  cables      FtthCable[]
+  zones       FtthZone[]
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([tenantId])
+}
+
+model FtthZone {
+  id          String      @id @default(cuid())
+  projectId   String
+  project     FtthProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name        String
+  color       String      @default("#0ea5e9")
+  coordinates Json        // Array<[lng, lat]>
+  notes       String?     @db.Text
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([projectId])
+}
+
+model FtthNode {
+  id             String              @id @default(cuid())
+  tenantId       String?
+  tenant         Tenant?             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  projectId      String
+  project        FtthProject         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  code           String?
+  name           String
+  type           FtthNodeType
+  status         FtthNodeStatus      @default(ACTIVE)
+  lat            Float
+  lng            Float
+  address        String?
+  zone           String?
+  elevationM     Float?
+  capacity       Int                 @default(0)
+  txPowerDbm     Float?
+  customerId     String?
+  customer       Customer?           @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  installationId String?
+  installation   InstallationRecord? @relation(fields: [installationId], references: [id], onDelete: SetNull)
+  metadata       Json?
+  notes          String?             @db.Text
+  ports          FtthPort[]
+  splitters      FtthSplitter[]
+  splices        FtthSplice[]
+  cablesFrom     FtthCable[]         @relation("CableFromNode")
+  cablesTo       FtthCable[]         @relation("CableToNode")
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  @@index([tenantId, projectId])
+  @@index([projectId, type])
+  @@index([projectId, status])
+  @@index([customerId])
+}
+
+model FtthCable {
+  id                 String          @id @default(cuid())
+  tenantId           String?
+  tenant             Tenant?         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  projectId          String
+  project            FtthProject     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  code               String?
+  name               String
+  type               FtthCableType   @default(DISTRIBUTION)
+  status             FtthCableStatus @default(ACTIVE)
+  fiberCount         Int             @default(12)
+  tubeCount          Int             @default(1)
+  color              String          @default("#2563eb")
+  lengthMeters       Float           @default(0)
+  attenuationDbPerKm Float           @default(0.35)
+  slackMeters        Float           @default(0)
+  fromNodeId         String?
+  fromNode           FtthNode?       @relation("CableFromNode", fields: [fromNodeId], references: [id], onDelete: SetNull)
+  toNodeId           String?
+  toNode             FtthNode?       @relation("CableToNode", fields: [toNodeId], references: [id], onDelete: SetNull)
+  coordinates        Json            // Array<[lng, lat]>
+  notes              String?         @db.Text
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  @@index([tenantId, projectId])
+  @@index([fromNodeId])
+  @@index([toNodeId])
+}
+
+model FtthSplitter {
+  id            String           @id @default(cuid())
+  nodeId        String
+  node          FtthNode         @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  name          String
+  type          FtthSplitterType @default(BALANCED_1_8)
+  inputFiberRef String?
+  notes         String?          @db.Text
+  ports         FtthPort[]
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@index([nodeId])
+}
+
+model FtthPort {
+  id               String              @id @default(cuid())
+  nodeId           String
+  node             FtthNode            @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  splitterId       String?
+  splitter         FtthSplitter?       @relation(fields: [splitterId], references: [id], onDelete: SetNull)
+  portNumber       Int
+  label            String
+  status           FtthPortStatus      @default(FREE)
+  customerId       String?
+  customer         Customer?           @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  installationId   String?
+  installation     InstallationRecord? @relation(fields: [installationId], references: [id], onDelete: SetNull)
+  measuredPowerDbm Float?
+  notes            String?             @db.Text
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  @@index([nodeId, portNumber])
+  @@index([customerId])
+}
+
+model FtthSplice {
+  id         String   @id @default(cuid())
+  nodeId     String
+  node       FtthNode @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  sourceKind String   // CABLE_FIBER | SPLITTER_IN | SPLITTER_OUT | OLT_PON | PORT
+  sourceRef  String
+  targetKind String
+  targetRef  String
+  lossDb     Float    @default(0.1)
+  notes      String?  @db.Text
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([nodeId])
+}

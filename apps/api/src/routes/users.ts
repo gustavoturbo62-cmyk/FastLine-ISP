@@ -1,0 +1,312 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { pinFormatSchema } from '@fastline/shared';
+import { prisma } from '../lib/prisma.js';
+import { hashPassword } from '../lib/password.js';
+import { hashPin } from '../lib/crypto.js';
+import { requireAuth, requirePermission } from '../middlewares/auth.js';
+import { recordAudit } from '../lib/audit.js';
+import { sendError, sendOk } from '../lib/response.js';
+
+export const usersRouter = Router();
+usersRouter.use(requireAuth);
+
+const createUserSchema = z.object({
+  fullName: z.string().trim().min(2),
+  email: z.string().trim().email(),
+  password: z.string().min(8),
+  pin: pinFormatSchema.optional().nullable().or(z.literal('')),
+  roleId: z.string().min(1),
+  tenantId: z.string().optional(),
+  isActive: z.boolean().default(true),
+});
+
+const updateUserSchema = z.object({
+  fullName: z.string().trim().min(2).optional(),
+  roleId: z.string().min(1).optional(),
+  isActive: z.boolean().optional(),
+  pin: pinFormatSchema.optional().nullable().or(z.literal('')),
+});
+
+usersRouter.get('/users', requirePermission('users.manage'), async (req, res) => {
+  const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 10));
+
+  const where = search
+    ? {
+        OR: [
+          { fullName: { contains: search, mode: 'insensitive' as const } },
+          { email: { contains: search, mode: 'insensitive' as const } },
+        ],
+      }
+    : {};
+
+  const [total, items] = await Promise.all([
+    prisma.user.count({ where }),
+    prisma.user.findMany({
+      where,
+      skip: (page - 1) * limit,
+      take: limit,
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        isActive: true,
+        pinLookupHash: true,
+        lastLoginAt: true,
+        createdAt: true,
+        role: { select: { id: true, slug: true, name: true } },
+        memberships: {
+          select: { tenant: { select: { id: true, name: true, slug: true } } },
+        },
+      },
+    }),
+  ]);
+
+  const sanitized = items.map(({ pinLookupHash, ...rest }) => ({
+    ...rest,
+    hasPin: Boolean(pinLookupHash),
+  }));
+
+  return sendOk(res, sanitized, { page, limit, total });
+});
+
+usersRouter.post('/users', requirePermission('users.manage'), async (req, res) => {
+  const parsed = createUserSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return sendError(
+      res,
+      400,
+      'VALIDATION_ERROR',
+      'Datos de usuario inválidos.',
+      parsed.error.flatten().fieldErrors,
+    );
+  }
+  const d = parsed.data;
+  const existing = await prisma.user.findUnique({ where: { email: d.email.toLowerCase() } });
+  if (existing) {
+    return sendError(res, 409, 'EMAIL_EXISTS', 'Ya existe un usuario con ese correo.');
+  }
+
+  const passwordHash = await hashPassword(d.password);
+  const rawPin = d.pin?.trim() ? d.pin.trim() : null;
+  let pinLookupHash: string | null = null;
+  if (rawPin) {
+    pinLookupHash = hashPin(rawPin);
+    const pinOwner = await prisma.user.findUnique({ where: { pinLookupHash } });
+    if (pinOwner) {
+      return sendError(res, 409, 'PIN_EXISTS', 'Ese PIN ya está asignado a otro usuario.');
+    }
+  }
+
+  const targetTenantId = d.tenantId ?? req.auth!.tenantId;
+
+  const user = await prisma.user.create({
+    data: {
+      fullName: d.fullName,
+      email: d.email.toLowerCase(),
+      passwordHash,
+      pinLookupHash,
+      roleId: d.roleId,
+      isActive: d.isActive,
+      ...(targetTenantId
+        ? {
+            memberships: {
+              create: { tenantId: targetTenantId, roleId: d.roleId },
+            },
+          }
+        : {}),
+    },
+    select: {
+      id: true,
+      fullName: true,
+      email: true,
+      isActive: true,
+      createdAt: true,
+      role: { select: { id: true, slug: true, name: true } },
+    },
+  });
+
+  await recordAudit({
+    userId: req.auth!.sub,
+    tenantId: req.auth!.tenantId,
+    action: 'users.create',
+    entity: 'User',
+    metadata: { createdUserId: user.id, email: user.email },
+    ipAddress: req.ip,
+  });
+
+  return sendOk(res, user, undefined, 201);
+});
+
+usersRouter.put('/users/:id', requirePermission('users.manage'), async (req, res) => {
+  const parsed = updateUserSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return sendError(res, 400, 'VALIDATION_ERROR', 'Datos inválidos.');
+  }
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const { pin, ...restData } = parsed.data;
+  const dataToUpdate: {
+    fullName?: string;
+    roleId?: string;
+    isActive?: boolean;
+    pinLookupHash?: string | null;
+  } = { ...restData };
+
+  if (pin !== undefined) {
+    const cleanPin = pin?.trim() ? pin.trim() : null;
+    if (cleanPin) {
+      const nextHash = hashPin(cleanPin);
+      const pinOwner = await prisma.user.findFirst({
+        where: { pinLookupHash: nextHash, id: { not: id } },
+      });
+      if (pinOwner) {
+        return sendError(res, 409, 'PIN_EXISTS', 'Ese PIN ya está asignado a otro usuario.');
+      }
+      dataToUpdate.pinLookupHash = nextHash;
+    } else {
+      dataToUpdate.pinLookupHash = null;
+    }
+  }
+
+  const updated = await prisma.user.update({
+    where: { id },
+    data: dataToUpdate,
+    select: {
+      id: true,
+      fullName: true,
+      email: true,
+      isActive: true,
+      pinLookupHash: true,
+      role: { select: { id: true, slug: true, name: true } },
+    },
+  });
+  const { pinLookupHash, ...safeUpdated } = updated;
+  return sendOk(res, { ...safeUpdated, hasPin: Boolean(pinLookupHash) });
+});
+
+usersRouter.post(
+  '/users/:id/pin',
+  requirePermission('users.manage'),
+  async (req, res) => {
+    const schema = z.object({ pin: pinFormatSchema.nullable().or(z.literal('')) });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return sendError(res, 400, 'VALIDATION_ERROR', 'El PIN debe tener 6 u 8 dígitos numéricos.');
+    }
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const cleanPin = parsed.data.pin?.trim() ? parsed.data.pin.trim() : null;
+    let pinLookupHash: string | null = null;
+    if (cleanPin) {
+      pinLookupHash = hashPin(cleanPin);
+      const pinOwner = await prisma.user.findFirst({
+        where: { pinLookupHash, id: { not: id } },
+      });
+      if (pinOwner) {
+        return sendError(res, 409, 'PIN_EXISTS', 'Ese PIN ya está asignado a otro usuario.');
+      }
+    }
+    await prisma.user.update({ where: { id }, data: { pinLookupHash } });
+    return sendOk(res, { hasPin: Boolean(pinLookupHash) });
+  },
+);
+
+usersRouter.post(
+  '/users/:id/reset-password',
+  requirePermission('users.manage'),
+  async (req, res) => {
+    const schema = z.object({ newPassword: z.string().min(8) });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return sendError(res, 400, 'VALIDATION_ERROR', 'Contraseña mínima de 8 caracteres.');
+    }
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const passwordHash = await hashPassword(parsed.data.newPassword);
+    await prisma.user.update({ where: { id }, data: { passwordHash } });
+    return sendOk(res, { reset: true });
+  },
+);
+
+usersRouter.delete('/users/:id', requirePermission('users.manage'), async (req, res) => {
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  if (id === req.auth!.sub) {
+    return sendError(res, 400, 'SELF_DELETE', 'No puedes eliminar tu propia cuenta.');
+  }
+  await prisma.user.delete({ where: { id } });
+  return sendOk(res, { deleted: true });
+});
+
+// Roles & Visual Permission Matrix
+const roleSchema = z.object({
+  slug: z
+    .string()
+    .trim()
+    .min(2)
+    .regex(/^[a-z0-9_-]+$/),
+  name: z.string().trim().min(2),
+  description: z.string().trim().nullable().optional(),
+  permissions: z.array(z.string()).default([]),
+});
+
+usersRouter.get('/roles', requirePermission('roles.manage'), async (_req, res) => {
+  const roles = await prisma.role.findMany({
+    orderBy: [{ isSystem: 'desc' }, { name: 'asc' }],
+    include: { _count: { select: { users: true } } },
+  });
+  return sendOk(res, roles);
+});
+
+usersRouter.post('/roles', requirePermission('roles.manage'), async (req, res) => {
+  const parsed = roleSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return sendError(res, 400, 'VALIDATION_ERROR', 'Datos de rol inválidos.');
+  }
+  const created = await prisma.role.create({
+    data: { ...parsed.data, isSystem: false },
+  });
+  return sendOk(res, created, undefined, 201);
+});
+
+usersRouter.put('/roles/:id', requirePermission('roles.manage'), async (req, res) => {
+  const parsed = roleSchema.partial().safeParse(req.body);
+  if (!parsed.success) {
+    return sendError(res, 400, 'VALIDATION_ERROR', 'Datos inválidos.');
+  }
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const updated = await prisma.role.update({
+    where: { id },
+    data: parsed.data,
+  });
+  return sendOk(res, updated);
+});
+
+usersRouter.delete('/roles/:id', requirePermission('roles.manage'), async (req, res) => {
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const role = await prisma.role.findUnique({ where: { id } });
+  if (!role) return sendError(res, 404, 'NOT_FOUND', 'Rol no encontrado.');
+  if (role.isSystem) {
+    return sendError(res, 400, 'SYSTEM_ROLE', 'No se pueden eliminar roles del sistema.');
+  }
+  await prisma.role.delete({ where: { id: role.id } });
+  return sendOk(res, { deleted: true });
+});
+
+usersRouter.get('/audit-logs', requirePermission('audit.read'), async (req, res) => {
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
+  const [total, items] = await Promise.all([
+    prisma.auditLog.count(),
+    prisma.auditLog.findMany({
+      skip: (page - 1) * limit,
+      take: limit,
+      orderBy: { createdAt: 'desc' },
+      include: {
+        user: { select: { fullName: true, email: true } },
+        tenant: { select: { name: true, slug: true } },
+      },
+    }),
+  ]);
+  return sendOk(res, items, { page, limit, total });
+});

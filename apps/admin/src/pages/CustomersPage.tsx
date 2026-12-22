@@ -1,0 +1,1746 @@
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Building2,
+  CheckCircle2,
+  Clock,
+  Eye,
+  Layers,
+  Loader2,
+  Mail,
+  MapPin,
+  Package,
+  PauseCircle,
+  Pencil,
+  Phone,
+  Plus,
+  Search,
+  Sparkles,
+  Trash2,
+  Tv,
+  User,
+  UserPen,
+  Users,
+  Wifi,
+  XCircle,
+} from 'lucide-react';
+import { Link } from 'react-router-dom';
+import {
+  DOCUMENT_TYPES,
+  type BillingCycle,
+  type CustomerItem,
+  type CustomerLookupResult,
+  type CustomerStatus,
+  type CustomerSummaryStats,
+  type CustomerType,
+  type ServiceCategory,
+  type ServiceItem,
+} from '@fastline/shared';
+import { apiFetch } from '../lib/api.js';
+import { NO_AUTOFILL_INPUT_PROPS } from '../lib/noAutofill.js';
+import { useAuth } from '../providers/AuthProvider.js';
+import { useConfirm } from '../providers/ConfirmModalProvider.js';
+import { useToast } from '../providers/GlobalToastProvider.js';
+import { GlobalDataTable, type TableColumn } from '../components/GlobalDataTable.js';
+import { GlobalInputField } from '../components/GlobalInputField.js';
+import { GlobalOffCanvas } from '../components/GlobalOffCanvas.js';
+import { GlobalTabs, type GlobalTabItem } from '../components/GlobalTabs.js';
+import { CustomerDocumentsSection } from '../components/CustomerDocumentsSection.js';
+import { CustomerOnboardingModal } from '../components/CustomerOnboardingModal.js';
+import { Md3Switch } from '../components/Md3Switch.js';
+
+type StatusFilter = 'ALL' | CustomerStatus;
+
+interface CustomerFormState {
+  code: string;
+  type: CustomerType;
+  fullName: string;
+  documentType: string;
+  documentNumber: string;
+  email: string;
+  phone: string;
+  secondaryPhone: string;
+  address: string;
+  city: string;
+  zone: string;
+  status: CustomerStatus;
+  serviceId: string;
+  autoBillingEnabled: boolean;
+  billingDay: number;
+  billingDueDays: number;
+  notes: string;
+}
+
+const EMPTY_FORM: CustomerFormState = {
+  code: '',
+  type: 'RESIDENTIAL',
+  fullName: '',
+  documentType: 'CC',
+  documentNumber: '',
+  email: '',
+  phone: '',
+  secondaryPhone: '',
+  address: '',
+  city: '',
+  zone: '',
+  status: 'ACTIVE',
+  serviceId: '',
+  autoBillingEnabled: false,
+  billingDay: 1,
+  billingDueDays: 15,
+  notes: '',
+};
+
+const SERVICE_CATEGORY_ICON: Record<ServiceCategory, typeof Wifi> = {
+  INTERNET: Wifi,
+  TV: Tv,
+  BUNDLE: Layers,
+  ADDON: Sparkles,
+  OTHER: Package,
+};
+
+const BILLING_SHORT: Record<BillingCycle, string> = {
+  MONTHLY: '/mes',
+  QUARTERLY: '/trim.',
+  SEMIANNUAL: '/sem.',
+  ANNUAL: '/año',
+  ONE_TIME: 'único',
+};
+
+function formatServicePrice(cents: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat('es-PE', {
+      style: 'currency',
+      currency: currency || 'PEN',
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(cents / 100);
+  } catch {
+    return `${currency} ${(cents / 100).toFixed(2)}`;
+  }
+}
+
+const EMPTY_STATS: CustomerSummaryStats = {
+  total: 0,
+  active: 0,
+  suspended: 0,
+  pending: 0,
+  inactive: 0,
+  business: 0,
+};
+
+const STATUS_META: Record<
+  CustomerStatus,
+  { label: string; bg: string; color: string; border: string }
+> = {
+  ACTIVE: {
+    label: 'Activo',
+    bg: 'color-mix(in srgb, var(--brand-accent) 14%, transparent)',
+    color: 'var(--brand-accent)',
+    border: 'color-mix(in srgb, var(--brand-accent) 28%, transparent)',
+  },
+  SUSPENDED: {
+    label: 'Suspendido',
+    bg: 'var(--md3-danger-container)',
+    color: 'var(--brand-danger)',
+    border: 'color-mix(in srgb, var(--brand-danger) 28%, transparent)',
+  },
+  PENDING: {
+    label: 'Pendiente',
+    bg: 'var(--bg-subtle)',
+    color: 'var(--text-primary)',
+    border: 'var(--border-strong)',
+  },
+  INACTIVE: {
+    label: 'Inactivo',
+    bg: 'var(--bg-subtle)',
+    color: 'var(--text-muted)',
+    border: 'var(--border-subtle)',
+  },
+};
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'CL';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
+
+function formatDate(iso: string): string {
+  try {
+    return new Intl.DateTimeFormat('es', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    }).format(new Date(iso));
+  } catch {
+    return iso;
+  }
+}
+
+export function CustomersPage() {
+  const { user } = useAuth();
+  const { showToast } = useToast();
+  const { confirm } = useConfirm();
+
+  const activeTenantId = user?.activeTenant?.id ?? null;
+  const perms = user?.role.permissions ?? [];
+  const isSuperadmin = user?.role.slug === 'superadmin';
+  const canCreate = isSuperadmin || perms.includes('customers.create');
+  const canUpdate = isSuperadmin || perms.includes('customers.update');
+  const canDelete = isSuperadmin || perms.includes('customers.delete');
+
+  const [customers, setCustomers] = useState<CustomerItem[]>([]);
+  const [services, setServices] = useState<ServiceItem[]>([]);
+  const [stats, setStats] = useState<CustomerSummaryStats>(EMPTY_STATS);
+  const [loading, setLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [editing, setEditing] = useState<CustomerItem | null>(null);
+  const [form, setForm] = useState<CustomerFormState>(EMPTY_FORM);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  // Facturalo.pe lookup state (only used when creating a new customer)
+  const [entryMode, setEntryMode] = useState<'lookup' | 'manual'>('lookup');
+  const [lookupDocType, setLookupDocType] = useState<'DNI' | 'RUC'>('DNI');
+  const [lookupQuery, setLookupQuery] = useState('');
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [lookupResult, setLookupResult] = useState<CustomerLookupResult | null>(null);
+  const [facturaloEnabled, setFacturaloEnabled] = useState<boolean | null>(null);
+
+  const [selected, setSelected] = useState<CustomerItem | null>(null);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [listRes, statsRes, servicesRes] = await Promise.all([
+        apiFetch<CustomerItem[]>('/admin/api/v1/customers?limit=200'),
+        apiFetch<CustomerSummaryStats>('/admin/api/v1/customers/stats'),
+        apiFetch<ServiceItem[]>('/admin/api/v1/services'),
+      ]);
+      if (listRes.ok) {
+        setCustomers(listRes.data);
+      } else {
+        showToast({
+          variant: 'error',
+          title: 'No se pudieron cargar los clientes',
+          description: listRes.error.message,
+        });
+      }
+      if (statsRes.ok) {
+        setStats(statsRes.data);
+      }
+      if (servicesRes.ok) {
+        setServices(servicesRes.data);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData, activeTenantId]);
+
+  const filteredRows = useMemo(() => {
+    if (statusFilter === 'ALL') return customers;
+    return customers.filter((c) => c.status === statusFilter);
+  }, [customers, statusFilter]);
+
+  const tabs = useMemo<ReadonlyArray<GlobalTabItem<StatusFilter>>>(
+    () => [
+      { id: 'ALL', label: 'Todos', icon: Users, badge: stats.total },
+      { id: 'ACTIVE', label: 'Activos', icon: CheckCircle2, badge: stats.active },
+      { id: 'SUSPENDED', label: 'Suspendidos', icon: PauseCircle, badge: stats.suspended },
+      { id: 'PENDING', label: 'Pendientes', icon: Clock, badge: stats.pending },
+      { id: 'INACTIVE', label: 'Inactivos', icon: XCircle, badge: stats.inactive },
+    ],
+    [stats],
+  );
+
+  function openCreateModal() {
+    setOnboardingOpen(true);
+  }
+
+  async function handleFacturaloLookup() {
+    const clean = lookupQuery.replace(/\D/g, '');
+    const inferredType: 'DNI' | 'RUC' =
+      clean.length === 11 ? 'RUC' : clean.length === 8 ? 'DNI' : lookupDocType;
+
+    if (inferredType === 'DNI' && clean.length !== 8) {
+      setLookupError('Ingresa un DNI válido de 8 dígitos.');
+      return;
+    }
+    if (inferredType === 'RUC' && clean.length !== 11) {
+      setLookupError('Ingresa un RUC válido de 11 dígitos.');
+      return;
+    }
+
+    setLookupDocType(inferredType);
+    setLookupError(null);
+    setLookupLoading(true);
+    try {
+      const res = await apiFetch<CustomerLookupResult>(
+        `/admin/api/v1/customers/lookup?type=${inferredType}&number=${encodeURIComponent(clean)}`,
+      );
+      if (res.ok) {
+        const d = res.data;
+        setLookupResult(d);
+        setForm((prev) => ({
+          ...prev,
+          type: d.customerType,
+          fullName: d.fullName,
+          documentType: d.documentType,
+          documentNumber: d.documentNumber,
+          address: d.address ?? '',
+          city: d.city ?? '',
+          zone: d.zone ?? '',
+        }));
+        showToast({
+          variant: 'success',
+          title: `${d.documentType} encontrado`,
+          description: d.fullName,
+        });
+      } else {
+        setLookupResult(null);
+        setLookupError(res.error.message);
+      }
+    } finally {
+      setLookupLoading(false);
+    }
+  }
+
+  function openEditModal(customer: CustomerItem) {
+    setEditing(customer);
+    setEntryMode('manual');
+    setLookupResult(null);
+    setLookupError(null);
+    setForm({
+      code: customer.code ?? '',
+      type: customer.type,
+      fullName: customer.fullName,
+      documentType: customer.documentType ?? 'CC',
+      documentNumber: customer.documentNumber ?? '',
+      email: customer.email ?? '',
+      phone: customer.phone ?? '',
+      secondaryPhone: customer.secondaryPhone ?? '',
+      address: customer.address ?? '',
+      city: customer.city ?? '',
+      zone: customer.zone ?? '',
+      status: customer.status,
+      serviceId: customer.serviceId ?? '',
+      autoBillingEnabled: Boolean(customer.autoBillingEnabled),
+      billingDay: customer.billingDay ?? 1,
+      billingDueDays: customer.billingDueDays ?? 15,
+      notes: customer.notes ?? '',
+    });
+    setFormError(null);
+    setModalOpen(true);
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setFormError(null);
+    if (form.fullName.trim().length < 2) {
+      setFormError('Ingresa el nombre completo o razón social (mínimo 2 caracteres).');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const payload = {
+        code: form.code.trim() || null,
+        type: form.type,
+        fullName: form.fullName.trim(),
+        documentType: form.documentType || 'CC',
+        documentNumber: form.documentNumber.trim() || null,
+        email: form.email.trim() || null,
+        phone: form.phone.trim() || null,
+        secondaryPhone: form.secondaryPhone.trim() || null,
+        address: form.address.trim() || null,
+        city: form.city.trim() || null,
+        zone: form.zone.trim() || null,
+        status: form.status,
+        serviceId: form.serviceId || null,
+        autoBillingEnabled: form.autoBillingEnabled,
+        billingDay: form.autoBillingEnabled ? Math.min(28, Math.max(1, form.billingDay || 1)) : null,
+        billingDueDays: Math.min(60, Math.max(1, form.billingDueDays || 15)),
+        notes: form.notes.trim() || null,
+      };
+
+      const res = editing
+        ? await apiFetch<CustomerItem>(`/admin/api/v1/customers/${editing.id}`, {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+          })
+        : await apiFetch<CustomerItem>('/admin/api/v1/customers', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
+
+      if (res.ok) {
+        showToast({
+          variant: 'success',
+          title: editing ? 'Cliente actualizado' : 'Cliente creado correctamente',
+          description: res.data.fullName,
+        });
+        setModalOpen(false);
+        setEditing(null);
+        if (selected?.id === res.data.id) {
+          setSelected(res.data);
+        }
+        await loadData();
+      } else {
+        setFormError(res.error.message);
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleQuickStatus(customer: CustomerItem, nextStatus: CustomerStatus) {
+    const res = await apiFetch<CustomerItem>(`/admin/api/v1/customers/${customer.id}`, {
+      method: 'PUT',
+      body: JSON.stringify({ status: nextStatus }),
+    });
+    if (res.ok) {
+      showToast({
+        variant: 'success',
+        title: `Estado actualizado a ${STATUS_META[nextStatus].label}`,
+        description: customer.fullName,
+      });
+      if (selected?.id === res.data.id) {
+        setSelected(res.data);
+      }
+      await loadData();
+    } else {
+      showToast({
+        variant: 'error',
+        title: 'No se pudo cambiar el estado',
+        description: res.error.message,
+      });
+    }
+  }
+
+  async function handleDelete(customer: CustomerItem) {
+    const ok = await confirm({
+      title: 'Eliminar cliente',
+      description: `Se eliminará permanentemente a "${customer.fullName}"${customer.code ? ` (${customer.code})` : ''}. Esta acción no se puede deshacer.`,
+      confirmLabel: 'Eliminar',
+      cancelLabel: 'Cancelar',
+      destructive: true,
+    });
+    if (!ok) return;
+
+    const res = await apiFetch(`/admin/api/v1/customers/${customer.id}`, {
+      method: 'DELETE',
+    });
+    if (res.ok) {
+      showToast({
+        variant: 'success',
+        title: 'Cliente eliminado',
+        description: customer.fullName,
+      });
+      if (selected?.id === customer.id) {
+        setSelected(null);
+      }
+      await loadData();
+    } else {
+      showToast({
+        variant: 'error',
+        title: 'Error al eliminar',
+        description: res.error.message,
+      });
+    }
+  }
+
+  const columns = useMemo<TableColumn<CustomerItem>[]>(
+    () => [
+      {
+        key: 'fullName',
+        label: 'Cliente',
+        sortable: true,
+        csvValue: (row) => `${row.fullName} ${row.code ?? ''}`.trim(),
+        render: (row) => (
+          <div className="flex items-center gap-3 min-w-0">
+            <span
+              className="w-9 h-9 rounded-2xl flex items-center justify-center text-xs font-semibold shrink-0 select-none"
+              style={{
+                backgroundColor:
+                  row.type === 'BUSINESS' ? 'var(--md3-accent-container)' : 'var(--bg-subtle)',
+                color: row.type === 'BUSINESS' ? 'var(--brand-accent)' : 'var(--text-primary)',
+              }}
+            >
+              {getInitials(row.fullName)}
+            </span>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold truncate" title={row.fullName}>
+                {row.fullName}
+              </div>
+              <div
+                className="text-[11px] font-mono tabular-nums truncate"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                {row.code ?? 'Sin código'}
+                {row.documentNumber
+                  ? ` · ${row.documentType ?? 'ID'} ${row.documentNumber}`
+                  : ''}
+              </div>
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: 'contact',
+        label: 'Contacto',
+        csvValue: (row) => [row.phone, row.email].filter(Boolean).join(' / '),
+        render: (row) => (
+          <div className="space-y-0.5 min-w-0">
+            <div className="text-xs font-medium tabular-nums truncate">
+              {row.phone ?? '—'}
+            </div>
+            <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
+              {row.email ?? 'Sin correo'}
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: 'location',
+        label: 'Ubicación',
+        csvValue: (row) => [row.city, row.zone, row.address].filter(Boolean).join(', '),
+        render: (row) => (
+          <div className="space-y-0.5 min-w-0">
+            <div className="text-xs truncate">
+              {[row.city, row.zone].filter(Boolean).join(' · ') || '—'}
+            </div>
+            {row.address && (
+              <div
+                className="text-[11px] truncate max-w-[220px]"
+                title={row.address}
+                style={{ color: 'var(--text-muted)' }}
+              >
+                {row.address}
+              </div>
+            )}
+          </div>
+        ),
+      },
+      {
+        key: 'type',
+        label: 'Tipo',
+        sortable: true,
+        csvValue: (row) => (row.type === 'BUSINESS' ? 'Empresa' : 'Residencial'),
+        render: (row) => (
+          <span
+            className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-full border whitespace-nowrap"
+            style={{
+              borderColor: 'var(--border-subtle)',
+              backgroundColor: 'var(--bg-canvas)',
+              color: 'var(--text-primary)',
+            }}
+          >
+            {row.type === 'BUSINESS' ? (
+              <Building2 className="w-3 h-3 shrink-0" style={{ color: 'var(--brand-accent)' }} />
+            ) : (
+              <User className="w-3 h-3 shrink-0" style={{ color: 'var(--text-muted)' }} />
+            )}
+            {row.type === 'BUSINESS' ? 'Empresa' : 'Residencial'}
+          </span>
+        ),
+      },
+      {
+        key: 'service',
+        label: 'Servicio',
+        csvValue: (row) =>
+          row.service
+            ? `${row.service.name} (${formatServicePrice(row.service.priceCents, row.service.currency)}${BILLING_SHORT[row.service.billingCycle]})`
+            : '',
+        render: (row) =>
+          row.service ? (
+            <div className="min-w-0">
+              <div className="text-xs font-semibold truncate max-w-[190px]" title={row.service.name}>
+                {row.service.name}
+              </div>
+              <div
+                className="text-[11px] font-mono tabular-nums truncate"
+                style={{ color: 'var(--brand-accent)' }}
+              >
+                {formatServicePrice(row.service.priceCents, row.service.currency)}
+                {BILLING_SHORT[row.service.billingCycle]}
+              </div>
+            </div>
+          ) : (
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              —
+            </span>
+          ),
+      },
+      {
+        key: 'status',
+        label: 'Estado',
+        sortable: true,
+        csvValue: (row) => STATUS_META[row.status].label,
+        render: (row) => {
+          const meta = STATUS_META[row.status];
+          return (
+            <span
+              className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full border whitespace-nowrap"
+              style={{
+                backgroundColor: meta.bg,
+                color: meta.color,
+                borderColor: meta.border,
+              }}
+            >
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{ backgroundColor: meta.color }}
+              />
+              {meta.label}
+            </span>
+          );
+        },
+      },
+      {
+        key: 'actions',
+        label: 'Acciones',
+        align: 'right',
+        csvValue: () => '',
+        render: (row) => (
+          <div className="flex items-center justify-end gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSelected(row)}
+              title="Ver detalle"
+              aria-label={`Ver detalle de ${row.fullName}`}
+              className="h-8 w-8 rounded-full border inline-flex items-center justify-center cursor-pointer transition-all hover:border-[var(--border-strong)] active:scale-[0.95] shrink-0"
+              style={{
+                borderColor: 'var(--border-subtle)',
+                backgroundColor: 'var(--bg-canvas)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <Eye className="w-3.5 h-3.5" />
+            </button>
+            {canUpdate && (
+              <button
+                type="button"
+                onClick={() => openEditModal(row)}
+                title="Editar cliente"
+                aria-label={`Editar ${row.fullName}`}
+                className="h-8 w-8 rounded-full border inline-flex items-center justify-center cursor-pointer transition-all hover:border-[var(--border-strong)] active:scale-[0.95] shrink-0"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  backgroundColor: 'var(--bg-canvas)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <Pencil className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {canDelete && (
+              <button
+                type="button"
+                onClick={() => void handleDelete(row)}
+                title="Eliminar cliente"
+                aria-label={`Eliminar ${row.fullName}`}
+                className="h-8 w-8 rounded-full border inline-flex items-center justify-center cursor-pointer transition-all hover:border-[var(--brand-danger)] active:scale-[0.95] shrink-0"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  backgroundColor: 'var(--bg-canvas)',
+                  color: 'var(--brand-danger)',
+                }}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        ),
+      },
+    ],
+    [canDelete, canUpdate],
+  );
+
+  const summaryCards = [
+    {
+      label: 'Total clientes',
+      value: stats.total,
+      meta: `${stats.business} empresariales`,
+      icon: Users,
+      tone: 'accent' as const,
+    },
+    {
+      label: 'Activos',
+      value: stats.active,
+      meta: stats.total > 0 ? `${Math.round((stats.active / stats.total) * 100)}% del total` : 'Sin registros',
+      icon: CheckCircle2,
+      tone: 'accent' as const,
+    },
+    {
+      label: 'Suspendidos',
+      value: stats.suspended,
+      meta: 'Requieren seguimiento',
+      icon: PauseCircle,
+      tone: 'danger' as const,
+    },
+    {
+      label: 'Pendientes',
+      value: stats.pending,
+      meta: 'Por activar o instalar',
+      icon: Clock,
+      tone: 'neutral' as const,
+    },
+  ];
+
+  const modalFormId = 'customer-modal-form';
+  const selectedFormService = useMemo(
+    () => services.find((s) => s.id === form.serviceId) ?? null,
+    [services, form.serviceId],
+  );
+
+  return (
+    <div className="space-y-6 pb-24 md:pb-6 min-w-0">
+      {/* KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 min-w-0">
+        {summaryCards.map((card) => (
+          <div
+            key={card.label}
+            className="p-4 sm:p-5 rounded-3xl border flex flex-col gap-3 min-w-0 overflow-hidden"
+            style={{
+              borderColor: 'var(--border-subtle)',
+              backgroundColor: 'var(--bg-surface)',
+              boxShadow: 'var(--md3-elevation-1)',
+            }}
+          >
+            <div className="flex items-center justify-between gap-2 min-w-0">
+              <span
+                className="text-xs font-medium truncate"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                {card.label}
+              </span>
+              <span
+                className="w-9 h-9 rounded-2xl flex items-center justify-center shrink-0"
+                style={{
+                  backgroundColor:
+                    card.tone === 'danger'
+                      ? 'var(--md3-danger-container)'
+                      : card.tone === 'accent'
+                        ? 'var(--md3-accent-container)'
+                        : 'var(--bg-subtle)',
+                  color:
+                    card.tone === 'danger'
+                      ? 'var(--brand-danger)'
+                      : card.tone === 'accent'
+                        ? 'var(--brand-accent)'
+                        : 'var(--text-primary)',
+                }}
+              >
+                <card.icon className="w-4 h-4" />
+              </span>
+            </div>
+            <div className="min-w-0">
+              <div className="text-2xl font-semibold tracking-tight tabular-nums">
+                {card.value}
+              </div>
+              <div
+                className="mt-1 text-[11px] truncate"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                {card.meta}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Filter Tabs + Primary Action */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
+        <div className="min-w-0 flex-1">
+          <GlobalTabs
+            tabs={tabs}
+            activeTab={statusFilter}
+            onChange={setStatusFilter}
+            ariaLabel="Filtrar clientes por estado"
+          />
+        </div>
+
+        {canCreate && (
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="min-h-[2.75rem] md:min-h-0 md:h-10 px-5 rounded-full inline-flex items-center justify-center gap-2 text-xs font-semibold cursor-pointer transition-all active:scale-[0.98] shrink-0"
+            style={{
+              backgroundColor: 'var(--brand-primary)',
+              color: 'var(--brand-primary-foreground)',
+              boxShadow: 'var(--md3-elevation-1)',
+            }}
+          >
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>Nuevo cliente</span>
+          </button>
+        )}
+      </div>
+
+      {/* Responsive Table (auto-collapsible cards on mobile) */}
+      <div className="min-w-0">
+        <GlobalDataTable
+          rows={filteredRows}
+          columns={columns}
+          loading={loading}
+          emptyMessage={
+            statusFilter === 'ALL'
+              ? 'Aún no tienes clientes registrados. Crea el primero con "Nuevo cliente".'
+              : `No hay clientes en estado "${STATUS_META[statusFilter].label}".`
+          }
+          searchPlaceholder="Buscar por nombre, código, documento, teléfono o ciudad..."
+          csvFilename="clientes-fastline.csv"
+          pageSize={10}
+          mobileVisibleFields={3}
+        />
+      </div>
+
+      {/* Create / Edit Drawer (right side on desktop via GlobalOffCanvas, portaled outside any parent form) */}
+      <GlobalOffCanvas
+        open={modalOpen}
+        onClose={() => {
+          if (!submitting) setModalOpen(false);
+        }}
+        title={editing ? `Editar cliente · ${editing.code ?? editing.fullName}` : 'Nuevo cliente'}
+        wide
+        footer={
+          <div className="flex items-center justify-end gap-2 w-full">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => setModalOpen(false)}
+              className="min-h-[2.75rem] md:min-h-0 md:h-9 px-4 rounded-full text-xs font-medium border cursor-pointer transition-colors hover:border-[var(--border-strong)] disabled:opacity-50"
+              style={{
+                borderColor: 'var(--border-subtle)',
+                backgroundColor: 'var(--bg-surface)',
+              }}
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              form={modalFormId}
+              disabled={submitting}
+              className="min-h-[2.75rem] md:min-h-0 md:h-9 px-5 rounded-full text-xs font-semibold cursor-pointer transition-all active:scale-[0.98] disabled:opacity-50"
+              style={{
+                backgroundColor: 'var(--brand-primary)',
+                color: 'var(--brand-primary-foreground)',
+              }}
+            >
+              {submitting ? 'Guardando...' : editing ? 'Guardar cambios' : 'Crear cliente'}
+            </button>
+          </div>
+        }
+      >
+        <form
+          id={modalFormId}
+          autoComplete="off"
+          onSubmit={(e) => void handleSubmit(e)}
+          className="space-y-4 min-w-0"
+        >
+          {/* Mode Switcher: Facturalo.pe Lookup vs Manual Entry (Create mode only) */}
+          {!editing && (
+            <div className="space-y-3 min-w-0">
+              <div
+                className="grid grid-cols-2 gap-1 p-1 rounded-full border"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  backgroundColor: 'var(--bg-canvas)',
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setEntryMode('lookup')}
+                  className={`min-h-[2.5rem] px-3 rounded-full text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all duration-150 ${
+                    entryMode === 'lookup' ? 'font-semibold' : 'font-medium opacity-70 hover:opacity-100'
+                  }`}
+                  style={
+                    entryMode === 'lookup'
+                      ? {
+                          backgroundColor: 'var(--md3-accent-container)',
+                          color: 'var(--brand-accent)',
+                        }
+                      : { color: 'var(--text-primary)' }
+                  }
+                >
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Buscar Online</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEntryMode('manual')}
+                  className={`min-h-[2.5rem] px-3 rounded-full text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all duration-150 ${
+                    entryMode === 'manual' ? 'font-semibold' : 'font-medium opacity-70 hover:opacity-100'
+                  }`}
+                  style={
+                    entryMode === 'manual'
+                      ? {
+                          backgroundColor: 'var(--bg-surface)',
+                          color: 'var(--text-primary)',
+                          boxShadow: 'var(--md3-elevation-1)',
+                        }
+                      : { color: 'var(--text-primary)' }
+                  }
+                >
+                  <UserPen className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Registro manual</span>
+                </button>
+              </div>
+
+              {entryMode === 'lookup' && (
+                <div
+                  className="p-3.5 rounded-2xl border space-y-3 min-w-0"
+                  style={{
+                    borderColor: 'color-mix(in srgb, var(--brand-accent) 28%, transparent)',
+                    backgroundColor: 'var(--bg-canvas)',
+                  }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold">Consulta rápida (RENIEC / SUNAT)</span>
+                    <div
+                      className="inline-flex p-0.5 rounded-full border"
+                      style={{
+                        borderColor: 'var(--border-subtle)',
+                        backgroundColor: 'var(--bg-surface)',
+                      }}
+                    >
+                      {(['DNI', 'RUC'] as const).map((dt) => {
+                        const active = lookupDocType === dt;
+                        return (
+                          <button
+                            key={dt}
+                            type="button"
+                            onClick={() => {
+                              setLookupDocType(dt);
+                              setLookupError(null);
+                            }}
+                            className="px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer transition-colors"
+                            style={
+                              active
+                                ? {
+                                    backgroundColor: 'var(--brand-primary)',
+                                    color: 'var(--brand-primary-foreground)',
+                                  }
+                                : { color: 'var(--text-muted)' }
+                            }
+                          >
+                            {dt}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {facturaloEnabled === false && (
+                    <div
+                      className="px-3 py-2 rounded-xl border text-[11px] flex flex-wrap items-center justify-between gap-2"
+                      style={{
+                        borderColor: 'var(--border-subtle)',
+                        backgroundColor: 'var(--bg-surface)',
+                        color: 'var(--text-muted)',
+                      }}
+                    >
+                      <span>Facturalo.pe aún no está activo o falta el token.</span>
+                      <Link
+                        to="/settings"
+                        onClick={() => setModalOpen(false)}
+                        className="font-semibold underline underline-offset-2 shrink-0"
+                        style={{ color: 'var(--brand-accent)' }}
+                      >
+                        Ir a Conexiones API
+                      </Link>
+                    </div>
+                  )}
+
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="relative flex-1 min-w-0">
+                      <Search
+                        className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                        style={{ color: 'var(--text-muted)' }}
+                      />
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={lookupDocType === 'RUC' ? 11 : 8}
+                        value={lookupQuery}
+                        {...NO_AUTOFILL_INPUT_PROPS}
+                        onChange={(e) => {
+                          const digits = e.target.value.replace(/\D/g, '');
+                          setLookupQuery(digits);
+                          setLookupError(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void handleFacturaloLookup();
+                          }
+                        }}
+                        placeholder={
+                          lookupDocType === 'RUC'
+                            ? 'Ingresa 11 dígitos de RUC...'
+                            : 'Ingresa 8 dígitos de DNI...'
+                        }
+                        className="w-full min-w-0 h-10 pl-9 pr-3 text-sm font-mono tabular-nums rounded-xl border outline-none transition-all focus:border-[var(--brand-accent)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--brand-accent)_22%,transparent)]"
+                        style={{
+                          backgroundColor: 'var(--bg-surface)',
+                          borderColor: 'var(--border-subtle)',
+                          color: 'var(--text-primary)',
+                        }}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={lookupLoading}
+                      onClick={() => void handleFacturaloLookup()}
+                      className="min-h-[2.75rem] md:min-h-0 md:h-10 px-4 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all active:scale-[0.98] disabled:opacity-50 shrink-0"
+                      style={{
+                        backgroundColor: 'var(--brand-accent)',
+                        color: '#FFFFFF',
+                      }}
+                    >
+                      {lookupLoading ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Search className="w-3.5 h-3.5" />
+                      )}
+                      <span>{lookupLoading ? 'Buscando...' : 'Buscar'}</span>
+                    </button>
+                  </div>
+
+                  {lookupError && (
+                    <div
+                      className="px-3 py-2 rounded-xl text-[11px] font-medium border"
+                      style={{
+                        backgroundColor: 'var(--md3-danger-container)',
+                        color: 'var(--brand-danger)',
+                        borderColor: 'color-mix(in srgb, var(--brand-danger) 28%, transparent)',
+                      }}
+                    >
+                      {lookupError}
+                    </div>
+                  )}
+
+                  {lookupResult && (
+                    <div
+                      className="p-3 rounded-xl border flex items-start gap-2.5 text-xs"
+                      style={{
+                        backgroundColor: 'var(--md3-accent-container)',
+                        borderColor: 'color-mix(in srgb, var(--brand-accent) 28%, transparent)',
+                      }}
+                    >
+                      <CheckCircle2
+                        className="w-4 h-4 shrink-0 mt-0.5"
+                        style={{ color: 'var(--brand-accent)' }}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="font-semibold truncate">{lookupResult.fullName}</div>
+                        <div className="text-[11px] opacity-80 tabular-nums mt-0.5">
+                          {lookupResult.documentType} {lookupResult.documentNumber}
+                          {lookupResult.statusLabel ? ` · ${lookupResult.statusLabel}` : ''}
+                          {lookupResult.conditionLabel ? ` (${lookupResult.conditionLabel})` : ''}
+                        </div>
+                        {lookupResult.address ? (
+                          <div className="text-[11px] opacity-80 mt-0.5 break-words">
+                            Dirección: {lookupResult.address}
+                          </div>
+                        ) : (
+                          <div className="text-[11px] opacity-70 mt-0.5">
+                            La API no reportó dirección para este documento; complétala manualmente abajo.
+                          </div>
+                        )}
+                        <div className="text-[11px] opacity-75 mt-0.5">
+                          Datos autocompletados abajo. Agrega teléfono o correo si lo deseas.
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {formError && (
+            <div
+              className="px-3.5 py-2.5 rounded-2xl text-xs font-medium border"
+              style={{
+                backgroundColor: 'var(--md3-danger-container)',
+                color: 'var(--brand-danger)',
+                borderColor: 'color-mix(in srgb, var(--brand-danger) 28%, transparent)',
+              }}
+            >
+              {formError}
+            </div>
+          )}
+
+          {/* Type & Status */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+            <div className="space-y-1.5 min-w-0">
+              <label className="block text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+                Tipo de cliente
+              </label>
+              <select
+                value={form.type}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, type: e.target.value as CustomerType }))
+                }
+                className="ui-select w-full min-w-0 h-10 px-3 text-sm rounded-lg border outline-none focus:border-[var(--brand-accent)]"
+                style={{
+                  backgroundColor: 'var(--bg-canvas)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <option value="RESIDENTIAL">Residencial</option>
+                <option value="BUSINESS">Empresa</option>
+              </select>
+            </div>
+
+            <div className="space-y-1.5 min-w-0">
+              <label className="block text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+                Estado
+              </label>
+              <select
+                value={form.status}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, status: e.target.value as CustomerStatus }))
+                }
+                className="ui-select w-full min-w-0 h-10 px-3 text-sm rounded-lg border outline-none focus:border-[var(--brand-accent)]"
+                style={{
+                  backgroundColor: 'var(--bg-canvas)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <option value="ACTIVE">Activo</option>
+                <option value="PENDING">Pendiente</option>
+                <option value="SUSPENDED">Suspendido</option>
+                <option value="INACTIVE">Inactivo</option>
+              </select>
+            </div>
+          </div>
+
+          <GlobalInputField
+            label="Nombre completo o razón social"
+            placeholder="Ej. María Fernanda Gómez"
+            value={form.fullName}
+            onChange={(v) => setForm((p) => ({ ...p, fullName: v }))}
+            required
+          />
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 min-w-0">
+            <div className="space-y-1.5 min-w-0">
+              <label className="block text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+                Tipo doc.
+              </label>
+              <select
+                value={form.documentType}
+                onChange={(e) => setForm((p) => ({ ...p, documentType: e.target.value }))}
+                className="ui-select w-full min-w-0 h-10 px-3 text-sm rounded-lg border outline-none focus:border-[var(--brand-accent)]"
+                style={{
+                  backgroundColor: 'var(--bg-canvas)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                {DOCUMENT_TYPES.map((dt) => (
+                  <option key={dt} value={dt}>
+                    {dt}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-2 min-w-0">
+              <GlobalInputField
+                label="Número de documento"
+                placeholder="Ej. 1020304050"
+                value={form.documentNumber}
+                onChange={(v) => setForm((p) => ({ ...p, documentNumber: v }))}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+            <GlobalInputField
+              label="Código interno"
+              placeholder="Automático (ej. CLI-0001)"
+              value={form.code}
+              onChange={(v) => setForm((p) => ({ ...p, code: v }))}
+              hint="Opcional. Si lo dejas vacío se genera automáticamente."
+            />
+            <GlobalInputField
+              label="Correo electrónico"
+              type="email"
+              placeholder="cliente@ejemplo.com"
+              value={form.email}
+              onChange={(v) => setForm((p) => ({ ...p, email: v }))}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+            <GlobalInputField
+              label="Teléfono principal"
+              type="tel"
+              placeholder="Ej. +57 300 123 4567"
+              value={form.phone}
+              onChange={(v) => setForm((p) => ({ ...p, phone: v }))}
+            />
+            <GlobalInputField
+              label="Teléfono secundario"
+              type="tel"
+              placeholder="Opcional"
+              value={form.secondaryPhone}
+              onChange={(v) => setForm((p) => ({ ...p, secondaryPhone: v }))}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+            <GlobalInputField
+              label="Ciudad / Municipio"
+              placeholder="Ej. Medellín"
+              value={form.city}
+              onChange={(v) => setForm((p) => ({ ...p, city: v }))}
+            />
+            <GlobalInputField
+              label="Barrio / Zona"
+              placeholder="Ej. El Poblado"
+              value={form.zone}
+              onChange={(v) => setForm((p) => ({ ...p, zone: v }))}
+            />
+          </div>
+
+          <GlobalInputField
+            label="Dirección de instalación / domicilio"
+            placeholder="Ej. Calle 10 # 43A-25 Apto 302"
+            value={form.address}
+            onChange={(v) => setForm((p) => ({ ...p, address: v }))}
+          />
+
+          {/* Assigned Service Selector + Mini Preview Card */}
+          <div className="space-y-2.5 min-w-0">
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+                  Servicio asignado
+                </label>
+                {services.length === 0 && (
+                  <Link
+                    to="/services"
+                    onClick={() => setModalOpen(false)}
+                    className="text-[11px] font-semibold underline underline-offset-2"
+                    style={{ color: 'var(--brand-accent)' }}
+                  >
+                    Crear servicio
+                  </Link>
+                )}
+              </div>
+              <select
+                value={form.serviceId}
+                onChange={(e) => setForm((p) => ({ ...p, serviceId: e.target.value }))}
+                className="ui-select w-full min-w-0 h-10 px-3 text-sm rounded-lg border outline-none focus:border-[var(--brand-accent)]"
+                style={{
+                  backgroundColor: 'var(--bg-canvas)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <option value="">Sin servicio asignado</option>
+                {services.map((svc) => (
+                  <option key={svc.id} value={svc.id}>
+                    {svc.name} — {formatServicePrice(svc.priceCents, svc.currency)}
+                    {BILLING_SHORT[svc.billingCycle]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {selectedFormService && (() => {
+              const SvcIcon = SERVICE_CATEGORY_ICON[selectedFormService.category] ?? Package;
+              const hasSpeed = Boolean(
+                selectedFormService.downloadMbps || selectedFormService.uploadMbps,
+              );
+              return (
+                <div
+                  className="p-3.5 rounded-2xl border space-y-2.5 min-w-0"
+                  style={{
+                    borderColor: 'color-mix(in srgb, var(--brand-accent) 32%, transparent)',
+                    backgroundColor: 'var(--md3-accent-container)',
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-3 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                        style={{
+                          backgroundColor: 'var(--brand-accent)',
+                          color: '#FFFFFF',
+                        }}
+                      >
+                        <SvcIcon className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold truncate">
+                          {selectedFormService.name}
+                        </div>
+                        <div
+                          className="text-[10.5px] font-mono tabular-nums truncate"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          {selectedFormService.code ?? 'Sin código'}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-sm font-bold tabular-nums">
+                        {formatServicePrice(
+                          selectedFormService.priceCents,
+                          selectedFormService.currency,
+                        )}
+                      </div>
+                      <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                        {BILLING_SHORT[selectedFormService.billingCycle]}
+                      </div>
+                    </div>
+                  </div>
+                  {hasSpeed && (
+                    <div className="flex items-center gap-3 text-[11px] font-medium tabular-nums pt-0.5">
+                      <span className="inline-flex items-center gap-1">
+                        <ArrowDown className="w-3 h-3" style={{ color: 'var(--brand-accent)' }} />
+                        {selectedFormService.downloadMbps ?? 0} Mbps
+                      </span>
+                      <span className="inline-flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
+                        <ArrowUp className="w-3 h-3" />
+                        {selectedFormService.uploadMbps ?? 0} Mbps
+                      </span>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+
+          {/* Automatic Receipt Scheduling */}
+          <div
+            className="rounded-2xl border p-4 space-y-3"
+            style={{
+              borderColor: 'var(--border-subtle)',
+              backgroundColor: 'var(--bg-subtle)',
+            }}
+          >
+            <Md3Switch
+              checked={form.autoBillingEnabled}
+              onChange={(next) => setForm((p) => ({ ...p, autoBillingEnabled: next }))}
+              label="Emitir recibo automáticamente"
+              description="Genera el recibo mensual con IGV (18%) y velocidad garantizada (70%)."
+            />
+
+            {form.autoBillingEnabled && (
+              <div className="space-y-3 pt-1">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                      Día de emisión (1 – 28)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={28}
+                      value={form.billingDay}
+                      onChange={(e) =>
+                        setForm((p) => ({
+                          ...p,
+                          billingDay: Math.min(28, Math.max(1, Number(e.target.value) || 1)),
+                        }))
+                      }
+                      className="w-full h-10 px-3 text-sm font-mono tabular-nums rounded-full border outline-none focus:border-[var(--brand-accent)]"
+                      style={{
+                        backgroundColor: 'var(--bg-surface)',
+                        borderColor: 'var(--border-subtle)',
+                        color: 'var(--text-primary)',
+                      }}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                      Plazo vencimiento (días)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={60}
+                      value={form.billingDueDays}
+                      onChange={(e) =>
+                        setForm((p) => ({
+                          ...p,
+                          billingDueDays: Math.min(60, Math.max(1, Number(e.target.value) || 15)),
+                        }))
+                      }
+                      className="w-full h-10 px-3 text-sm font-mono tabular-nums rounded-full border outline-none focus:border-[var(--brand-accent)]"
+                      style={{
+                        backgroundColor: 'var(--bg-surface)',
+                        borderColor: 'var(--border-subtle)',
+                        color: 'var(--text-primary)',
+                      }}
+                    />
+                  </div>
+                </div>
+                <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  Próxima emisión:{' '}
+                  <strong style={{ color: 'var(--text-primary)' }}>
+                    {(() => {
+                      const now = new Date();
+                      const day = Math.min(28, Math.max(1, form.billingDay || 1));
+                      const next = new Date(
+                        now.getFullYear(),
+                        now.getDate() > day ? now.getMonth() + 1 : now.getMonth(),
+                        day,
+                      );
+                      return new Intl.DateTimeFormat('es-PE', {
+                        day: '2-digit',
+                        month: 'long',
+                        year: 'numeric',
+                      }).format(next);
+                    })()}
+                  </strong>
+                </p>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-1.5 min-w-0">
+            <label className="block text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+              Notas internas
+            </label>
+            <textarea
+              rows={3}
+              value={form.notes}
+              {...NO_AUTOFILL_INPUT_PROPS}
+              onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))}
+              placeholder="Referencias de ubicación, horario preferido de visita o observaciones..."
+              className="w-full min-w-0 px-3 py-2.5 text-sm rounded-xl border outline-none transition-all duration-150 focus:border-[var(--brand-accent)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--brand-accent)_22%,transparent)] resize-none"
+              style={{
+                backgroundColor: 'var(--bg-canvas)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)',
+              }}
+            />
+          </div>
+        </form>
+      </GlobalOffCanvas>
+
+      {/* Customer Detail Off-Canvas Drawer */}
+      <GlobalOffCanvas
+        open={Boolean(selected)}
+        onClose={() => setSelected(null)}
+        title={selected?.fullName ?? 'Detalle del cliente'}
+        footer={
+          selected && (
+            <div className="flex items-center justify-between gap-2 w-full">
+              {canDelete ? (
+                <button
+                  type="button"
+                  onClick={() => void handleDelete(selected)}
+                  className="min-h-[2.75rem] md:min-h-0 md:h-9 px-3.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors hover:bg-[var(--md3-danger-container)]"
+                  style={{ color: 'var(--brand-danger)' }}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Eliminar</span>
+                </button>
+              ) : (
+                <span />
+              )}
+              {canUpdate && (
+                <button
+                  type="button"
+                  onClick={() => openEditModal(selected)}
+                  className="min-h-[2.75rem] md:min-h-0 md:h-9 px-5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all active:scale-[0.98]"
+                  style={{
+                    backgroundColor: 'var(--brand-primary)',
+                    color: 'var(--brand-primary-foreground)',
+                  }}
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Editar cliente</span>
+                </button>
+              )}
+            </div>
+          )
+        }
+      >
+        {selected && (
+          <div className="space-y-5 min-w-0">
+            {/* Hero identity card */}
+            <div
+              className="p-4 rounded-2xl border flex items-center gap-3.5 min-w-0"
+              style={{
+                borderColor: 'var(--border-subtle)',
+                backgroundColor: 'var(--bg-canvas)',
+              }}
+            >
+              <div
+                className="w-12 h-12 rounded-2xl flex items-center justify-center text-sm font-semibold shrink-0"
+                style={{
+                  backgroundColor: 'var(--md3-accent-container)',
+                  color: 'var(--brand-accent)',
+                }}
+              >
+                {getInitials(selected.fullName)}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold truncate">{selected.fullName}</div>
+                <div
+                  className="text-xs font-mono tabular-nums mt-0.5 truncate"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  {selected.code ?? 'Sin código'}
+                  {selected.documentNumber
+                    ? ` · ${selected.documentType ?? 'ID'} ${selected.documentNumber}`
+                    : ''}
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <span
+                    className="inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-full border"
+                    style={{
+                      backgroundColor: STATUS_META[selected.status].bg,
+                      color: STATUS_META[selected.status].color,
+                      borderColor: STATUS_META[selected.status].border,
+                    }}
+                  >
+                    {STATUS_META[selected.status].label}
+                  </span>
+                  <span
+                    className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full border"
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-muted)',
+                    }}
+                  >
+                    {selected.type === 'BUSINESS' ? 'Empresa' : 'Residencial'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Assigned Service Card */}
+            <div className="space-y-2">
+              <div
+                className="text-[11px] font-semibold uppercase tracking-wider"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                Servicio asignado
+              </div>
+              {selected.service ? (() => {
+                const svc = selected.service;
+                const SvcIcon = SERVICE_CATEGORY_ICON[svc.category] ?? Package;
+                const hasSpeed = Boolean(svc.downloadMbps || svc.uploadMbps);
+                return (
+                  <div
+                    className="rounded-2xl border overflow-hidden min-w-0"
+                    style={{
+                      borderColor: 'color-mix(in srgb, var(--brand-accent) 32%, transparent)',
+                      backgroundColor: 'var(--bg-canvas)',
+                    }}
+                  >
+                    <div
+                      className="p-3.5 flex items-center justify-between gap-3"
+                      style={{
+                        backgroundColor: 'var(--md3-accent-container)',
+                      }}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                          style={{
+                            backgroundColor: 'var(--brand-accent)',
+                            color: '#FFFFFF',
+                          }}
+                        >
+                          <SvcIcon className="w-4 h-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold truncate">{svc.name}</div>
+                          <div
+                            className="text-[11px] font-mono tabular-nums truncate"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            {svc.code ?? 'Sin código'}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-base font-bold tabular-nums">
+                          {formatServicePrice(svc.priceCents, svc.currency)}
+                        </div>
+                        <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
+                          {BILLING_SHORT[svc.billingCycle]}
+                        </div>
+                      </div>
+                    </div>
+                    {hasSpeed && (
+                      <div
+                        className="px-3.5 py-2.5 border-t grid grid-cols-2 gap-2 text-xs font-medium tabular-nums"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <ArrowDown className="w-3.5 h-3.5" style={{ color: 'var(--brand-accent)' }} />
+                          <span>{svc.downloadMbps ?? 0} Mbps bajada</span>
+                        </div>
+                        <div className="flex items-center gap-1.5" style={{ color: 'var(--text-muted)' }}>
+                          <ArrowUp className="w-3.5 h-3.5" />
+                          <span>{svc.uploadMbps ?? 0} Mbps subida</span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })() : (
+                <div
+                  className="p-3.5 rounded-2xl border flex items-center justify-between gap-3 text-xs"
+                  style={{
+                    borderColor: 'var(--border-subtle)',
+                    backgroundColor: 'var(--bg-canvas)',
+                    color: 'var(--text-muted)',
+                  }}
+                >
+                  <span>Sin servicio asignado todavía.</span>
+                  {canUpdate && (
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(selected)}
+                      className="font-semibold underline underline-offset-2 cursor-pointer shrink-0"
+                      style={{ color: 'var(--brand-accent)' }}
+                    >
+                      Asignar
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Linked Acta & Contract cards (when installation is finalized) */}
+            <CustomerDocumentsSection customer={selected} />
+
+            {/* Quick status change */}
+            {canUpdate && (
+              <div className="space-y-2">
+                <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                  Cambio rápido de estado
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {(['ACTIVE', 'PENDING', 'SUSPENDED', 'INACTIVE'] as CustomerStatus[]).map((st) => {
+                    const isCurrent = selected.status === st;
+                    return (
+                      <button
+                        key={st}
+                        type="button"
+                        disabled={isCurrent}
+                        onClick={() => void handleQuickStatus(selected, st)}
+                        className="px-3 py-1.5 rounded-full text-xs font-medium border cursor-pointer transition-all disabled:opacity-60 disabled:cursor-default"
+                        style={{
+                          backgroundColor: isCurrent ? STATUS_META[st].bg : 'var(--bg-canvas)',
+                          color: isCurrent ? STATUS_META[st].color : 'var(--text-primary)',
+                          borderColor: isCurrent ? STATUS_META[st].border : 'var(--border-subtle)',
+                        }}
+                      >
+                        {STATUS_META[st].label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Contact info */}
+            <div className="space-y-2.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                Contacto
+              </div>
+              <div
+                className="rounded-2xl border divide-y"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  backgroundColor: 'var(--bg-canvas)',
+                }}
+              >
+                <div className="p-3 flex items-center gap-3 min-w-0">
+                  <Phone className="w-4 h-4 shrink-0" style={{ color: 'var(--brand-accent)' }} />
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium tabular-nums truncate">
+                      {selected.phone ?? 'Sin teléfono principal'}
+                    </div>
+                    {selected.secondaryPhone && (
+                      <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                        Alterno: {selected.secondaryPhone}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div className="p-3 flex items-center gap-3 min-w-0">
+                  <Mail className="w-4 h-4 shrink-0" style={{ color: 'var(--brand-accent)' }} />
+                  <div className="text-xs font-medium truncate">
+                    {selected.email ?? 'Sin correo registrado'}
+                  </div>
+                </div>
+                <div className="p-3 flex items-start gap-3 min-w-0">
+                  <MapPin className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--brand-accent)' }} />
+                  <div className="min-w-0 text-xs">
+                    <div className="font-medium break-words">
+                      {selected.address ?? 'Sin dirección registrada'}
+                    </div>
+                    {(selected.city || selected.zone) && (
+                      <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                        {[selected.zone, selected.city].filter(Boolean).join(' · ')}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Notes */}
+            <div className="space-y-2">
+              <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                Notas internas
+              </div>
+              <div
+                className="p-3.5 rounded-2xl border text-xs leading-relaxed whitespace-pre-wrap break-words"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  backgroundColor: 'var(--bg-canvas)',
+                  color: selected.notes ? 'var(--text-primary)' : 'var(--text-muted)',
+                }}
+              >
+                {selected.notes ?? 'Sin notas registradas para este cliente.'}
+              </div>
+            </div>
+
+            {/* Metadata */}
+            <div
+              className="pt-3 border-t flex items-center justify-between text-[11px] tabular-nums"
+              style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
+            >
+              <span>Creado: {formatDate(selected.createdAt)}</span>
+              <span>Actualizado: {formatDate(selected.updatedAt)}</span>
+            </div>
+          </div>
+        )}
+      </GlobalOffCanvas>
+      <CustomerOnboardingModal
+        open={onboardingOpen}
+        onClose={() => setOnboardingOpen(false)}
+        services={services}
+        onCreated={() => void loadData()}
+      />
+    </div>
+  );
+}
