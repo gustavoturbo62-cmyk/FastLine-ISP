@@ -122,11 +122,13 @@ export function createApp() {
   app.use('/admin/api/v1/public', publicRouter);
   app.use('/admin/api/v1/auth', authRouter);
   app.use('/admin/api/v1/settings', settingsRouter);
+  // Mount messagesRouter BEFORE routers with router.use(requireAuth) on /admin/api/v1
+  // so SSE /messages/events?token=... is not blocked by Bearer-only auth middleware.
+  app.use('/admin/api/v1', messagesRouter);
   app.use('/admin/api/v1', usersRouter);
   app.use('/admin/api/v1', customersRouter);
   app.use('/admin/api/v1', servicesRouter);
   app.use('/admin/api/v1', installationsRouter);
-  app.use('/admin/api/v1', messagesRouter);
   app.use('/admin/api/v1', tenantsRouter);
   app.use('/admin/api/v1', ftthRouter);
   app.use('/admin/api/v1', techniciansRouter);
