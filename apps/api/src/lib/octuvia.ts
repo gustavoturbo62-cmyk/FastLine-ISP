@@ -19,6 +19,11 @@ export interface OctuviaOutboundPayload {
   mediaUrl?: string | null;
   mediaName?: string | null;
   cta?: { label: string; url: string } | null;
+  buttons?: Array<{ id: string; title: string }>;
+  header?: string | null;
+  footer?: string | null;
+  template?: { id: string; body_parameters?: string[] } | null;
+  octuviaConversationId?: string | null;
   conversationId: string;
 }
 
@@ -29,6 +34,8 @@ export interface OctuviaInboundParsed {
   messageType: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'DOCUMENT' | 'STICKER';
   mediaUrl: string | null;
   mediaName: string | null;
+  octuviaConversationId?: string | null;
+  interactiveReplyId?: string | null;
 }
 
 export async function findOctuviaConnection() {
@@ -73,9 +80,11 @@ function normalizePhoneToE164(raw: string): string {
 }
 
 /**
- * Official Octuvia API v1 outbound adapter:
- * POST https://api.octuvia.com/v1/messages
- * Required: { account_id, to, type, text: { body } }
+ * Official Octuvia API v1 outbound adapter (per octuvia.collection.json v0.1.0):
+ * - First contact / no thread: POST /messages with { account_id, to, type, ... }
+ * - Existing thread:           POST /conversations/{conversation_id}/messages with { type, ... }
+ * - WhatsApp buttons:          { type: "interactive", interactive: { type: "buttons", body, buttons: [{ id, title }] } }
+ * - Template:                  { type: "template", template: { id, body_parameters } }
  */
 export async function sendOctuviaMessage(payload: OctuviaOutboundPayload): Promise<boolean> {
   const conn = await findOctuviaConnection();
@@ -97,8 +106,9 @@ export async function sendOctuviaMessage(payload: OctuviaOutboundPayload): Promi
         ? (extra.whatsappAccount as Partial<OctuviaWhatsAppAccount>)
         : null;
 
-    let accountId = typeof wa?.accountId === 'string' && wa.accountId.trim() ? wa.accountId.trim() : null;
-    if (!accountId) {
+    let accountId =
+      typeof wa?.accountId === 'string' && wa.accountId.trim() ? wa.accountId.trim() : null;
+    if (!accountId && !payload.octuviaConversationId) {
       const discovered = await discoverOctuviaAccount({
         baseUrl: cleanBase,
         authType: conn.authType,
@@ -120,17 +130,43 @@ export async function sendOctuviaMessage(payload: OctuviaOutboundPayload): Promi
       typeof extra.messagesPath === 'string' && extra.messagesPath.trim()
         ? extra.messagesPath.trim()
         : '/messages';
-    const url = `${cleanBase}${messagesPath.startsWith('/') ? '' : '/'}${messagesPath}`;
+    const url = payload.octuviaConversationId
+      ? `${cleanBase}/conversations/${encodeURIComponent(payload.octuviaConversationId)}/messages`
+      : `${cleanBase}${messagesPath.startsWith('/') ? '' : '/'}${messagesPath}`;
     const to = normalizePhoneToE164(payload.to);
     const lowerType = (payload.messageType || 'TEXT').toLowerCase();
 
-    const bodyPayload: Record<string, unknown> = {
-      ...(accountId ? { account_id: accountId } : {}),
-      to,
-      metadata: { conversationId: payload.conversationId },
-    };
+    const bodyPayload: Record<string, unknown> = payload.octuviaConversationId
+      ? {}
+      : {
+          ...(accountId ? { account_id: accountId } : {}),
+          to,
+          metadata: { conversationId: payload.conversationId },
+        };
 
-    if (payload.cta) {
+    if (payload.template?.id) {
+      bodyPayload.type = 'template';
+      bodyPayload.template = {
+        id: payload.template.id,
+        ...(Array.isArray(payload.template.body_parameters) &&
+        payload.template.body_parameters.length > 0
+          ? { body_parameters: payload.template.body_parameters }
+          : {}),
+      };
+    } else if (payload.buttons && payload.buttons.length > 0) {
+      const cleanButtons = payload.buttons.slice(0, 3).map((b, i) => ({
+        id: (b.id || `btn_${i + 1}`).slice(0, 256),
+        title: (b.title || `Opción ${i + 1}`).slice(0, 20),
+      }));
+      bodyPayload.type = 'interactive';
+      bodyPayload.interactive = {
+        type: 'buttons',
+        ...(payload.header ? { header: payload.header.slice(0, 60) } : {}),
+        body: payload.body || 'Elige una opción:',
+        ...(payload.footer ? { footer: payload.footer.slice(0, 60) } : {}),
+        buttons: cleanButtons,
+      };
+    } else if (payload.cta) {
       bodyPayload.type = 'interactive';
       bodyPayload.interactive = {
         type: 'cta_url',
@@ -143,10 +179,14 @@ export async function sendOctuviaMessage(payload: OctuviaOutboundPayload): Promi
           },
         },
       };
-    } else if (payload.mediaUrl && ['image', 'video', 'audio', 'document', 'sticker'].includes(lowerType)) {
+    } else if (
+      payload.mediaUrl &&
+      ['image', 'video', 'audio', 'document', 'sticker'].includes(lowerType)
+    ) {
       bodyPayload.type = lowerType;
       bodyPayload[lowerType] = {
         url: payload.mediaUrl,
+        link: payload.mediaUrl,
         ...(payload.body ? { caption: payload.body } : {}),
         ...(lowerType === 'document' && payload.mediaName ? { filename: payload.mediaName } : {}),
       };
@@ -158,19 +198,73 @@ export async function sendOctuviaMessage(payload: OctuviaOutboundPayload): Promi
       };
     }
 
+    const authHeaders = {
+      'Content-Type': 'application/json',
+      ...buildAuthHeaders(conn.authType, conn.authHeaderName, token),
+    };
+
     const res = await fetch(url, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify(bodyPayload),
+      signal: AbortSignal.timeout(8000),
+    });
+
+    if (res.ok) return true;
+
+    // Fallback: if interactive payload (e.g. cta_url or buttons) is rejected with 4xx,
+    // send a clean plain-text message so the customer always receives a reply.
+    if (res.status >= 400 && res.status < 500 && bodyPayload.type === 'interactive') {
+      const fallbackLines = [payload.body];
+      if (payload.buttons && payload.buttons.length > 0) {
+        payload.buttons.forEach((b, i) => fallbackLines.push(`${i + 1}. ${b.title}`));
+      }
+      if (payload.cta?.url) {
+        fallbackLines.push(`${payload.cta.label}: ${payload.cta.url}`);
+      }
+      const fallbackRes = await fetch(url, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          ...(payload.octuviaConversationId
+            ? {}
+            : { ...(accountId ? { account_id: accountId } : {}), to }),
+          type: 'text',
+          text: { body: fallbackLines.join('\n'), preview_url: true },
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      return fallbackRes.ok;
+    }
+
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Optional typing indicator per Octuvia v0.1.0:
+ * POST /conversations/{conversation_id}/typing { action: "typing_on" }
+ */
+export async function sendOctuviaTyping(octuviaConversationId: string): Promise<void> {
+  if (!octuviaConversationId) return;
+  try {
+    const conn = await findOctuviaConnection();
+    if (!conn || !conn.isEnabled || !conn.apiKeyEnc || !conn.baseUrl) return;
+    const token = decryptSecret(conn.apiKeyEnc);
+    const cleanBase = conn.baseUrl.replace(/\/+$/, '');
+    await fetch(`${cleanBase}/conversations/${encodeURIComponent(octuviaConversationId)}/typing`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         ...buildAuthHeaders(conn.authType, conn.authHeaderName, token),
       },
-      body: JSON.stringify(bodyPayload),
-      signal: AbortSignal.timeout(8000),
+      body: JSON.stringify({ action: 'typing_on' }),
+      signal: AbortSignal.timeout(4000),
     });
-
-    return res.ok;
   } catch {
-    return false;
+    // non-fatal
   }
 }
 
@@ -287,6 +381,15 @@ export function parseOctuviaWebhook(raw: unknown): OctuviaInboundParsed | null {
 
   if (!rawBody && !mediaUrl) return null;
 
+  const octuviaConversationId =
+    (typeof data.conversation_id === 'string' && data.conversation_id.trim()) ||
+    (typeof outerData.conversation_id === 'string' && outerData.conversation_id.trim()) ||
+    null;
+  const interactiveReplyId =
+    (typeof contentInteractive.id === 'string' && contentInteractive.id.trim()) ||
+    (typeof contentInteractive.payload === 'string' && contentInteractive.payload.trim()) ||
+    null;
+
   return {
     contactPhone,
     contactName,
@@ -304,6 +407,8 @@ export function parseOctuviaWebhook(raw: unknown): OctuviaInboundParsed | null {
     messageType,
     mediaUrl,
     mediaName,
+    octuviaConversationId,
+    interactiveReplyId,
   };
 }
 

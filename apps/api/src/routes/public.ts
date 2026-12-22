@@ -8,6 +8,7 @@ import {
   parseOctuviaWebhook,
   verifyOctuviaWebhookSignature,
 } from '../lib/octuvia.js';
+import { processInboundBotMessage } from '../lib/botEngine.js';
 import { decryptSecret } from '../lib/crypto.js';
 import { broadcastRealtimeEvent } from '../lib/realtime.js';
 import { resolveUploadPath } from '../lib/storage.js';
@@ -708,7 +709,16 @@ publicRouter.post('/webhooks/octuvia', async (req, res) => {
       return sendError(res, 400, 'EMPTY_MESSAGE', 'El webhook no contiene texto ni archivo.');
     }
 
-    const { contactPhone, contactName, body, messageType, mediaUrl, mediaName } = parsed;
+    const {
+      contactPhone,
+      contactName,
+      body,
+      messageType,
+      mediaUrl,
+      mediaName,
+      octuviaConversationId,
+      interactiveReplyId,
+    } = parsed;
 
     const phoneCandidates: string[] = [];
     if (contactPhone) {
@@ -776,6 +786,18 @@ publicRouter.post('/webhooks/octuvia', async (req, res) => {
         payload: updatedConv,
       });
 
+      void processInboundBotMessage({
+        conversationId: existingConv.id,
+        tenantId: existingConv.tenantId,
+        contactPhone,
+        contactName,
+        customerId: existingConv.customerId,
+        text: body,
+        messageType,
+        octuviaConversationId,
+        interactiveReplyId,
+      });
+
       return sendOk(res, { conversationId: existingConv.id, messageId: createdMsg.id }, undefined, 201);
     }
 
@@ -816,6 +838,18 @@ publicRouter.post('/webhooks/octuvia', async (req, res) => {
       type: 'conversation.created',
       tenantId: created.tenantId,
       payload: created,
+    });
+
+    void processInboundBotMessage({
+      conversationId: created.id,
+      tenantId: created.tenantId,
+      contactPhone,
+      contactName,
+      customerId: created.customerId,
+      text: body,
+      messageType,
+      octuviaConversationId,
+      interactiveReplyId,
     });
 
     return sendOk(res, { conversationId: created.id }, undefined, 201);
