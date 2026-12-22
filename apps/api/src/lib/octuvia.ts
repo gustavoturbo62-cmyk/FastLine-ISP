@@ -59,10 +59,23 @@ function buildAuthHeaders(
   return { Authorization: `Bearer ${token}` };
 }
 
+function normalizePhoneToE164(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return trimmed;
+  // Preserve WhatsApp user_id format (e.g. PE.13491208655302741918)
+  if (/^[A-Z]{2}\.\d+$/i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('+')) return `+${trimmed.replace(/[^\d]/g, '')}`;
+  const digits = trimmed.replace(/\D/g, '');
+  if (digits.length === 9 && digits.startsWith('9')) {
+    return `+51${digits}`;
+  }
+  return digits ? `+${digits}` : trimmed;
+}
+
 /**
- * Modular outbound adapter for Octuvia.
- * Uses configurable extraConfig.messagesPath (defaults to "/messages") so
- * exact paths from private Octuvia docs can be updated without changing routes.
+ * Official Octuvia API v1 outbound adapter:
+ * POST https://api.octuvia.com/v1/messages
+ * Required: { account_id, to, type, text: { body } }
  */
 export async function sendOctuviaMessage(payload: OctuviaOutboundPayload): Promise<boolean> {
   const conn = await findOctuviaConnection();
@@ -77,11 +90,73 @@ export async function sendOctuviaMessage(payload: OctuviaOutboundPayload): Promi
       conn.extraConfig && typeof conn.extraConfig === 'object' && !Array.isArray(conn.extraConfig)
         ? (conn.extraConfig as Record<string, unknown>)
         : {};
+    const wa =
+      extra.whatsappAccount &&
+      typeof extra.whatsappAccount === 'object' &&
+      !Array.isArray(extra.whatsappAccount)
+        ? (extra.whatsappAccount as Partial<OctuviaWhatsAppAccount>)
+        : null;
+
+    let accountId = typeof wa?.accountId === 'string' && wa.accountId.trim() ? wa.accountId.trim() : null;
+    if (!accountId) {
+      const discovered = await discoverOctuviaAccount({
+        baseUrl: cleanBase,
+        authType: conn.authType,
+        authHeaderName: conn.authHeaderName,
+        token,
+      });
+      if (discovered.account.accountId) {
+        accountId = discovered.account.accountId;
+        await prisma.apiConnection.update({
+          where: { id: conn.id },
+          data: {
+            extraConfig: { ...extra, whatsappAccount: discovered.account } as object,
+          },
+        });
+      }
+    }
+
     const messagesPath =
       typeof extra.messagesPath === 'string' && extra.messagesPath.trim()
         ? extra.messagesPath.trim()
         : '/messages';
     const url = `${cleanBase}${messagesPath.startsWith('/') ? '' : '/'}${messagesPath}`;
+    const to = normalizePhoneToE164(payload.to);
+    const lowerType = (payload.messageType || 'TEXT').toLowerCase();
+
+    const bodyPayload: Record<string, unknown> = {
+      ...(accountId ? { account_id: accountId } : {}),
+      to,
+      metadata: { conversationId: payload.conversationId },
+    };
+
+    if (payload.cta) {
+      bodyPayload.type = 'interactive';
+      bodyPayload.interactive = {
+        type: 'cta_url',
+        body: { text: payload.body },
+        action: {
+          name: 'cta_url',
+          parameters: {
+            display_text: payload.cta.label,
+            url: payload.cta.url,
+          },
+        },
+      };
+    } else if (payload.mediaUrl && ['image', 'video', 'audio', 'document', 'sticker'].includes(lowerType)) {
+      bodyPayload.type = lowerType;
+      bodyPayload[lowerType] = {
+        url: payload.mediaUrl,
+        ...(payload.body ? { caption: payload.body } : {}),
+        ...(lowerType === 'document' && payload.mediaName ? { filename: payload.mediaName } : {}),
+      };
+    } else {
+      bodyPayload.type = 'text';
+      bodyPayload.text = {
+        body: payload.body,
+        preview_url: true,
+      };
+    }
 
     const res = await fetch(url, {
       method: 'POST',
@@ -89,30 +164,8 @@ export async function sendOctuviaMessage(payload: OctuviaOutboundPayload): Promi
         'Content-Type': 'application/json',
         ...buildAuthHeaders(conn.authType, conn.authHeaderName, token),
       },
-      body: JSON.stringify({
-        to: payload.to,
-        type: (payload.messageType || 'TEXT').toLowerCase(),
-        message: payload.body,
-        text: payload.body,
-        ...(payload.mediaUrl ? { mediaUrl: payload.mediaUrl, mediaName: payload.mediaName } : {}),
-        ...(payload.cta
-          ? {
-              interactive: {
-                type: 'cta_url',
-                body: { text: payload.body },
-                action: {
-                  name: 'cta_url',
-                  parameters: {
-                    display_text: payload.cta.label,
-                    url: payload.cta.url,
-                  },
-                },
-              },
-            }
-          : {}),
-        conversationId: payload.conversationId,
-      }),
-      signal: AbortSignal.timeout(5000),
+      body: JSON.stringify(bodyPayload),
+      signal: AbortSignal.timeout(8000),
     });
 
     return res.ok;
@@ -275,7 +328,8 @@ function extractAccountFromPayload(raw: unknown): Omit<OctuviaWhatsAppAccount, '
 }
 
 /**
- * Probes Octuvia API with the provided token to auto-discover the connected WhatsApp account.
+ * Probes the official Octuvia API v1 `/accounts?platform=whatsapp` endpoint
+ * (falling back to `/accounts`) to auto-discover the connected WhatsApp account.
  */
 export async function discoverOctuviaAccount(opts: {
   baseUrl: string;
@@ -290,14 +344,8 @@ export async function discoverOctuviaAccount(opts: {
   };
 
   const probePaths = [
-    '/whatsapp/account',
-    '/account',
-    '/me',
-    '/channels',
-    '/instances',
-    '/sessions',
-    '/profile',
-    '/status',
+    '/accounts?platform=whatsapp',
+    '/accounts',
   ];
 
   let anyReachable = false;
@@ -308,7 +356,7 @@ export async function discoverOctuviaAccount(opts: {
       const res = await fetch(`${cleanBase}${p}`, {
         method: 'GET',
         headers,
-        signal: AbortSignal.timeout(4000),
+        signal: AbortSignal.timeout(6000),
       });
       anyReachable = true;
       lastStatus = res.status;
@@ -334,15 +382,18 @@ export async function discoverOctuviaAccount(opts: {
 
   return {
     reachable: anyReachable,
-    detail: anyReachable
-      ? `API alcanzable (HTTP ${lastStatus || 200}), pero no devolvió metadatos de cuenta de WhatsApp en las rutas estándar.`
-      : 'No se pudo conectar con la URL base de Octuvia en este momento.',
+    detail:
+      lastStatus === 401 || lastStatus === 403
+        ? `Token rechazado por Octuvia (HTTP ${lastStatus}). Verifica tu API Key (octuvia_live_...).`
+        : anyReachable
+          ? `Octuvia respondió HTTP ${lastStatus || 200} en /accounts, sin cuentas de WhatsApp conectadas.`
+          : 'No se pudo conectar con https://api.octuvia.com/v1 en este momento.',
     account: {
-      connected: anyReachable && lastStatus > 0 && lastStatus < 400,
+      connected: false,
       name: null,
       phone: null,
       accountId: null,
-      status: anyReachable && lastStatus < 400 ? 'configured' : 'pending_sync',
+      status: lastStatus === 401 || lastStatus === 403 ? 'unauthorized' : 'pending_sync',
       endpoint: null,
       syncedAt: new Date().toISOString(),
     },
