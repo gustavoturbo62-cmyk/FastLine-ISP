@@ -1,5 +1,16 @@
+import crypto from 'node:crypto';
 import { prisma } from './prisma.js';
 import { decryptSecret } from './crypto.js';
+
+export interface OctuviaWhatsAppAccount {
+  connected: boolean;
+  name: string | null;
+  phone: string | null;
+  accountId: string | null;
+  status: string;
+  endpoint?: string | null;
+  syncedAt: string;
+}
 
 export interface OctuviaOutboundPayload {
   to: string;
@@ -176,4 +187,185 @@ export function parseOctuviaWebhook(raw: unknown): OctuviaInboundParsed | null {
     mediaUrl,
     mediaName,
   };
+}
+
+function pickString(obj: Record<string, unknown>, keys: string[]): string | null {
+  for (const k of keys) {
+    const v = obj[k];
+    if (typeof v === 'string' && v.trim()) return v.trim();
+    if (typeof v === 'number' && Number.isFinite(v)) return String(v);
+  }
+  return null;
+}
+
+function extractAccountFromPayload(raw: unknown): Omit<OctuviaWhatsAppAccount, 'syncedAt' | 'endpoint'> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const root = raw as Record<string, unknown>;
+  const candidates: unknown[] = [
+    root.data,
+    root.account,
+    root.whatsapp,
+    root.channel,
+    root.instance,
+    root.session,
+    root.profile,
+    root.user,
+    root,
+  ];
+
+  for (const item of candidates) {
+    if (!item) continue;
+    const obj = Array.isArray(item)
+      ? (item.find((x) => x && typeof x === 'object') as Record<string, unknown> | undefined)
+      : typeof item === 'object'
+        ? (item as Record<string, unknown>)
+        : undefined;
+    if (!obj) continue;
+
+    const phone = pickString(obj, [
+      'phone',
+      'phoneNumber',
+      'phone_number',
+      'number',
+      'waNumber',
+      'wa_number',
+      'display_phone_number',
+      'displayPhoneNumber',
+      'msisdn',
+      'wid',
+    ]);
+    const name = pickString(obj, [
+      'displayName',
+      'display_name',
+      'verified_name',
+      'verifiedName',
+      'profileName',
+      'profile_name',
+      'pushname',
+      'name',
+      'businessName',
+      'title',
+    ]);
+    const accountId = pickString(obj, [
+      'instanceId',
+      'instance_id',
+      'channelId',
+      'channel_id',
+      'accountId',
+      'account_id',
+      'waba_id',
+      'phone_number_id',
+      'id',
+    ]);
+    const status =
+      pickString(obj, ['status', 'state', 'connectionStatus', 'connection_status']) ||
+      'connected';
+
+    if (phone || name || accountId) {
+      return {
+        connected: !/disconnect|closed|offline|error|logout/i.test(status),
+        name,
+        phone,
+        accountId,
+        status,
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * Probes Octuvia API with the provided token to auto-discover the connected WhatsApp account.
+ */
+export async function discoverOctuviaAccount(opts: {
+  baseUrl: string;
+  authType: string;
+  authHeaderName: string | null;
+  token: string;
+}): Promise<{ account: OctuviaWhatsAppAccount; reachable: boolean; detail: string }> {
+  const cleanBase = opts.baseUrl.replace(/\/+$/, '');
+  const headers = {
+    Accept: 'application/json',
+    ...buildAuthHeaders(opts.authType, opts.authHeaderName, opts.token),
+  };
+
+  const probePaths = [
+    '/whatsapp/account',
+    '/account',
+    '/me',
+    '/channels',
+    '/instances',
+    '/sessions',
+    '/profile',
+    '/status',
+  ];
+
+  let anyReachable = false;
+  let lastStatus = 0;
+
+  for (const p of probePaths) {
+    try {
+      const res = await fetch(`${cleanBase}${p}`, {
+        method: 'GET',
+        headers,
+        signal: AbortSignal.timeout(4000),
+      });
+      anyReachable = true;
+      lastStatus = res.status;
+      if (!res.ok) continue;
+
+      const json = (await res.json().catch(() => null)) as unknown;
+      const extracted = extractAccountFromPayload(json);
+      if (extracted) {
+        return {
+          reachable: true,
+          detail: `Cuenta sincronizada desde ${p}`,
+          account: {
+            ...extracted,
+            endpoint: p,
+            syncedAt: new Date().toISOString(),
+          },
+        };
+      }
+    } catch {
+      // continue trying next candidate endpoint
+    }
+  }
+
+  return {
+    reachable: anyReachable,
+    detail: anyReachable
+      ? `API alcanzable (HTTP ${lastStatus || 200}), pero no devolvió metadatos de cuenta de WhatsApp en las rutas estándar.`
+      : 'No se pudo conectar con la URL base de Octuvia en este momento.',
+    account: {
+      connected: anyReachable && lastStatus > 0 && lastStatus < 400,
+      name: null,
+      phone: null,
+      accountId: null,
+      status: anyReachable && lastStatus < 400 ? 'configured' : 'pending_sync',
+      endpoint: null,
+      syncedAt: new Date().toISOString(),
+    },
+  };
+}
+
+/**
+ * Verifies an Octuvia HMAC-SHA256 webhook signature when whsec_ is configured.
+ */
+export function verifyOctuviaWebhookSignature(
+  rawBody: string,
+  signatureHeader: string | undefined,
+  secret: string,
+): boolean {
+  if (!signatureHeader || !secret) return false;
+  const cleaned = signatureHeader.trim().replace(/^sha256=/i, '');
+  const expected = crypto.createHmac('sha256', secret).update(rawBody, 'utf8').digest('hex');
+  try {
+    const a = Buffer.from(cleaned, 'hex');
+    const b = Buffer.from(expected, 'hex');
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
 }

@@ -3,7 +3,12 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { DEFAULT_BOOTSTRAP_CONFIG } from '@fastline/shared';
 import { prisma } from '../lib/prisma.js';
-import { parseOctuviaWebhook } from '../lib/octuvia.js';
+import {
+  findOctuviaConnection,
+  parseOctuviaWebhook,
+  verifyOctuviaWebhookSignature,
+} from '../lib/octuvia.js';
+import { decryptSecret } from '../lib/crypto.js';
 import { broadcastRealtimeEvent } from '../lib/realtime.js';
 import { resolveUploadPath } from '../lib/storage.js';
 import { hashPassword } from '../lib/password.js';
@@ -642,6 +647,29 @@ publicRouter.get('/uploads/:tenant/:filename', (req, res) => {
 // Inbound webhook receiver for Octuvia (WhatsApp / external chat gateway)
 publicRouter.post('/webhooks/octuvia', async (req, res) => {
   try {
+    const conn = await findOctuviaConnection();
+    const extra =
+      conn?.extraConfig && typeof conn.extraConfig === 'object' && !Array.isArray(conn.extraConfig)
+        ? (conn.extraConfig as Record<string, unknown>)
+        : {};
+    if (typeof extra.webhookSecretEnc === 'string' && extra.webhookSecretEnc) {
+      const sigHeader =
+        (typeof req.headers['x-octuvia-signature'] === 'string' &&
+          req.headers['x-octuvia-signature']) ||
+        (typeof req.headers['x-webhook-signature'] === 'string' &&
+          req.headers['x-webhook-signature']) ||
+        (typeof req.headers['x-hub-signature-256'] === 'string' &&
+          req.headers['x-hub-signature-256']) ||
+        undefined;
+      if (sigHeader) {
+        const secret = decryptSecret(extra.webhookSecretEnc);
+        const valid = verifyOctuviaWebhookSignature(JSON.stringify(req.body ?? {}), sigHeader, secret);
+        if (!valid) {
+          return sendError(res, 401, 'INVALID_SIGNATURE', 'Firma de webhook inválida.');
+        }
+      }
+    }
+
     const parsed = parseOctuviaWebhook(req.body);
     if (!parsed) {
       return sendError(res, 400, 'EMPTY_MESSAGE', 'El webhook no contiene texto ni archivo.');
