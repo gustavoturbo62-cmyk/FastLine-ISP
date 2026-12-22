@@ -661,13 +661,30 @@ publicRouter.post('/webhooks/octuvia', async (req, res) => {
         (typeof req.headers['x-hub-signature-256'] === 'string' &&
           req.headers['x-hub-signature-256']) ||
         undefined;
+      const tsHeader =
+        typeof req.headers['x-octuvia-timestamp'] === 'string'
+          ? req.headers['x-octuvia-timestamp']
+          : undefined;
       if (sigHeader) {
         const secret = decryptSecret(extra.webhookSecretEnc);
-        const valid = verifyOctuviaWebhookSignature(JSON.stringify(req.body ?? {}), sigHeader, secret);
+        const rawBody =
+          (req as typeof req & { rawBody?: string }).rawBody ?? JSON.stringify(req.body ?? {});
+        const valid = verifyOctuviaWebhookSignature(rawBody, sigHeader, secret, tsHeader);
         if (!valid) {
           return sendError(res, 401, 'INVALID_SIGNATURE', 'Firma de webhook inválida.');
         }
       }
+    }
+
+    const rawEvent = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<
+      string,
+      unknown
+    >;
+    if (
+      rawEvent.type === 'webhook.test' ||
+      String(req.headers['x-octuvia-test'] ?? '').toLowerCase() === 'true'
+    ) {
+      return sendOk(res, { received: true, test: true, eventId: rawEvent.id ?? null });
     }
 
     const parsed = parseOctuviaWebhook(req.body);

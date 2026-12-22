@@ -351,21 +351,48 @@ export async function discoverOctuviaAccount(opts: {
 
 /**
  * Verifies an Octuvia HMAC-SHA256 webhook signature when whsec_ is configured.
+ * Supports Octuvia's official format:
+ *   HMAC-SHA256(secret, `${X-Octuvia-Timestamp}.${rawBody}`) with `X-Octuvia-Signature: v1=<hex>`
+ * and also falls back to plain `sha256=<hex>` / `<hex>` over `rawBody`.
  */
 export function verifyOctuviaWebhookSignature(
   rawBody: string,
   signatureHeader: string | undefined,
   secret: string,
+  timestampHeader?: string,
 ): boolean {
   if (!signatureHeader || !secret) return false;
-  const cleaned = signatureHeader.trim().replace(/^sha256=/i, '');
-  const expected = crypto.createHmac('sha256', secret).update(rawBody, 'utf8').digest('hex');
-  try {
-    const a = Buffer.from(cleaned, 'hex');
-    const b = Buffer.from(expected, 'hex');
-    if (a.length !== b.length) return false;
-    return crypto.timingSafeEqual(a, b);
-  } catch {
-    return false;
+  const cleaned = signatureHeader.trim();
+  const candidates: string[] = [];
+
+  if (timestampHeader?.trim()) {
+    candidates.push(
+      crypto
+        .createHmac('sha256', secret)
+        .update(`${timestampHeader.trim()}.${rawBody}`, 'utf8')
+        .digest('hex'),
+    );
   }
+  candidates.push(crypto.createHmac('sha256', secret).update(rawBody, 'utf8').digest('hex'));
+
+  // Extract all signature tokens (handles "v1=abc,v1=def", "sha256=abc", or raw hex)
+  const providedTokens = cleaned
+    .split(',')
+    .map((part) => part.trim().replace(/^(v\d+|sha256)=/i, ''))
+    .filter(Boolean);
+
+  for (const provided of providedTokens) {
+    for (const expected of candidates) {
+      try {
+        const a = Buffer.from(provided, 'hex');
+        const b = Buffer.from(expected, 'hex');
+        if (a.length > 0 && a.length === b.length && crypto.timingSafeEqual(a, b)) {
+          return true;
+        }
+      } catch {
+        // continue checking next candidate
+      }
+    }
+  }
+  return false;
 }

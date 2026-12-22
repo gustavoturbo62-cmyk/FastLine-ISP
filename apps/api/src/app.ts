@@ -53,7 +53,14 @@ export function createApp() {
   );
 
   app.use(cookieParser());
-  app.use(express.json({ limit: '20mb' }));
+  app.use(
+    express.json({
+      limit: '20mb',
+      verify: (req, _res, buf) => {
+        (req as express.Request & { rawBody?: string }).rawBody = buf.toString('utf8');
+      },
+    }),
+  );
   app.use(pinoHttp({ logger }));
   app.use('/admin/api', maintenanceMiddleware);
 
