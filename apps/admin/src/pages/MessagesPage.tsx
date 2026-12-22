@@ -54,7 +54,7 @@ import type {
   MessageItem,
   MessageSummaryStats,
 } from '@fastline/shared';
-import { apiFetch, getAccessToken } from '../lib/api.js';
+import { apiFetch, getAccessToken, setAccessToken } from '../lib/api.js';
 import {
   DEFAULT_CHAT_STYLE,
   getChatBubbleStyle,
@@ -448,13 +448,43 @@ export function MessagesPage() {
   }, [activeId]);
 
   useEffect(() => {
-    const token = getAccessToken();
-    if (!token) return;
-    const url = `/admin/api/v1/messages/events?token=${encodeURIComponent(token)}`;
-    const es = new EventSource(url);
+    let closed = false;
+    let es: EventSource | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let refreshing = false;
 
-    es.addEventListener('connected', () => setSseOnline(true));
-    es.onerror = () => setSseOnline(false);
+    const attach = (token: string) => {
+      if (closed) return;
+      es?.close();
+      const url = `/admin/api/v1/messages/events?token=${encodeURIComponent(token)}`;
+      es = new EventSource(url);
+
+      es.addEventListener('connected', () => {
+        if (!closed) setSseOnline(true);
+      });
+
+      es.onerror = () => {
+        if (closed) return;
+        setSseOnline(false);
+        es?.close();
+        if (refreshing) return;
+        refreshing = true;
+        retryTimer = setTimeout(() => {
+          void apiFetch<{ accessToken: string }>('/admin/api/v1/auth/refresh', {
+            method: 'POST',
+          })
+            .then((res) => {
+              if (closed) return;
+              if (res.ok && res.data?.accessToken) {
+                setAccessToken(res.data.accessToken);
+                attach(res.data.accessToken);
+              }
+            })
+            .finally(() => {
+              refreshing = false;
+            });
+        }, 2500);
+      };
 
     es.addEventListener('conversation.created', (ev) => {
       try {
@@ -535,9 +565,18 @@ export function MessagesPage() {
       }
     });
 
+    };
+
+    const initialToken = getAccessToken();
+    if (initialToken) {
+      attach(initialToken);
+    }
+
     return () => {
+      closed = true;
+      if (retryTimer) clearTimeout(retryTimer);
       setSseOnline(false);
-      es.close();
+      es?.close();
     };
   }, [activeTenantId]);
 

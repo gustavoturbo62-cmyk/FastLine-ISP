@@ -31,10 +31,16 @@ messagesRouter.get('/messages/events', (req, res) => {
   const queryToken = typeof req.query.token === 'string' ? req.query.token : '';
   const rawToken =
     header && header.startsWith('Bearer ') ? header.slice(7).trim() : queryToken.trim();
-  const payload = rawToken ? verifyAccessToken(rawToken) : null;
-  if (!payload) {
-    return sendError(res, 401, 'UNAUTHORIZED', 'Token inválido para eventos en tiempo real.');
+  if (!rawToken) {
+    return sendError(res, 401, 'UNAUTHORIZED', 'Token requerido para eventos en tiempo real.');
   }
+  let payload;
+  try {
+    payload = verifyAccessToken(rawToken);
+  } catch {
+    return sendError(res, 401, 'TOKEN_EXPIRED', 'Token expirado o inválido para eventos en tiempo real.');
+  }
+  res.setHeader('X-Accel-Buffering', 'no');
   registerSseClient(res, {
     tenantId: payload.tenantId ?? null,
     isSuperadmin: payload.roleSlug === 'superadmin',
