@@ -204,7 +204,10 @@ export function FlowSimulatorPanel({
 
     // Auto-advance for non-blocking nodes that have nextNodeId
     if (
-      (node.type === 'start' || node.type === 'message' || node.type === 'template') &&
+      (node.type === 'start' ||
+        node.type === 'keyword' ||
+        node.type === 'message' ||
+        node.type === 'template') &&
       node.nextNodeId
     ) {
       pushNode(node.nextNodeId, currentVars, depth + 1);
@@ -320,6 +323,35 @@ export function FlowSimulatorPanel({
     );
     if (matchedOpt) {
       handleOptionClick(matchedOpt);
+      return;
+    }
+
+    // Match keyword node if available
+    const normalizedInput = text
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    const matchedKeywordNode = nodes.find(
+      (n) =>
+        n.type === 'keyword' &&
+        (n.keywords ?? []).some((kw) => {
+          const normKw = kw
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '');
+          return normKw && normalizedInput.includes(normKw);
+        }),
+    );
+    if (matchedKeywordNode) {
+      setMessages((m) => [
+        ...m,
+        {
+          id: `sys-${Date.now()}`,
+          sender: 'system',
+          text: `Coincidencia de palabra clave → ${matchedKeywordNode.title}`,
+        },
+      ]);
+      pushNode(matchedKeywordNode.id, vars);
       return;
     }
 

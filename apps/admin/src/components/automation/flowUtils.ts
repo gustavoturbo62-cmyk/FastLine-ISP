@@ -5,6 +5,7 @@ import {
   ExternalLink,
   FileCode2,
   GitFork,
+  Hash,
   Headphones,
   List,
   MessageSquare,
@@ -32,6 +33,14 @@ export const NODE_META: Record<FlowNodeType, FlowNodeMeta> = {
     icon: Play,
     color: '#059669',
     bg: 'color-mix(in srgb, #10b981 14%, transparent)',
+  },
+  keyword: {
+    label: 'Palabras clave',
+    shortDesc: 'Dispara o enruta según texto',
+    group: 'logic',
+    icon: Hash,
+    color: '#DB2777',
+    bg: 'color-mix(in srgb, #DB2777 14%, transparent)',
   },
   message: {
     label: 'Mensaje',
@@ -194,9 +203,9 @@ export function validateFlowNodes(nodes: FlowNodeItem[]): FlowIssue[] {
     reachable.add(startNode.id);
     queue.push(startNode.id);
   }
-  // Fallback nodes are triggered globally on unmatched input
+  // Fallback and keyword nodes can be triggered globally on unmatched/matching input
   for (const n of nodes) {
-    if (n.type === 'fallback') {
+    if (n.type === 'fallback' || n.type === 'keyword') {
       reachable.add(n.id);
       queue.push(n.id);
     }
@@ -289,6 +298,16 @@ export function validateFlowNodes(nodes: FlowNodeItem[]): FlowIssue[] {
             'Plantilla usada dentro de una sesión activa. Considera convertirla a botones interactivos y reservar Plantillas para reactivación fuera de 24 h.',
         });
       }
+    }
+
+    if (node.type === 'keyword' && (!node.keywords || node.keywords.length === 0)) {
+      issues.push({
+        id: `kw-empty-${node.id}`,
+        nodeId: node.id,
+        nodeTitle: node.title,
+        severity: 'warning',
+        message: 'Agrega al menos una palabra clave para activar este bloque.',
+      });
     }
 
     if (node.type === 'input' && !node.variableName?.trim()) {
@@ -435,6 +454,13 @@ export function createDefaultNode(type: FlowNodeType, x: number, y: number): Flo
           { id: `dl-${ts}-ok`, label: 'Respondió', nextNodeId: '' },
           { id: `dl-${ts}-to`, label: 'Sin respuesta', nextNodeId: '' },
         ],
+      };
+    case 'keyword':
+      return {
+        ...base,
+        title: 'Palabras clave',
+        body: 'Si el cliente escribe alguna de estas palabras, continúa por este bloque:',
+        keywords: ['precio', 'planes', 'internet'],
       };
     case 'fallback':
       return {

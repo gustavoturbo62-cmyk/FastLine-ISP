@@ -1,5 +1,6 @@
 export type FlowNodeType =
   | 'start'
+  | 'keyword'
   | 'message'
   | 'buttons'
   | 'list'
@@ -64,6 +65,8 @@ export interface FlowNodeItem {
   delayUnit?: FlowDelayUnit;
   // Fallback / No entendí
   maxRetries?: number;
+  // Palabras clave
+  keywords?: string[];
   x?: number;
   y?: number;
 }

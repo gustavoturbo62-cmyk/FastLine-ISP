@@ -123,6 +123,7 @@ export function FlowBuilderTab({
   const [simulatorOpen, setSimulatorOpen] = useState(false);
   const [activeSimNodeId, setActiveSimNodeId] = useState<string | null>(null);
   const [issuesOpen, setIssuesOpen] = useState(false);
+  const [nodeKwDraft, setNodeKwDraft] = useState('');
   const [vpRect, setVpRect] = useState({ left: 0, top: 0, width: 800, height: 500 });
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -347,6 +348,48 @@ export function FlowBuilderTab({
         { id: `opt-${Date.now()}`, label: `Opción ${node.options.length + 1}`, nextNodeId: '' },
       ],
     });
+  }
+
+  function changeNodeType(node: FlowNodeItem, nextType: FlowNodeType) {
+    if (node.type === nextType) return;
+    const template = createDefaultNode(nextType, node.x ?? 48, node.y ?? 72);
+    const keepOptions = nodeUsesBranchOptions(nextType)
+      ? node.options.length > 0
+        ? node.options
+        : template.options
+      : [];
+    updateNode(node.id, {
+      ...template,
+      id: node.id,
+      title: node.title,
+      body: node.body,
+      x: node.x,
+      y: node.y,
+      options: keepOptions,
+      nextNodeId: nodeUsesBranchOptions(nextType) || nextType === 'handoff' ? '' : node.nextNodeId,
+    });
+  }
+
+  function addNodeKeywords(node: FlowNodeItem, rawText: string) {
+    const normalize = (s: string) =>
+      s
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+    const parts = rawText.split(',').map(normalize).filter(Boolean);
+    if (parts.length === 0) return;
+    const current = node.keywords ?? [];
+    const seen = new Set(current.map(normalize));
+    const next = [...current];
+    for (const p of parts) {
+      if (!seen.has(p)) {
+        seen.add(p);
+        next.push(p);
+      }
+    }
+    updateNode(node.id, { keywords: next });
+    setNodeKwDraft('');
   }
 
   function convertTemplateToButtons(node: FlowNodeItem) {
@@ -792,24 +835,22 @@ export function FlowBuilderTab({
                     >
                       <Pencil className="w-3 h-3" />
                     </button>
-                    {node.type !== 'start' && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          removeNode(node.id);
-                        }}
-                        title="Eliminar bloque"
-                        className="w-7 h-7 rounded-full border inline-flex items-center justify-center cursor-pointer"
-                        style={{
-                          borderColor: 'color-mix(in srgb, var(--brand-danger) 25%, transparent)',
-                          backgroundColor: 'var(--bg-canvas)',
-                          color: 'var(--brand-danger)',
-                        }}
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        removeNode(node.id);
+                      }}
+                      title="Eliminar bloque"
+                      className="w-7 h-7 rounded-full border inline-flex items-center justify-center cursor-pointer"
+                      style={{
+                        borderColor: 'color-mix(in srgb, var(--brand-danger) 25%, transparent)',
+                        backgroundColor: 'var(--bg-canvas)',
+                        color: 'var(--brand-danger)',
+                      }}
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
                   </div>
                 </div>
 
@@ -829,6 +870,41 @@ export function FlowBuilderTab({
                 </div>
 
                 {/* Specialized Compact Badges per Node Type */}
+                {node.type === 'keyword' && (
+                  <div className="flex flex-wrap gap-1">
+                    {(node.keywords ?? []).length === 0 ? (
+                      <span
+                        className="px-2 py-0.5 rounded-full text-[10px] border"
+                        style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
+                      >
+                        Sin palabras clave
+                      </span>
+                    ) : (
+                      (node.keywords ?? []).slice(0, 6).map((kw) => (
+                        <span
+                          key={kw}
+                          className="px-2 py-0.5 rounded-full text-[10px] font-semibold border"
+                          style={{
+                            borderColor: 'color-mix(in srgb, #DB2777 35%, transparent)',
+                            backgroundColor: 'color-mix(in srgb, #DB2777 10%, transparent)',
+                            color: '#BE185D',
+                          }}
+                        >
+                          {kw}
+                        </span>
+                      ))
+                    )}
+                    {(node.keywords ?? []).length > 6 && (
+                      <span
+                        className="px-1.5 py-0.5 rounded-full text-[10px]"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        +{(node.keywords ?? []).length - 6}
+                      </span>
+                    )}
+                  </div>
+                )}
+
                 {node.type === 'input' && (
                   <div className="flex flex-wrap gap-1.5">
                     <span
@@ -1137,6 +1213,26 @@ export function FlowBuilderTab({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
+                <label className="text-xs font-medium block">Tipo de bloque</label>
+                <select
+                  value={editingNode.type}
+                  onChange={(e) => changeNodeType(editingNode, e.target.value as FlowNodeType)}
+                  className="w-full h-10 rounded-full border px-3.5 text-xs outline-none"
+                  style={{
+                    borderColor: 'var(--border-subtle)',
+                    backgroundColor: 'var(--bg-canvas)',
+                  }}
+                >
+                  {(Object.entries(NODE_META) as [FlowNodeType, (typeof NODE_META)[FlowNodeType]][]).map(
+                    ([typeKey, meta]) => (
+                      <option key={typeKey} value={typeKey}>
+                        {meta.label}
+                      </option>
+                    ),
+                  )}
+                </select>
+              </div>
+              <div className="space-y-1">
                 <label className="text-xs font-medium block">Título</label>
                 <input
                   type="text"
@@ -1202,6 +1298,62 @@ export function FlowBuilderTab({
                 }}
               />
             </div>
+
+            {/* KEYWORD Node Fields */}
+            {editingNode.type === 'keyword' && (
+              <div className="space-y-2">
+                <label className="text-xs font-medium block">
+                  Palabras clave (pulsa Enter o coma para agregar)
+                </label>
+                <input
+                  type="text"
+                  value={nodeKwDraft}
+                  onChange={(e) => setNodeKwDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ',') {
+                      e.preventDefault();
+                      addNodeKeywords(editingNode, nodeKwDraft);
+                    }
+                  }}
+                  onBlur={() => {
+                    if (nodeKwDraft.trim()) addNodeKeywords(editingNode, nodeKwDraft);
+                  }}
+                  placeholder="Ej: factura, soporte, wifi"
+                  className="w-full h-10 rounded-full border px-4 text-xs outline-none"
+                  style={{
+                    borderColor: 'var(--border-subtle)',
+                    backgroundColor: 'var(--bg-canvas)',
+                  }}
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  {(editingNode.keywords ?? []).map((kw) => (
+                    <span
+                      key={kw}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium border"
+                      style={{
+                        borderColor: 'color-mix(in srgb, #DB2777 35%, transparent)',
+                        backgroundColor: 'color-mix(in srgb, #DB2777 10%, transparent)',
+                        color: '#BE185D',
+                      }}
+                    >
+                      <span>{kw}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateNode(editingNode.id, {
+                            keywords: (editingNode.keywords ?? []).filter((k) => k !== kw),
+                          })
+                        }
+                        className="cursor-pointer hover:opacity-70"
+                        aria-label={`Quitar ${kw}`}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* INPUT Node Fields */}
             {editingNode.type === 'input' && (

@@ -38,7 +38,7 @@ const ADD_MENU_GROUPS: ReadonlyArray<{
   types: ReadonlyArray<FlowNodeType>;
 }> = [
   { label: 'Mensajes e interacción', types: ['message', 'buttons', 'list', 'cta', 'template'] },
-  { label: 'Lógica y datos', types: ['input', 'condition', 'delay'] },
+  { label: 'Lógica y datos', types: ['keyword', 'input', 'condition', 'delay'] },
   { label: 'Automatización y atención', types: ['ai', 'webhook', 'handoff', 'fallback'] },
 ];
 
