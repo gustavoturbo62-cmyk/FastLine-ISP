@@ -680,33 +680,64 @@ publicRouter.post('/webhooks/octuvia', async (req, res) => {
       string,
       unknown
     >;
+    const eventType = typeof rawEvent.type === 'string' ? rawEvent.type.trim() : '';
+
     if (
-      rawEvent.type === 'webhook.test' ||
+      eventType === 'webhook.test' ||
       String(req.headers['x-octuvia-test'] ?? '').toLowerCase() === 'true'
     ) {
       return sendOk(res, { received: true, test: true, eventId: rawEvent.id ?? null });
     }
 
+    // Acknowledge non-inbound Octuvia v1 events (status updates, outbound echoes, etc.) with 200 OK
+    // so Octuvia doesn't mark the webhook delivery as failed and retry.
+    if (
+      rawEvent.object === 'event' &&
+      eventType &&
+      eventType !== 'message.received' &&
+      eventType !== 'message.inbound'
+    ) {
+      return sendOk(res, { received: true, ignored: true, type: eventType });
+    }
+
     const parsed = parseOctuviaWebhook(req.body);
     if (!parsed) {
+      if (rawEvent.object === 'event') {
+        return sendOk(res, { received: true, ignored: true, type: eventType || 'unknown' });
+      }
       return sendError(res, 400, 'EMPTY_MESSAGE', 'El webhook no contiene texto ni archivo.');
     }
 
     const { contactPhone, contactName, body, messageType, mediaUrl, mediaName } = parsed;
 
-    const existingConv = contactPhone
-      ? await prisma.conversation.findFirst({
-          where: { contactPhone, channel: 'WHATSAPP' },
-          orderBy: { lastMessageAt: 'desc' },
-          include: {
-            customer: { select: { id: true, code: true, fullName: true, phone: true, email: true } },
-          },
-        })
-      : null;
+    const phoneCandidates: string[] = [];
+    if (contactPhone) {
+      phoneCandidates.push(contactPhone);
+      const digitsOnly = contactPhone.replace(/\D/g, '');
+      if (digitsOnly) {
+        phoneCandidates.push(digitsOnly);
+        phoneCandidates.push(`+${digitsOnly}`);
+        if (digitsOnly.startsWith('51') && digitsOnly.length === 11) {
+          phoneCandidates.push(digitsOnly.slice(2));
+        }
+      }
+    }
+    const uniquePhones = [...new Set(phoneCandidates)];
+
+    const existingConv =
+      uniquePhones.length > 0
+        ? await prisma.conversation.findFirst({
+            where: { contactPhone: { in: uniquePhones }, channel: 'WHATSAPP' },
+            orderBy: { lastMessageAt: 'desc' },
+            include: {
+              customer: { select: { id: true, code: true, fullName: true, phone: true, email: true } },
+            },
+          })
+        : null;
 
     if (existingConv) {
-      const msg = await prisma.$transaction(async (tx) => {
-        const createdMsg = await tx.message.create({
+      const { createdMsg, updatedConv } = await prisma.$transaction(async (tx) => {
+        const msg = await tx.message.create({
           data: {
             conversationId: existingConv.id,
             senderType: 'CUSTOMER',
@@ -718,26 +749,34 @@ publicRouter.post('/webhooks/octuvia', async (req, res) => {
             isRead: false,
           },
         });
-        await tx.conversation.update({
+        const conv = await tx.conversation.update({
           where: { id: existingConv.id },
           data: {
             lastMessage: body,
-            lastMessageAt: createdMsg.createdAt,
+            lastMessageAt: msg.createdAt,
             unreadCount: { increment: 1 },
             status: 'OPEN',
             isArchived: false,
           },
+          include: {
+            customer: { select: { id: true, code: true, fullName: true, phone: true, email: true } },
+          },
         });
-        return createdMsg;
+        return { createdMsg: msg, updatedConv: conv };
       });
 
       broadcastRealtimeEvent({
         type: 'message.created',
         tenantId: existingConv.tenantId,
-        payload: { ...msg, reactions: {} },
+        payload: { ...createdMsg, reactions: {} },
+      });
+      broadcastRealtimeEvent({
+        type: 'conversation.updated',
+        tenantId: existingConv.tenantId,
+        payload: updatedConv,
       });
 
-      return sendOk(res, { conversationId: existingConv.id, messageId: msg.id }, undefined, 201);
+      return sendOk(res, { conversationId: existingConv.id, messageId: createdMsg.id }, undefined, 201);
     }
 
     const firstTenant = await prisma.tenant.findFirst({

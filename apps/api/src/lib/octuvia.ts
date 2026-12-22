@@ -175,25 +175,60 @@ export async function sendOctuviaMessage(payload: OctuviaOutboundPayload): Promi
 }
 
 /**
- * Flexible inbound webhook parser for Octuvia payloads (supports flat or nested data/message).
+ * Flexible inbound webhook parser for Octuvia payloads.
+ * Supports:
+ * 1) Official Octuvia v1 envelope:
+ *    { object: "event", type: "message.received", data: { object: { direction: "inbound", from, contact, type, content: { text: { body } } } } }
+ * 2) Legacy / flat payloads: { from, name, text/body/message, mediaUrl }
  */
 export function parseOctuviaWebhook(raw: unknown): OctuviaInboundParsed | null {
   const root = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-  const data =
+  const outerData =
     root.data && typeof root.data === 'object' && !Array.isArray(root.data)
       ? (root.data as Record<string, unknown>)
       : root;
+  const data =
+    outerData.object && typeof outerData.object === 'object' && !Array.isArray(outerData.object)
+      ? (outerData.object as Record<string, unknown>)
+      : outerData;
+
+  // Skip outbound/status messages in Octuvia v1 envelopes
+  if (typeof data.direction === 'string' && data.direction.toLowerCase() !== 'inbound') {
+    return null;
+  }
+
   const contact =
     data.contact && typeof data.contact === 'object' && !Array.isArray(data.contact)
       ? (data.contact as Record<string, unknown>)
+      : {};
+  const whatsappMeta =
+    contact.whatsapp && typeof contact.whatsapp === 'object' && !Array.isArray(contact.whatsapp)
+      ? (contact.whatsapp as Record<string, unknown>)
       : {};
   const msgObj =
     data.message && typeof data.message === 'object' && !Array.isArray(data.message)
       ? (data.message as Record<string, unknown>)
       : {};
+  const content =
+    data.content && typeof data.content === 'object' && !Array.isArray(data.content)
+      ? (data.content as Record<string, unknown>)
+      : {};
+
+  const contentText =
+    content.text && typeof content.text === 'object' && !Array.isArray(content.text)
+      ? (content.text as Record<string, unknown>)
+      : {};
+  const contentInteractive =
+    content.interactive_reply &&
+    typeof content.interactive_reply === 'object' &&
+    !Array.isArray(content.interactive_reply)
+      ? (content.interactive_reply as Record<string, unknown>)
+      : {};
 
   const rawFrom =
     (typeof data.from === 'string' && data.from) ||
+    (typeof contact.id === 'string' && contact.id) ||
+    (typeof whatsappMeta.wa_id === 'string' && whatsappMeta.wa_id) ||
     (typeof data.phone === 'string' && data.phone) ||
     (typeof data.sender === 'string' && data.sender) ||
     (typeof contact.phone === 'string' && contact.phone) ||
@@ -201,14 +236,48 @@ export function parseOctuviaWebhook(raw: unknown): OctuviaInboundParsed | null {
     '';
 
   const contactPhone = rawFrom.trim() || null;
+  const waUsername =
+    typeof whatsappMeta.username === 'string' && whatsappMeta.username.trim()
+      ? `@${whatsappMeta.username.trim().replace(/^@/, '')}`
+      : null;
   const contactName =
+    (typeof contact.name === 'string' && contact.name.trim()) ||
     (typeof data.name === 'string' && data.name.trim()) ||
     (typeof data.senderName === 'string' && data.senderName.trim()) ||
-    (typeof contact.name === 'string' && contact.name.trim()) ||
+    waUsername ||
     contactPhone ||
     'Contacto Octuvia';
 
+  const rawType = String(data.type || msgObj.type || 'TEXT').toUpperCase();
+  const messageType = (
+    ['IMAGE', 'VIDEO', 'AUDIO', 'DOCUMENT', 'STICKER'].includes(rawType) ? rawType : 'TEXT'
+  ) as OctuviaInboundParsed['messageType'];
+
+  const lowerType = rawType.toLowerCase();
+  const mediaBlock =
+    content[lowerType] && typeof content[lowerType] === 'object' && !Array.isArray(content[lowerType])
+      ? (content[lowerType] as Record<string, unknown>)
+      : {};
+
+  const mediaUrl =
+    (typeof mediaBlock.url === 'string' && mediaBlock.url) ||
+    (typeof mediaBlock.link === 'string' && mediaBlock.link) ||
+    (typeof data.mediaUrl === 'string' && data.mediaUrl) ||
+    (typeof msgObj.mediaUrl === 'string' && msgObj.mediaUrl) ||
+    null;
+  const mediaName =
+    (typeof mediaBlock.filename === 'string' && mediaBlock.filename) ||
+    (typeof mediaBlock.name === 'string' && mediaBlock.name) ||
+    (typeof data.mediaName === 'string' && data.mediaName) ||
+    (typeof msgObj.mediaName === 'string' && msgObj.mediaName) ||
+    null;
+
   const rawBody =
+    (typeof contentText.body === 'string' && contentText.body.trim()) ||
+    (typeof content.text === 'string' && content.text.trim()) ||
+    (typeof mediaBlock.caption === 'string' && mediaBlock.caption.trim()) ||
+    (typeof contentInteractive.title === 'string' && contentInteractive.title.trim()) ||
+    (typeof contentInteractive.id === 'string' && contentInteractive.id.trim()) ||
     (typeof data.message === 'string' && data.message.trim()) ||
     (typeof data.text === 'string' && data.text.trim()) ||
     (typeof data.body === 'string' && data.body.trim()) ||
@@ -216,26 +285,22 @@ export function parseOctuviaWebhook(raw: unknown): OctuviaInboundParsed | null {
     (typeof msgObj.body === 'string' && msgObj.body.trim()) ||
     '';
 
-  const mediaUrl =
-    (typeof data.mediaUrl === 'string' && data.mediaUrl) ||
-    (typeof msgObj.mediaUrl === 'string' && msgObj.mediaUrl) ||
-    null;
-  const mediaName =
-    (typeof data.mediaName === 'string' && data.mediaName) ||
-    (typeof msgObj.mediaName === 'string' && msgObj.mediaName) ||
-    null;
-
-  const rawType = String(data.type || msgObj.type || 'TEXT').toUpperCase();
-  const messageType = (
-    ['IMAGE', 'VIDEO', 'AUDIO', 'DOCUMENT', 'STICKER'].includes(rawType) ? rawType : 'TEXT'
-  ) as OctuviaInboundParsed['messageType'];
-
   if (!rawBody && !mediaUrl) return null;
 
   return {
     contactPhone,
     contactName,
-    body: rawBody || (messageType === 'IMAGE' ? '📷 Imagen' : messageType === 'AUDIO' ? '🎤 Nota de voz' : '📎 Archivo'),
+    body:
+      rawBody ||
+      (messageType === 'IMAGE'
+        ? '📷 Imagen'
+        : messageType === 'VIDEO'
+          ? '🎬 Video'
+          : messageType === 'AUDIO'
+            ? '🎤 Nota de voz'
+            : messageType === 'STICKER'
+              ? '✨ Sticker'
+              : '📎 Archivo'),
     messageType,
     mediaUrl,
     mediaName,
