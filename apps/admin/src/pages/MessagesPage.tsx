@@ -930,7 +930,9 @@ export function MessagesPage() {
               },
             );
             if (res.ok) {
-              setMessages((prev) => [...prev, res.data]);
+              setMessages((prev) =>
+                prev.some((m) => m.id === res.data.id) ? prev : [...prev, res.data],
+              );
               setReplyingTo(null);
               setConversations((prev) =>
                 prev
@@ -1129,7 +1131,9 @@ export function MessagesPage() {
         },
       );
       if (res.ok) {
-        setMessages((prev) => [...prev, res.data]);
+        setMessages((prev) =>
+          prev.some((m) => m.id === res.data.id) ? prev : [...prev, res.data],
+        );
         setReplyingTo(null);
         const preview = res.data.body || body;
         setConversations((prev) =>
@@ -1175,7 +1179,9 @@ export function MessagesPage() {
         },
       );
       if (res.ok) {
-        setMessages((prev) => [...prev, res.data]);
+        setMessages((prev) =>
+          prev.some((m) => m.id === res.data.id) ? prev : [...prev, res.data],
+        );
         setReplyingTo(null);
         setConversations((prev) =>
           prev
