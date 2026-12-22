@@ -1,4 +1,24 @@
-export type FlowNodeType = 'start' | 'message' | 'buttons' | 'list' | 'template' | 'cta';
+export type FlowNodeType =
+  | 'start'
+  | 'message'
+  | 'buttons'
+  | 'list'
+  | 'template'
+  | 'cta'
+  | 'input'
+  | 'condition'
+  | 'handoff'
+  | 'ai'
+  | 'webhook'
+  | 'delay'
+  | 'fallback';
+
+export type FlowInputKind = 'text' | 'number' | 'dni' | 'location' | 'media';
+export type FlowConditionKind = 'schedule' | 'customer_status' | 'variable';
+export type FlowConditionOperator = 'equals' | 'contains' | 'exists';
+export type FlowHandoffDepartment = 'Ventas' | 'Soporte' | 'Cobranzas' | 'General';
+export type FlowDelayUnit = 'minutos' | 'horas' | 'días';
+export type FlowWebhookMethod = 'GET' | 'POST';
 
 export interface FlowButtonOption {
   id: string;
@@ -16,6 +36,34 @@ export interface FlowNodeItem {
   templateName?: string;
   ctaLabel?: string;
   ctaUrl?: string;
+  // Captura de datos / Input
+  inputKind?: FlowInputKind;
+  variableName?: string;
+  validationError?: string;
+  // Condición (If / Else)
+  conditionKind?: FlowConditionKind;
+  conditionVariable?: string;
+  conditionOperator?: FlowConditionOperator;
+  conditionValue?: string;
+  scheduleStart?: string;
+  scheduleEnd?: string;
+  // Derivación a agente humano
+  handoffDepartment?: FlowHandoffDepartment;
+  handoffTag?: string;
+  handoffNote?: string;
+  pauseBot?: boolean;
+  // IA / Base de conocimiento
+  aiPrompt?: string;
+  aiUseKnowledge?: boolean;
+  // Webhook / API
+  webhookMethod?: FlowWebhookMethod;
+  webhookUrl?: string;
+  webhookSaveAs?: string;
+  // Espera / Temporizador (Timeout)
+  delayValue?: number;
+  delayUnit?: FlowDelayUnit;
+  // Fallback / No entendí
+  maxRetries?: number;
   x?: number;
   y?: number;
 }
@@ -43,6 +91,28 @@ export interface FollowUpItem {
   enabled: boolean;
 }
 
+export type FlowChannel = 'all' | 'whatsapp' | 'facebook' | 'instagram';
+
+export type FlowTriggerType =
+  | 'first_message'
+  | 'keyword'
+  | 'after_hours'
+  | 'payment_receipt'
+  | 'invoice_due'
+  | 'installation_scheduled'
+  | 'fallback';
+
+export interface FlowDefinition {
+  id: string;
+  name: string;
+  channel: FlowChannel;
+  trigger: FlowTriggerType;
+  keywords: string[];
+  priority: number;
+  published: boolean;
+  nodes: FlowNodeItem[];
+}
+
 export interface AutomationBotConfig {
   enabled: boolean;
   botName: string;
@@ -52,6 +122,7 @@ export interface AutomationBotConfig {
   businessContext: string;
   disabledServiceIds: string[];
   flows: FlowNodeItem[];
+  flowDefinitions?: FlowDefinition[];
   rules: BotRuleItem[];
   trainingPairs: TrainerPairItem[];
   followUps: FollowUpItem[];
@@ -80,11 +151,13 @@ export const DEFAULT_FLOW_NODES: FlowNodeItem[] = [
   },
   {
     id: 'node-planes',
-    type: 'template',
+    type: 'buttons',
     title: 'Planes de Fibra',
-    templateName: 'catalogo_planes_v1',
     body: 'Tenemos planes de fibra óptica desde {{precio}}. ¿Deseas verificar cobertura en tu zona?',
-    options: [],
+    options: [
+      { id: 'pl-1', label: 'Sí, verificar cobertura', nextNodeId: '' },
+      { id: 'pl-2', label: 'Volver al menú', nextNodeId: 'node-menu' },
+    ],
     nextNodeId: '',
   },
   {
@@ -204,6 +277,36 @@ export const DEFAULT_FOLLOW_UPS: FollowUpItem[] = [
   },
 ];
 
+export const FLOW_CHANNEL_LABELS: Record<FlowChannel, string> = {
+  all: 'Todos (WA / FB / IG)',
+  whatsapp: 'WhatsApp',
+  facebook: 'Facebook Messenger',
+  instagram: 'Instagram DM',
+};
+
+export const FLOW_TRIGGER_LABELS: Record<FlowTriggerType, string> = {
+  first_message: 'Primer mensaje',
+  keyword: 'Palabras clave',
+  after_hours: 'Fuera de horario',
+  payment_receipt: 'Comprobante / Pago recibido',
+  invoice_due: 'Recibo vencido / por vencer',
+  installation_scheduled: 'Instalación programada',
+  fallback: 'Siempre (Fallback)',
+};
+
+export const DEFAULT_FLOW_DEFINITIONS: FlowDefinition[] = [
+  {
+    id: 'flow-welcome',
+    name: 'Flujo de Bienvenida y Soporte',
+    channel: 'all',
+    trigger: 'first_message',
+    keywords: ['hola', 'info', 'soporte', 'planes', 'precio'],
+    priority: 1,
+    published: true,
+    nodes: DEFAULT_FLOW_NODES,
+  },
+];
+
 export const DEFAULT_AUTOMATION_CONFIG: AutomationBotConfig = {
   enabled: false,
   botName: 'FASTLINE Bot',
@@ -214,6 +317,7 @@ export const DEFAULT_AUTOMATION_CONFIG: AutomationBotConfig = {
   businessContext: 'Pagos por transferencia, Yape/Plin y efectivo. Instalaciones en 24–48 horas.',
   disabledServiceIds: [],
   flows: DEFAULT_FLOW_NODES,
+  flowDefinitions: DEFAULT_FLOW_DEFINITIONS,
   rules: DEFAULT_BOT_RULES,
   trainingPairs: DEFAULT_TRAINING_PAIRS,
   followUps: DEFAULT_FOLLOW_UPS,
