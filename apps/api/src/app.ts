@@ -125,6 +125,7 @@ export function createApp() {
   app.use('/admin/api/v1', techniciansRouter);
   app.use('/admin/api/v1', receiptsRouter);
   app.use('/admin/api/v1/system/updates', updatesRouter);
+  app.use('/admin/api/v1/updates', updatesRouter);
 
   // 404 handler for unknown API routes
   app.use('/admin/api', (_req, res) => {

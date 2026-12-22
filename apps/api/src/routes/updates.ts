@@ -176,7 +176,12 @@ updatesRouter.post('/apply', async (req, res) => {
   }
 
   const cfg = await prisma.systemUpdateConfig.findUnique({ where: { id: 'default' } });
-  if (!cfg?.repoUrl) {
+  const repoUrl = cfg?.repoUrl || DEFAULT_REPO_URL;
+  const branch = cfg?.branch || 'main';
+  const strategy = cfg?.strategy || 'git_pull';
+  const autoBackupDb = cfg?.autoBackupDb ?? true;
+  const runMigrations = cfg?.runMigrations ?? false;
+  if (!repoUrl) {
     return sendError(res, 400, 'NOT_CONFIGURED', 'Configura primero el repositorio de GitHub.');
   }
 
@@ -188,9 +193,9 @@ updatesRouter.post('/apply', async (req, res) => {
     data: {
       triggeredById: req.auth!.sub,
       fromVersion: CURRENT_VERSION,
-      toVersion: cfg.strategy === 'release' ? 'latest-release' : cfg.branch,
+      toVersion: strategy === 'release' ? 'latest-release' : branch,
       status: 'RUNNING',
-      outputLog: `[${new Date().toISOString()}] Iniciando actualización segura (${cfg.strategy})...\n`,
+      outputLog: `[${new Date().toISOString()}] Iniciando actualización segura (${strategy})...\n`,
     },
   });
 
@@ -199,7 +204,7 @@ updatesRouter.post('/apply', async (req, res) => {
   let previousSha: string | null = null;
 
   try {
-    if (cfg.autoBackupDb && process.env.DATABASE_URL) {
+    if (autoBackupDb && process.env.DATABASE_URL) {
       const backupsDir = path.resolve(process.cwd(), process.env.BACKUPS_DIR ?? './backups');
       fs.mkdirSync(backupsDir, { recursive: true });
       backupPath = path.join(backupsDir, `pre-update-${Date.now()}.sql`);
@@ -213,18 +218,18 @@ updatesRouter.post('/apply', async (req, res) => {
       }
     }
 
-    if (cfg.strategy === 'git_pull') {
+    if (strategy === 'git_pull') {
       const { stdout: shaOut } = await execFileAsync('git', ['rev-parse', 'HEAD']);
       previousSha = shaOut.trim();
       logs.push(`Commit previo registrado para rollback: ${previousSha}`);
-      await execFileAsync('git', ['fetch', 'origin', cfg.branch]);
-      await execFileAsync('git', ['reset', '--hard', `origin/${cfg.branch}`]);
-      logs.push(`Código actualizado a origin/${cfg.branch}`);
+      await execFileAsync('git', ['fetch', 'origin', branch]);
+      await execFileAsync('git', ['reset', '--hard', `origin/${branch}`]);
+      logs.push(`Código actualizado a origin/${branch}`);
     } else {
       logs.push('Estrategia release precompilado lista: verifica artifact SHA-256 antes del swap.');
     }
 
-    if (cfg.runMigrations) {
+    if (runMigrations) {
       await execFileAsync('npx', ['prisma', 'migrate', 'deploy']);
       logs.push('Migraciones aditivas aplicadas con prisma migrate deploy.');
     } else {
