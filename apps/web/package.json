@@ -13,6 +13,7 @@
     "@fastline/shared": "*",
     "@puckeditor/core": "^0.24.3",
     "lucide-react": "^0.475.0",
+    "orb-ui": "^0.10.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

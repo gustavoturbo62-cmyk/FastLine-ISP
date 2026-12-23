@@ -18,6 +18,25 @@ import { sendError, sendOk } from '../lib/response.js';
 
 export const publicRouter = Router();
 
+async function resolvePublicTenant(requestedTenantSlug: string) {
+  if (requestedTenantSlug) {
+    return prisma.tenant.findFirst({
+      where: { slug: requestedTenantSlug, isActive: true },
+      select: { id: true, slug: true, name: true, brandingOverride: true },
+    });
+  }
+  const activeTenants = await prisma.tenant.findMany({
+    where: { isActive: true },
+    orderBy: { createdAt: 'asc' },
+    select: { id: true, slug: true, name: true, brandingOverride: true },
+  });
+  const markedPrimary = activeTenants.find((t) => {
+    const ov = (t.brandingOverride ?? {}) as Record<string, unknown>;
+    return ov.isPrimary === true;
+  });
+  return markedPrimary ?? activeTenants[0] ?? null;
+}
+
 const setupCompleteSchema = z.object({
   fullName: z.string().trim().min(2, 'Nombre completo requerido'),
   email: z.string().trim().email('Correo electrónico inválido'),
@@ -176,16 +195,7 @@ publicRouter.get('/bootstrap-config', async (req, res) => {
       prisma.companySettings.findUnique({ where: { id: 'default' } }),
       prisma.systemAppearance.findUnique({ where: { id: 'default' } }),
       prisma.user.count(),
-      requestedTenantSlug
-        ? prisma.tenant.findFirst({
-            where: { slug: requestedTenantSlug, isActive: true },
-            select: { name: true, brandingOverride: true },
-          })
-        : prisma.tenant.findFirst({
-            where: { isActive: true },
-            orderBy: { createdAt: 'asc' },
-            select: { name: true, brandingOverride: true },
-          }),
+      resolvePublicTenant(requestedTenantSlug),
     ]);
 
     const override = (primaryTenant?.brandingOverride ?? {}) as Record<string, unknown>;
@@ -207,9 +217,19 @@ publicRouter.get('/bootstrap-config', async (req, res) => {
           logoDarkUrl: company.logoDarkUrl,
           faviconUrl: company.faviconUrl,
           supportEmail: company.supportEmail,
+          phone: company.phone,
+          website: company.website,
+          address: company.address,
+          currency: company.currency,
           locale: company.locale,
         }
-      : DEFAULT_BOOTSTRAP_CONFIG.company;
+      : {
+          ...DEFAULT_BOOTSTRAP_CONFIG.company,
+          phone: null,
+          website: null,
+          address: null,
+          currency: 'PEN',
+        };
 
     const baseAppearance = appearance ?? DEFAULT_BOOTSTRAP_CONFIG.appearance;
 
@@ -237,6 +257,18 @@ publicRouter.get('/bootstrap-config', async (req, res) => {
             supportEmail:
               (typeof companyOverride.supportEmail === 'string' && companyOverride.supportEmail) ||
               baseCompany.supportEmail,
+            phone:
+              (typeof companyOverride.phone === 'string' && companyOverride.phone) ||
+              baseCompany.phone,
+            website:
+              (typeof companyOverride.website === 'string' && companyOverride.website) ||
+              baseCompany.website,
+            address:
+              (typeof companyOverride.address === 'string' && companyOverride.address) ||
+              baseCompany.address,
+            currency:
+              (typeof companyOverride.currency === 'string' && companyOverride.currency) ||
+              baseCompany.currency,
             locale:
               typeof companyOverride.locale === 'string' && companyOverride.locale
                 ? companyOverride.locale
@@ -254,6 +286,236 @@ publicRouter.get('/bootstrap-config', async (req, res) => {
       ...DEFAULT_BOOTSTRAP_CONFIG,
       needsSetup: false,
     });
+  }
+});
+
+publicRouter.get('/catalog', async (req, res) => {
+  try {
+    const requestedTenantSlug =
+      typeof req.query.tenant === 'string' ? req.query.tenant.trim() : '';
+
+    const tenant = await resolvePublicTenant(requestedTenantSlug);
+
+    const serviceWhere = tenant
+      ? { status: 'ACTIVE' as const, OR: [{ tenantId: tenant.id }, { tenantId: null }] }
+      : { status: 'ACTIVE' as const };
+
+    const zoneWhere = tenant ? { project: { tenantId: tenant.id } } : {};
+
+    const [services, zones] = await Promise.all([
+      prisma.service.findMany({
+        where: serviceWhere,
+        orderBy: [{ isFeatured: 'desc' }, { priceCents: 'asc' }],
+        select: {
+          id: true,
+          code: true,
+          name: true,
+          description: true,
+          category: true,
+          categories: true,
+          priceCents: true,
+          currency: true,
+          billingCycle: true,
+          downloadMbps: true,
+          uploadMbps: true,
+          features: true,
+          isFeatured: true,
+        },
+      }),
+      prisma.ftthZone.findMany({
+        where: zoneWhere,
+        select: { id: true, name: true },
+        take: 24,
+        orderBy: { name: 'asc' },
+      }),
+    ]);
+
+    return sendOk(res, {
+      tenant: tenant ? { slug: tenant.slug, name: tenant.name } : null,
+      services,
+      zones: zones.map((z) => z.name),
+      stats: {
+        activePlans: services.length,
+        coverageZones: zones.length,
+      },
+    });
+  } catch {
+    return sendOk(res, {
+      tenant: null,
+      services: [],
+      zones: [],
+      stats: { activePlans: 0, coverageZones: 0 },
+    });
+  }
+});
+
+const publicLeadSchema = z.object({
+  fullName: z.string().trim().min(2, 'Ingresa tu nombre completo.').max(120),
+  phone: z.string().trim().min(7, 'Ingresa un número de teléfono válido.').max(30),
+  address: z.string().trim().min(5, 'Ingresa tu dirección o referencia.').max(250),
+  zone: z.string().trim().max(120).optional(),
+  planName: z.string().trim().max(120).optional(),
+  notes: z.string().trim().max(500).optional(),
+  tenantSlug: z.string().trim().max(60).optional(),
+});
+
+publicRouter.post('/leads', async (req, res) => {
+  const parsed = publicLeadSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return sendError(
+      res,
+      400,
+      'VALIDATION_ERROR',
+      'Revisa los datos de tu solicitud.',
+      parsed.error.flatten().fieldErrors,
+    );
+  }
+
+  try {
+    const d = parsed.data;
+    const tenant = await resolvePublicTenant(d.tenantSlug || '');
+    const summaryLines = [
+      '📋 NUEVA SOLICITUD DE INSTALACIÓN (WEB)',
+      `• Nombre: ${d.fullName}`,
+      `• Teléfono: ${d.phone}`,
+      `• Dirección: ${d.address}`,
+      ...(d.zone ? [`• Zona: ${d.zone}`] : []),
+      ...(d.planName ? [`• Plan deseado: ${d.planName}`] : []),
+      ...(d.notes ? [`• Comentarios: ${d.notes}`] : []),
+    ];
+    const body = summaryLines.join('\n');
+
+    const created = await prisma.conversation.create({
+      data: {
+        tenantId: tenant?.id ?? null,
+        contactName: d.fullName,
+        contactPhone: d.phone,
+        channel: 'WEB',
+        status: 'OPEN',
+        unreadCount: 1,
+        lastMessage: body.slice(0, 220),
+        lastMessageAt: new Date(),
+        messages: {
+          create: {
+            senderType: 'CUSTOMER',
+            senderName: d.fullName,
+            body,
+            messageType: 'TEXT',
+            isRead: false,
+          },
+        },
+      },
+      include: {
+        customer: { select: { id: true, code: true, fullName: true, phone: true, email: true } },
+      },
+    });
+
+    broadcastRealtimeEvent({
+      type: 'conversation.created',
+      tenantId: created.tenantId,
+      payload: created,
+    });
+
+    return sendOk(
+      res,
+      {
+        id: created.id,
+        received: true,
+        message: 'Solicitud enviada correctamente. Un asesor se pondrá en contacto contigo pronto.',
+      },
+      undefined,
+      201,
+    );
+  } catch (err) {
+    return sendError(
+      res,
+      500,
+      'LEAD_ERROR',
+      err instanceof Error ? err.message : 'No se pudo registrar la solicitud.',
+    );
+  }
+});
+
+const publicClaimSchema = z.object({
+  fullName: z.string().trim().min(2, 'Nombre requerido.').max(120),
+  documentNumber: z.string().trim().min(6, 'DNI/CE inválido.').max(20),
+  email: z.string().trim().email('Correo inválido.').max(120),
+  phone: z.string().trim().min(7, 'Teléfono inválido.').max(30),
+  address: z.string().trim().min(5, 'Dirección requerida.').max(250),
+  type: z.enum(['RECLAMO', 'QUEJA']),
+  serviceName: z.string().trim().max(120).optional(),
+  detail: z.string().trim().min(10, 'Describe el detalle (mín. 10 caracteres).').max(2000),
+  request: z.string().trim().min(5, 'Indica tu pedido concreto.').max(1000),
+  tenantSlug: z.string().trim().max(60).optional(),
+});
+
+publicRouter.post('/claims', async (req, res) => {
+  const parsed = publicClaimSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return sendError(
+      res,
+      400,
+      'VALIDATION_ERROR',
+      'Revisa los campos del Libro de Reclamaciones.',
+      parsed.error.flatten().fieldErrors,
+    );
+  }
+
+  try {
+    const d = parsed.data;
+    const tenant = await resolvePublicTenant(d.tenantSlug || '');
+    const code = `REC-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
+    const body = [
+      `📕 LIBRO DE RECLAMACIONES · ${code} (${d.type})`,
+      `• Titular: ${d.fullName}`,
+      `• Documento: ${d.documentNumber}`,
+      `• Correo: ${d.email}`,
+      `• Teléfono: ${d.phone}`,
+      `• Dirección: ${d.address}`,
+      ...(d.serviceName ? [`• Servicio: ${d.serviceName}`] : []),
+      `• Detalle: ${d.detail}`,
+      `• Pedido del consumidor: ${d.request}`,
+    ].join('\n');
+
+    const created = await prisma.conversation.create({
+      data: {
+        tenantId: tenant?.id ?? null,
+        contactName: `${d.fullName} (${code})`,
+        contactPhone: d.phone,
+        channel: 'WEB',
+        status: 'OPEN',
+        unreadCount: 1,
+        lastMessage: `${d.type} ${code}: ${d.detail}`.slice(0, 220),
+        lastMessageAt: new Date(),
+        messages: {
+          create: {
+            senderType: 'CUSTOMER',
+            senderName: d.fullName,
+            body,
+            messageType: 'TEXT',
+            isRead: false,
+          },
+        },
+      },
+      include: {
+        customer: { select: { id: true, code: true, fullName: true, phone: true, email: true } },
+      },
+    });
+
+    broadcastRealtimeEvent({
+      type: 'conversation.created',
+      tenantId: created.tenantId,
+      payload: created,
+    });
+
+    return sendOk(res, { id: created.id, code, type: d.type }, undefined, 201);
+  } catch (err) {
+    return sendError(
+      res,
+      500,
+      'CLAIM_ERROR',
+      err instanceof Error ? err.message : 'No se pudo registrar el reclamo.',
+    );
   }
 });
 

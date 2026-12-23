@@ -98,6 +98,8 @@ export function createApp() {
   app.use('/admin/api/v1/auth/login-pin', authLimiter);
   app.use('/admin/api/v1/auth/login-customer', authLimiter);
   app.use('/admin/api/v1/public/consulta', authLimiter);
+  app.use('/admin/api/v1/public/leads', authLimiter);
+  app.use('/admin/api/v1/public/claims', authLimiter);
   app.use('/admin/api/v1/public/setup/complete', authLimiter);
 
   // Healthcheck with live PostgreSQL ping

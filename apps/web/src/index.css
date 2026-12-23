@@ -1,31 +1,327 @@
 @import "tailwindcss";
 
 :root {
-  --bg-canvas: #fafafa;
+  --bg-canvas: #f8f9fb;
   --bg-surface: #ffffff;
-  --border-subtle: #eaeaea;
-  --text-primary: #09090b;
-  --text-muted: #666666;
-  --brand-primary: #000000;
+  --bg-elevated: #f1f3f7;
+  --bg-subtle: #f3f4f6;
+  --border-subtle: #e5e7eb;
+  --border-strong: #d1d5db;
+  --text-primary: #090a0d;
+  --text-muted: #5c6370;
+  --brand-primary: #090a0d;
   --brand-primary-foreground: #ffffff;
-  --brand-accent: #0070f3;
+  --brand-secondary: #18181b;
+  --brand-accent: #2563eb;
+  --brand-danger: #dc2626;
+  --radius-base: 0.875rem;
+  --font-sans: 'Geist', 'Inter', system-ui, -apple-system, sans-serif;
+  --font-serif: 'Instrument Serif', Georgia, serif;
+  --font-mono: 'Geist Mono', ui-monospace, monospace;
+  --md3-accent-container: color-mix(in srgb, var(--brand-accent) 12%, transparent);
+  --md3-danger-container: color-mix(in srgb, var(--brand-danger) 12%, transparent);
+  --md3-elevation-1: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(15, 23, 42, 0.04);
+  --md3-elevation-2: 0 6px 20px rgba(15, 23, 42, 0.07), 0 18px 40px rgba(15, 23, 42, 0.06);
+  --md3-elevation-3: 0 16px 48px rgba(15, 23, 42, 0.12), 0 4px 16px rgba(15, 23, 42, 0.05);
+  color-scheme: light;
 }
 
 .dark {
-  --bg-canvas: #000000;
-  --bg-surface: #0a0a0a;
-  --border-subtle: #1f1f1f;
-  --text-primary: #ededed;
-  --text-muted: #888888;
+  --bg-canvas: #090a0d;
+  --bg-surface: #111318;
+  --bg-elevated: #171a21;
+  --bg-subtle: #14171d;
+  --border-subtle: #22262f;
+  --border-strong: #323846;
+  --text-primary: #f4f6fb;
+  --text-muted: #939bae;
   --brand-primary: #ffffff;
-  --brand-primary-foreground: #000000;
-  --brand-accent: #3291ff;
+  --brand-primary-foreground: #090a0d;
+  --brand-secondary: #e4e4e7;
+  --brand-accent: #60a5fa;
+  --brand-danger: #ff5c5c;
+  --md3-elevation-1: 0 1px 2px rgba(0, 0, 0, 0.5), 0 4px 18px rgba(0, 0, 0, 0.35);
+  --md3-elevation-2: 0 8px 28px rgba(0, 0, 0, 0.55), 0 2px 10px rgba(0, 0, 0, 0.35);
+  --md3-elevation-3: 0 22px 60px rgba(0, 0, 0, 0.72), 0 8px 20px rgba(0, 0, 0, 0.45);
+  color-scheme: dark;
+}
+
+html {
+  scroll-behavior: smooth;
+  font-family: var(--font-sans);
 }
 
 html,
 body {
   background-color: var(--bg-canvas);
   color: var(--text-primary);
-  font-family: 'Geist', 'Inter', system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: clip;
+}
+
+.font-display-serif {
+  font-family: var(--font-serif);
+}
+
+.font-mono-label {
+  font-family: var(--font-mono);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Awesmos-inspired atmospheric hero glow + BoardUI subtle vertical light streaks */
+.hero-aurora {
+  background-image:
+    radial-gradient(65% 55% at 50% 0%, color-mix(in srgb, var(--brand-accent) 20%, transparent) 0%, transparent 70%),
+    radial-gradient(40% 45% at 85% 25%, color-mix(in srgb, var(--brand-accent) 14%, transparent) 0%, transparent 70%),
+    linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in srgb, var(--brand-accent) 5%, transparent) 22%,
+      transparent 44%,
+      color-mix(in srgb, var(--brand-accent) 4%, transparent) 68%,
+      transparent 100%
+    );
+}
+
+.hero-grid-bg {
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--border-subtle) 45%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--border-subtle) 45%, transparent) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 80% 70% at 50% 15%, black 20%, transparent 95%);
+  -webkit-mask-image: radial-gradient(ellipse 80% 70% at 50% 15%, black 20%, transparent 95%);
+}
+
+/* Awesmos-style glossy pill CTA */
+.pill-cta {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--brand-accent) 100%, #ffffff 14%) 0%,
+    var(--brand-accent) 100%
+  );
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 6px 20px color-mix(in srgb, var(--brand-accent) 32%, transparent);
+}
+.pill-cta:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+.pill-cta:active {
+  transform: translateY(0) scale(0.98);
+}
+
+/* Smooth glass dock & card rim */
+.glass-panel {
+  background-color: color-mix(in srgb, var(--bg-surface) 78%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-color: color-mix(in srgb, var(--border-subtle) 85%, transparent);
+}
+
+/* BoardUI-inspired click-origin circular reveal view transition */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+/* Hide scrollbars cleanly */
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+/* Entrance choreography */
+@keyframes riseIn {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-rise {
+  animation: riseIn 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.animate-rise-delay-1 {
+  animation: riseIn 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+}
+.animate-rise-delay-2 {
+  animation: riseIn 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.16s both;
+}
+.animate-rise-delay-3 {
+  animation: riseIn 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.24s both;
+}
+
+/* FAQ accordion */
+details.faq-item > summary {
+  list-style: none;
+}
+details.faq-item > summary::-webkit-details-marker {
+  display: none;
+}
+details.faq-item[open] .faq-chevron {
+  transform: rotate(180deg);
+}
+.faq-chevron {
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Mobile native drawer */
+dialog.mobile-drawer {
+  margin: 0 0 0 auto;
+  max-height: 100dvh;
+  height: 100dvh;
+  width: min(320px, 86vw);
+  border: none;
+  padding: 0;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--md3-elevation-3);
+}
+dialog.mobile-drawer::backdrop {
+  background: rgba(0, 0, 0, 0.52);
+  backdrop-filter: blur(6px);
+}
+
+/* Rounded centered Consulta modal */
+@keyframes modalPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.consulta-modal-panel {
+  animation: modalPopIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes backdropFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.consulta-modal-backdrop {
+  animation: backdropFadeIn 0.22s ease both;
+}
+
+/* Sleek modal internal scrollbar */
+.modal-scroll {
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--border-strong) 80%, transparent) transparent;
+}
+.modal-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.modal-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.modal-scroll::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--border-strong) 75%, transparent);
+  border-radius: 999px;
+}
+
+/* Distinct subtle section atmospheres */
+.bg-dots-subtle {
+  background-image: radial-gradient(color-mix(in srgb, var(--border-strong) 55%, transparent) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+.bg-diagonal-subtle {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 24px,
+    color-mix(in srgb, var(--border-subtle) 55%, transparent) 24px,
+    color-mix(in srgb, var(--border-subtle) 55%, transparent) 25px
+  );
+}
+
+.bg-glow-center {
+  background-image: radial-gradient(
+    55% 60% at 50% 0%,
+    color-mix(in srgb, var(--brand-accent) 9%, transparent) 0%,
+    transparent 75%
+  );
+}
+
+/* Full-bleed smooth infinite marquee */
+.marquee-mask {
+  mask-image: linear-gradient(to right, transparent 0%, black 7%, black 93%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, black 7%, black 93%, transparent 100%);
+}
+
+@keyframes marqueeScroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.marquee-track {
+  display: flex;
+  width: max-content;
+  gap: 1rem;
+  animation: marqueeScroll 36s linear infinite;
+}
+
+.marquee-track-slow {
+  display: flex;
+  width: max-content;
+  gap: 1.25rem;
+  animation: marqueeScroll 52s linear infinite;
+}
+
+.marquee-viewport:hover .marquee-track,
+.marquee-viewport:hover .marquee-track-slow {
+  animation-play-state: paused;
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-rise,
+  .animate-rise-delay-1,
+  .animate-rise-delay-2,
+  .animate-rise-delay-3,
+  .faq-chevron,
+  .marquee-track,
+  .marquee-track-slow {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Prevent iOS zoom on inputs */
+@media (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
 }

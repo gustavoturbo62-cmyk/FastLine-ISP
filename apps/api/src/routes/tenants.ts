@@ -44,7 +44,59 @@ tenantsRouter.get('/tenants', requirePermission('tenants.manage'), async (req, r
       _count: { select: { memberships: true } },
     },
   });
-  return sendOk(res, tenants);
+  const mapped = tenants.map((t) => {
+    const ov = (t.brandingOverride ?? {}) as Record<string, unknown>;
+    return { ...t, isPrimary: ov.isPrimary === true };
+  });
+  return sendOk(res, mapped);
+});
+
+tenantsRouter.get('/tenants/:id/primary-status', requireAuth, async (req, res) => {
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const tenant = await prisma.tenant.findUnique({
+    where: { id },
+    select: { id: true, brandingOverride: true },
+  });
+  if (!tenant) {
+    return sendError(res, 404, 'NOT_FOUND', 'Tenant no encontrado.');
+  }
+  const ov = (tenant.brandingOverride ?? {}) as Record<string, unknown>;
+  return sendOk(res, { id: tenant.id, isPrimary: ov.isPrimary === true });
+});
+
+tenantsRouter.post('/tenants/:id/set-primary', requirePermission('tenants.manage'), async (req, res) => {
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const target = await prisma.tenant.findUnique({
+    where: { id },
+    select: { id: true, name: true, slug: true, brandingOverride: true },
+  });
+  if (!target) {
+    return sendError(res, 404, 'NOT_FOUND', 'Tenant no encontrado.');
+  }
+
+  const allTenants = await prisma.tenant.findMany({
+    select: { id: true, brandingOverride: true },
+  });
+
+  await prisma.$transaction(
+    allTenants.map((t) => {
+      const prev = (t.brandingOverride && typeof t.brandingOverride === 'object'
+        ? (t.brandingOverride as Record<string, unknown>)
+        : {}) as Record<string, unknown>;
+      const next = { ...prev, isPrimary: t.id === id };
+      return prisma.tenant.update({
+        where: { id: t.id },
+        data: { brandingOverride: next as object },
+      });
+    }),
+  );
+
+  return sendOk(res, {
+    id: target.id,
+    name: target.name,
+    slug: target.slug,
+    isPrimary: true,
+  });
 });
 
 tenantsRouter.post('/tenants', requirePermission('tenants.manage'), async (req, res) => {

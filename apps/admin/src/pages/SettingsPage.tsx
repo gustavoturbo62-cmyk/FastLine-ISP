@@ -39,6 +39,7 @@ import {
   RefreshCw,
   Type,
   Check,
+  Star,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api.js';
 import { useSystemConfig } from '../providers/SystemConfigProvider.js';
@@ -281,6 +282,50 @@ export function SettingsPage() {
   const activeTenant = user?.activeTenant ?? null;
   const canCreateTenant = hasPermission('tenants.manage');
   const [createTenantOpen, setCreateTenantOpen] = useState(false);
+  const [isPrimaryTenant, setIsPrimaryTenant] = useState(false);
+  const [settingPrimary, setSettingPrimary] = useState(false);
+
+  useEffect(() => {
+    if (!activeTenant?.id) {
+      setIsPrimaryTenant(false);
+      return;
+    }
+    let cancelled = false;
+    void apiFetch<{ id: string; isPrimary: boolean }>(
+      `/admin/api/v1/tenants/${activeTenant.id}/primary-status`,
+    ).then((res) => {
+      if (!cancelled && res.ok && res.data) {
+        setIsPrimaryTenant(Boolean(res.data.isPrimary));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTenant?.id]);
+
+  async function handleSetPrimaryTenant() {
+    if (!activeTenant?.id || settingPrimary) return;
+    setSettingPrimary(true);
+    const res = await apiFetch<{ isPrimary: boolean }>(
+      `/admin/api/v1/tenants/${activeTenant.id}/set-primary`,
+      { method: 'POST' },
+    );
+    setSettingPrimary(false);
+    if (res.ok) {
+      setIsPrimaryTenant(true);
+      showToast({
+        title: 'Tenant principal actualizado',
+        description: `"${activeTenant.name}" ahora define los colores y datos del sitio público.`,
+        variant: 'success',
+      });
+    } else {
+      showToast({
+        title: 'No se pudo actualizar',
+        description: res.error?.message || 'Verifica tus permisos.',
+        variant: 'error',
+      });
+    }
+  }
 
   // Company form (scoped to active multi-tenant)
   const [companyForm, setCompanyForm] = useState({
@@ -519,6 +564,18 @@ export function SettingsPage() {
                       {activeTenant.slug}
                     </span>
                   )}
+                  {activeTenant && isPrimaryTenant && (
+                    <span
+                      className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full"
+                      style={{
+                        backgroundColor: 'var(--md3-accent-container)',
+                        color: 'var(--brand-accent)',
+                      }}
+                    >
+                      <Star className="w-3 h-3 fill-current" />
+                      Principal (sitio web)
+                    </span>
+                  )}
                 </div>
                 <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
                   {loadingCompany
@@ -529,6 +586,22 @@ export function SettingsPage() {
             </div>
 
             <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              {canCreateTenant && activeTenant && !isPrimaryTenant && (
+                <button
+                  type="button"
+                  onClick={handleSetPrimaryTenant}
+                  disabled={settingPrimary}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border text-xs font-medium cursor-pointer hover:border-[var(--brand-accent)] transition-colors disabled:opacity-50"
+                  style={{
+                    borderColor: 'var(--border-subtle)',
+                    backgroundColor: 'var(--bg-canvas)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <Star className="w-3.5 h-3.5" style={{ color: 'var(--brand-accent)' }} />
+                  {settingPrimary ? 'Guardando...' : 'Definir como principal'}
+                </button>
+              )}
               {canCreateTenant && (
                 <button
                   type="button"
