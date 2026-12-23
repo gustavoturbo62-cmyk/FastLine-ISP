@@ -167,18 +167,80 @@ export async function sendOctuviaMessage(payload: OctuviaOutboundPayload): Promi
         buttons: cleanButtons,
       };
     } else if (payload.cta) {
-      bodyPayload.type = 'interactive';
-      bodyPayload.interactive = {
-        type: 'cta_url',
-        body: { text: payload.body },
-        action: {
-          name: 'cta_url',
-          parameters: {
-            display_text: payload.cta.label,
-            url: payload.cta.url,
+      const ctaAuthHeaders = {
+        'Content-Type': 'application/json',
+        ...buildAuthHeaders(conn.authType, conn.authHeaderName, token),
+      };
+      // Try Octuvia's flat interactive body shape first, then Meta's nested shape
+      const ctaPayloads: Record<string, unknown>[] = [
+        {
+          ...bodyPayload,
+          type: 'interactive',
+          interactive: {
+            type: 'cta_url',
+            body: payload.body,
+            ...(payload.footer ? { footer: payload.footer.slice(0, 60) } : {}),
+            action: {
+              name: 'cta_url',
+              parameters: {
+                display_text: payload.cta.label.slice(0, 20),
+                url: payload.cta.url,
+              },
+            },
           },
         },
-      };
+        {
+          ...bodyPayload,
+          type: 'interactive',
+          interactive: {
+            type: 'cta_url',
+            body: { text: payload.body },
+            action: {
+              name: 'cta_url',
+              parameters: {
+                display_text: payload.cta.label.slice(0, 20),
+                url: payload.cta.url,
+              },
+            },
+          },
+        },
+      ];
+
+      for (const candidate of ctaPayloads) {
+        const ctaRes = await fetch(url, {
+          method: 'POST',
+          headers: ctaAuthHeaders,
+          body: JSON.stringify(candidate),
+          signal: AbortSignal.timeout(8000),
+        });
+        if (ctaRes.ok) return true;
+      }
+
+      // Octuvia v0.1.0 only documents interactive.type = "buttons" on WhatsApp.
+      // Send a clean interactive button (NO raw URL text printed in the message body).
+      const btnFallback = await fetch(url, {
+        method: 'POST',
+        headers: ctaAuthHeaders,
+        body: JSON.stringify({
+          ...(payload.octuviaConversationId
+            ? {}
+            : { ...(accountId ? { account_id: accountId } : {}), to }),
+          type: 'interactive',
+          interactive: {
+            type: 'buttons',
+            body: payload.body || 'Pulsa el botón para continuar:',
+            ...(payload.footer ? { footer: payload.footer.slice(0, 60) } : {}),
+            buttons: [
+              {
+                id: `cta_${payload.conversationId.slice(-8)}`,
+                title: (payload.cta.label || 'Continuar').slice(0, 20),
+              },
+            ],
+          },
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      return btnFallback.ok;
     } else if (
       payload.mediaUrl &&
       ['image', 'video', 'audio', 'document', 'sticker'].includes(lowerType)

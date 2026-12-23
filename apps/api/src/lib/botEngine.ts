@@ -500,7 +500,9 @@ export async function processInboundBotMessage(input: {
       }
 
       // start, message, keyword, fallback, delay
-      if (bodyText) {
+      // Don't send internal helper copy of keyword router nodes when they connect to a next block
+      const isRouterKeyword = node.type === 'keyword' && Boolean(node.nextNodeId);
+      if (bodyText && !isRouterKeyword) {
         await emitBotReply({
           conversationId: input.conversationId,
           tenantId: input.tenantId,
