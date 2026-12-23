@@ -40,6 +40,7 @@ import {
   Type,
   Check,
   Star,
+  Globe,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api.js';
 import { useSystemConfig } from '../providers/SystemConfigProvider.js';
@@ -61,11 +62,13 @@ import { UsersRolesSection } from '../components/UsersRolesSection.js';
 import { ApiConnectionsSection } from '../components/ApiConnectionsSection.js';
 import { ChatStylesSection } from '../components/ChatStylesSection.js';
 import { UpdatesSection } from '../components/UpdatesSection.js';
+import { SeoSettingsSection } from '../components/SeoSettingsSection.js';
 
 const TABS = [
   { id: 'company', label: 'Empresa', icon: Building2 },
   { id: 'appearance', label: 'Personalización', icon: Palette },
   { id: 'chat_styles', label: 'Estilos de chat', icon: MessageSquare },
+  { id: 'seo', label: 'SEO', icon: Globe },
   { id: 'users', label: 'Usuarios y Roles', icon: Users },
   { id: 'apis', label: 'Conexiones API', icon: Plug },
   { id: 'updates', label: 'Actualizaciones', icon: RefreshCw },
@@ -1705,6 +1708,7 @@ export function SettingsPage() {
       {activeTab === 'apis' && <ApiConnectionsSection />}
 
       {/* TAB 5: ACTUALIZACIONES */}
+      {activeTab === 'seo' && <SeoSettingsSection />}
       {activeTab === 'updates' && <UpdatesSection />}
 
       {/* Floating Unsaved Changes Pill Bar (Responsive: mobile above dock, desktop bottom-right) */}

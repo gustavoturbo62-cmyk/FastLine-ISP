@@ -774,3 +774,85 @@ settingsRouter.put('/workspace-config', async (req, res) => {
     automationConfig: updated.automationConfig,
   });
 });
+
+const seoSettingsSchema = z.object({
+  metaTitle: z.string().trim().max(120).optional().default(''),
+  metaDescription: z.string().trim().max(320).optional().default(''),
+  keywords: z.string().trim().max(400).optional().default(''),
+  canonicalUrl: z.string().trim().max(300).optional().default(''),
+  robots: z.enum(['index, follow', 'noindex, follow', 'index, nofollow', 'noindex, nofollow']).optional().default('index, follow'),
+  ogTitle: z.string().trim().max(120).optional().default(''),
+  ogDescription: z.string().trim().max(320).optional().default(''),
+  ogImageUrl: z.string().trim().max(2_000_000).optional().default(''),
+  ogType: z.enum(['website', 'article', 'business.business']).optional().default('website'),
+  ogSiteName: z.string().trim().max(100).optional().default(''),
+  ogLocale: z.string().trim().max(20).optional().default('es_PE'),
+  twitterCard: z.enum(['summary_large_image', 'summary']).optional().default('summary_large_image'),
+  twitterHandle: z.string().trim().max(60).optional().default(''),
+  themeColor: z.string().trim().max(20).optional().default('#094F98'),
+  googleSiteVerification: z.string().trim().max(200).optional().default(''),
+  googleAnalyticsId: z.string().trim().max(60).optional().default(''),
+  schemaOrgType: z.enum(['InternetServiceProvider', 'LocalBusiness', 'Organization']).optional().default('InternetServiceProvider'),
+  schemaOrgAreaServed: z.string().trim().max(200).optional().default(''),
+  schemaOrgPriceRange: z.string().trim().max(30).optional().default('$$'),
+  sitemapEnabled: z.boolean().optional().default(true),
+  robotsTxt: z.string().max(4000).optional().default(''),
+});
+
+settingsRouter.get('/seo', requirePermission('settings.read'), async (req, res) => {
+  const tenantId = req.auth?.tenantId ?? null;
+  if (tenantId) {
+    const tenant = await prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { brandingOverride: true },
+    });
+    const ov = (tenant?.brandingOverride ?? {}) as Record<string, unknown>;
+    const seo = ov.seo && typeof ov.seo === 'object' ? (ov.seo as Record<string, unknown>) : {};
+    return sendOk(res, seo);
+  }
+  const fallback = await prisma.tenantWorkspaceConfig.findUnique({ where: { scopeKey: 'global' } });
+  const auto = (fallback?.automationConfig ?? {}) as Record<string, unknown>;
+  const seo = auto.seo && typeof auto.seo === 'object' ? (auto.seo as Record<string, unknown>) : {};
+  return sendOk(res, seo);
+});
+
+settingsRouter.put('/seo', requirePermission('settings.write'), async (req, res) => {
+  const parsed = seoSettingsSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return sendError(
+      res,
+      400,
+      'VALIDATION_ERROR',
+      'Revisa los campos de configuración SEO.',
+      parsed.error.flatten().fieldErrors,
+    );
+  }
+
+  const tenantId = req.auth?.tenantId ?? null;
+  if (tenantId) {
+    const tenant = await prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { brandingOverride: true },
+    });
+    const prev = (tenant?.brandingOverride && typeof tenant.brandingOverride === 'object'
+      ? (tenant.brandingOverride as Record<string, unknown>)
+      : {}) as Record<string, unknown>;
+    const next = { ...prev, seo: parsed.data };
+    await prisma.tenant.update({
+      where: { id: tenantId },
+      data: { brandingOverride: next as object },
+    });
+    return sendOk(res, parsed.data);
+  }
+
+  const existing = await prisma.tenantWorkspaceConfig.findUnique({ where: { scopeKey: 'global' } });
+  const prevAuto = (existing?.automationConfig && typeof existing.automationConfig === 'object'
+    ? (existing.automationConfig as Record<string, unknown>)
+    : {}) as Record<string, unknown>;
+  await prisma.tenantWorkspaceConfig.upsert({
+    where: { scopeKey: 'global' },
+    create: { scopeKey: 'global', automationConfig: { ...prevAuto, seo: parsed.data } as object },
+    update: { automationConfig: { ...prevAuto, seo: parsed.data } as object },
+  });
+  return sendOk(res, parsed.data);
+});

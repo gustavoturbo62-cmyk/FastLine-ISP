@@ -15,6 +15,30 @@ export interface PublicCompany {
   locale: string;
 }
 
+export interface PublicSeo {
+  metaTitle?: string;
+  metaDescription?: string;
+  keywords?: string;
+  canonicalUrl?: string;
+  robots?: string;
+  ogTitle?: string;
+  ogDescription?: string;
+  ogImageUrl?: string;
+  ogType?: string;
+  ogSiteName?: string;
+  ogLocale?: string;
+  twitterCard?: string;
+  twitterHandle?: string;
+  themeColor?: string;
+  googleSiteVerification?: string;
+  googleAnalyticsId?: string;
+  schemaOrgType?: string;
+  schemaOrgAreaServed?: string;
+  schemaOrgPriceRange?: string;
+  sitemapEnabled?: boolean;
+  robotsTxt?: string;
+}
+
 export interface PublicAppearance {
   presetName?: string;
   defaultThemeMode?: 'LIGHT' | 'DARK' | 'SYSTEM';

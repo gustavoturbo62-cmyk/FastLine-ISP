@@ -1,5 +1,103 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { PublicAppearance, PublicCatalog, PublicCompany } from '../lib/types.js';
+import type { PublicAppearance, PublicCatalog, PublicCompany, PublicSeo } from '../lib/types.js';
+
+function setMetaTag(attr: 'name' | 'property', key: string, content: string | undefined) {
+  if (!content) return;
+  let el = document.head.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
+  if (!el) {
+    el = document.createElement('meta');
+    el.setAttribute(attr, key);
+    document.head.appendChild(el);
+  }
+  el.setAttribute('content', content);
+}
+
+function setLinkTag(rel: string, href: string | undefined) {
+  if (!href) return;
+  let el = document.head.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`);
+  if (!el) {
+    el = document.createElement('link');
+    el.rel = rel;
+    document.head.appendChild(el);
+  }
+  el.href = href;
+}
+
+function applySeoHead(company: PublicCompany, seo: PublicSeo | null) {
+  const title = seo?.metaTitle?.trim() || `${company.tradeName} — Fibra Óptica & Conectividad`;
+  const description =
+    seo?.metaDescription?.trim() ||
+    'Internet de fibra óptica simétrica de alta velocidad, planes transparentes, soporte técnico local y portal de autoatención.';
+  const ogTitle = seo?.ogTitle?.trim() || title;
+  const ogDescription = seo?.ogDescription?.trim() || description;
+  const canonical = seo?.canonicalUrl?.trim() || window.location.origin + window.location.pathname;
+  const ogImage = seo?.ogImageUrl?.trim() || `${window.location.origin}/images/hero-family.jpg`;
+
+  document.title = title;
+  setMetaTag('name', 'description', description);
+  setMetaTag('name', 'keywords', seo?.keywords?.trim());
+  setMetaTag('name', 'robots', seo?.robots || 'index, follow');
+  setMetaTag('name', 'theme-color', seo?.themeColor?.trim());
+  setMetaTag('name', 'google-site-verification', seo?.googleSiteVerification?.trim());
+  setLinkTag('canonical', canonical);
+
+  // Open Graph
+  setMetaTag('property', 'og:type', seo?.ogType || 'website');
+  setMetaTag('property', 'og:title', ogTitle);
+  setMetaTag('property', 'og:description', ogDescription);
+  setMetaTag('property', 'og:image', ogImage);
+  setMetaTag('property', 'og:url', canonical);
+  setMetaTag('property', 'og:site_name', seo?.ogSiteName?.trim() || company.tradeName);
+  setMetaTag('property', 'og:locale', seo?.ogLocale?.trim() || 'es_PE');
+
+  // Twitter Card
+  setMetaTag('name', 'twitter:card', seo?.twitterCard || 'summary_large_image');
+  setMetaTag('name', 'twitter:title', ogTitle);
+  setMetaTag('name', 'twitter:description', ogDescription);
+  setMetaTag('name', 'twitter:image', ogImage);
+  if (seo?.twitterHandle?.trim()) {
+    setMetaTag('name', 'twitter:site', seo.twitterHandle.trim());
+  }
+
+  // JSON-LD Structured Data (Schema.org)
+  const ldId = 'fastline-schema-jsonld';
+  let script = document.getElementById(ldId) as HTMLScriptElement | null;
+  if (!script) {
+    script = document.createElement('script');
+    script.id = ldId;
+    script.type = 'application/ld+json';
+    document.head.appendChild(script);
+  }
+  const jsonLd: Record<string, unknown> = {
+    '@context': 'https://schema.org',
+    '@type': seo?.schemaOrgType || 'InternetServiceProvider',
+    name: company.legalName || company.tradeName,
+    alternateName: company.tradeName,
+    description,
+    url: canonical,
+    image: ogImage,
+    ...(company.phone ? { telephone: company.phone } : {}),
+    ...(company.supportEmail ? { email: company.supportEmail } : {}),
+    ...(company.address ? { address: { '@type': 'PostalAddress', streetAddress: company.address } } : {}),
+    ...(seo?.schemaOrgAreaServed?.trim() ? { areaServed: seo.schemaOrgAreaServed.trim() } : {}),
+    ...(seo?.schemaOrgPriceRange?.trim() ? { priceRange: seo.schemaOrgPriceRange.trim() } : {}),
+  };
+  script.textContent = JSON.stringify(jsonLd);
+
+  // Optional Google Analytics 4 (gtag.js)
+  const gaId = seo?.googleAnalyticsId?.trim();
+  if (gaId && /^G-[A-Z0-9]+$/i.test(gaId) && !document.getElementById('fastline-ga4')) {
+    const gaScript = document.createElement('script');
+    gaScript.id = 'fastline-ga4';
+    gaScript.async = true;
+    gaScript.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(gaId)}`;
+    document.head.appendChild(gaScript);
+
+    const inline = document.createElement('script');
+    inline.textContent = `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${gaId}');`;
+    document.head.appendChild(inline);
+  }
+}
 
 const DEFAULT_COMPANY: PublicCompany = {
   legalName: 'FASTLINE',
@@ -148,20 +246,22 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
     ])
       .then(([bootRes, catRes]) => {
         if (bootRes?.ok && bootRes.data) {
+          const nextCompany: PublicCompany = bootRes.data.company
+            ? { ...DEFAULT_COMPANY, ...bootRes.data.company }
+            : DEFAULT_COMPANY;
+          const nextSeo: PublicSeo | null =
+            bootRes.data.seo && typeof bootRes.data.seo === 'object'
+              ? (bootRes.data.seo as PublicSeo)
+              : null;
+
           if (bootRes.data.company) {
-            const c: PublicCompany = { ...DEFAULT_COMPANY, ...bootRes.data.company };
-            setCompany(c);
-            document.title = `${c.tradeName} — Fibra Óptica & Conectividad`;
-            if (c.faviconUrl) {
-              let icon = document.querySelector<HTMLLinkElement>("link[rel='icon']");
-              if (!icon) {
-                icon = document.createElement('link');
-                icon.rel = 'icon';
-                document.head.appendChild(icon);
-              }
-              icon.href = c.faviconUrl;
+            setCompany(nextCompany);
+            if (nextCompany.faviconUrl) {
+              setLinkTag('icon', nextCompany.faviconUrl);
+              setLinkTag('apple-touch-icon', nextCompany.faviconUrl);
             }
           }
+          applySeoHead(nextCompany, nextSeo);
           if (bootRes.data.appearance) {
             const app: PublicAppearance = bootRes.data.appearance;
             setAppearance(app);

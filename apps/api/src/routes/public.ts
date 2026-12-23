@@ -278,6 +278,10 @@ publicRouter.get('/bootstrap-config', async (req, res) => {
       appearance: appearanceOverride
         ? { ...baseAppearance, ...appearanceOverride }
         : baseAppearance,
+      seo:
+        override.seo && typeof override.seo === 'object'
+          ? (override.seo as Record<string, unknown>)
+          : null,
       needsSetup: userCount === 0,
       version: DEFAULT_BOOTSTRAP_CONFIG.version,
     });
@@ -347,6 +351,46 @@ publicRouter.get('/catalog', async (req, res) => {
       stats: { activePlans: 0, coverageZones: 0 },
     });
   }
+});
+
+publicRouter.get('/robots.txt', async (req, res) => {
+  const requestedTenantSlug =
+    typeof req.query.tenant === 'string' ? req.query.tenant.trim() : '';
+  const tenant = await resolvePublicTenant(requestedTenantSlug);
+  const ov = (tenant?.brandingOverride ?? {}) as Record<string, unknown>;
+  const seo = ov.seo && typeof ov.seo === 'object' ? (ov.seo as Record<string, unknown>) : {};
+  const custom = typeof seo.robotsTxt === 'string' && seo.robotsTxt.trim() ? seo.robotsTxt.trim() : '';
+  const canonical =
+    typeof seo.canonicalUrl === 'string' && seo.canonicalUrl.trim()
+      ? seo.canonicalUrl.trim().replace(/\/$/, '')
+      : `${req.protocol}://${req.get('host')}`;
+  const content =
+    custom ||
+    `User-agent: *\nAllow: /\nDisallow: /admin/\n\nSitemap: ${canonical}/admin/api/v1/public/sitemap.xml\n`;
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  return res.send(content);
+});
+
+publicRouter.get('/sitemap.xml', async (req, res) => {
+  const requestedTenantSlug =
+    typeof req.query.tenant === 'string' ? req.query.tenant.trim() : '';
+  const tenant = await resolvePublicTenant(requestedTenantSlug);
+  const ov = (tenant?.brandingOverride ?? {}) as Record<string, unknown>;
+  const seo = ov.seo && typeof ov.seo === 'object' ? (ov.seo as Record<string, unknown>) : {};
+  const canonical =
+    typeof seo.canonicalUrl === 'string' && seo.canonicalUrl.trim()
+      ? seo.canonicalUrl.trim().replace(/\/$/, '')
+      : `${req.protocol}://${req.get('host')}`;
+  const lastmod = new Date().toISOString().slice(0, 10);
+  const urls = ['', '#planes', '#cobertura', '#pagos', '#faq'];
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
+    .map(
+      (u) =>
+        `  <url>\n    <loc>${canonical}/${u}</loc>\n    <lastmod>${lastmod}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>${u === '' ? '1.0' : '0.8'}</priority>\n  </url>`,
+    )
+    .join('\n')}\n</urlset>`;
+  res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+  return res.send(xml);
 });
 
 const publicLeadSchema = z.object({
