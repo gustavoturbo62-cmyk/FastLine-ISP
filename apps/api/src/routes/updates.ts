@@ -285,7 +285,16 @@ updatesRouter.post('/apply', async (req, res) => {
       fs.mkdirSync(backupsDir, { recursive: true });
       backupPath = path.join(backupsDir, `pre-update-${Date.now()}.sql`);
       try {
-        await execFileAsync('pg_dump', [process.env.DATABASE_URL, '-f', backupPath]);
+        // Strip Prisma-only ?schema=... query parameter so pg_dump accepts the URI
+        let dumpUrl = process.env.DATABASE_URL;
+        try {
+          const parsedUrl = new URL(dumpUrl);
+          parsedUrl.searchParams.delete('schema');
+          dumpUrl = parsedUrl.toString();
+        } catch {
+          // keep original URL if not parseable
+        }
+        await execFileAsync('pg_dump', [dumpUrl, '-f', backupPath]);
         pushLog(`Backup PostgreSQL creado: ${path.basename(backupPath)}`);
       } catch (dumpErr) {
         pushLog(
@@ -383,8 +392,13 @@ updatesRouter.post('/apply', async (req, res) => {
       reloading: process.env.NODE_ENV === 'production',
     });
   } catch (err) {
+    const execErr = err as Error & { stdout?: string; stderr?: string };
+    const details = [execErr?.stdout, execErr?.stderr]
+      .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+      .join('\n')
+      .trim();
     const errMsg = err instanceof Error ? err.message : 'Error durante la actualización';
-    pushLog(`ERROR: ${errMsg}`);
+    pushLog(`ERROR: ${errMsg}${details ? `\n${details.slice(0, 2000)}` : ''}`);
     let finalStatus: 'FAILED' | 'ROLLED_BACK' = 'FAILED';
 
     if (previousSha) {

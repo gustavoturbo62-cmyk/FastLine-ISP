@@ -568,10 +568,9 @@ publicRouter.get('/coverage', async (req, res) => {
         orderBy: { name: 'asc' },
       }),
       prisma.ftthNode.findMany({
-        where: {
-          ...(tenant ? { project: { tenantId: tenant.id } } : {}),
-          status: 'ACTIVE',
-        },
+        where: tenant
+          ? { project: { tenantId: tenant.id }, status: 'ACTIVE' as const }
+          : { status: 'ACTIVE' as const },
         select: { id: true, name: true, type: true, lat: true, lng: true, zone: true, address: true },
       }),
     ]);
@@ -621,10 +620,9 @@ publicRouter.post('/coverage/check', async (req, res) => {
         select: { id: true, name: true, color: true, coordinates: true, notes: true },
       }),
       prisma.ftthNode.findMany({
-        where: {
-          ...(tenant ? { project: { tenantId: tenant.id } } : {}),
-          status: 'ACTIVE',
-        },
+        where: tenant
+          ? { project: { tenantId: tenant.id }, status: 'ACTIVE' as const }
+          : { status: 'ACTIVE' as const },
         select: { id: true, name: true, type: true, lat: true, lng: true, zone: true, address: true },
       }),
     ]);
@@ -632,13 +630,15 @@ publicRouter.post('/coverage/check', async (req, res) => {
     if (typeof lat === 'number' && typeof lng === 'number') {
       const matchedZone = zones.find((z) => pointInPolygon(lat, lng, z.coordinates)) ?? null;
 
-      let nearestNode: (typeof activeNodes)[number] | null = null;
+      let nearestNodeName: string | null = null;
+      let nearestNodeZone: string | null = null;
       let nearestDistanceMeters: number | null = null;
       for (const node of activeNodes) {
         const d = haversineMeters(lat, lng, node.lat, node.lng);
         if (nearestDistanceMeters === null || d < nearestDistanceMeters) {
           nearestDistanceMeters = d;
-          nearestNode = node;
+          nearestNodeName = node.name;
+          nearestNodeZone = node.zone ?? null;
         }
       }
 
@@ -646,9 +646,9 @@ publicRouter.post('/coverage/check', async (req, res) => {
       return sendOk(res, {
         covered,
         mode: 'coords',
-        zoneName: matchedZone?.name ?? nearestNode?.zone ?? null,
+        zoneName: matchedZone?.name ?? nearestNodeZone ?? null,
         nearestDistanceMeters,
-        nearestNodeName: nearestNode?.name ?? null,
+        nearestNodeName,
         checkedCoords: { lat, lng },
         message: covered
           ? `¡Excelente! Tu ubicación cuenta con cobertura FTTH${matchedZone ? ` en ${matchedZone.name}` : ''}.`
