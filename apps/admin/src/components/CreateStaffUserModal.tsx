@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Briefcase,
   Clock,
   Loader2,
+  Pencil,
   Star,
   UserPlus,
   X,
@@ -59,10 +60,19 @@ const MODALITY_OPTIONS = [
   'Remoto',
 ];
 
+export interface EditableUserRef {
+  id: string;
+  fullName: string;
+  email: string;
+  isActive: boolean;
+  role: { id: string; slug: string; name: string };
+}
+
 interface CreateStaffUserModalProps {
   open: boolean;
   onClose: () => void;
   roles: RoleOption[];
+  editingUser?: EditableUserRef | null;
   onCreated: () => void;
 }
 
@@ -70,12 +80,15 @@ export function CreateStaffUserModal({
   open,
   onClose,
   roles,
+  editingUser = null,
   onCreated,
 }: CreateStaffUserModalProps) {
   const { user } = useAuth();
   const { showToast } = useToast();
   const [submitting, setSubmitting] = useState(false);
+  const [loadingProfile, setLoadingProfile] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const isEditing = Boolean(editingUser);
 
   // Section 1: Personal
   const [fullName, setFullName] = useState('');
@@ -107,6 +120,107 @@ export function CreateStaffUserModal({
   const [roleId, setRoleId] = useState(roles[0]?.id ?? '');
   const [password, setPassword] = useState('');
   const [pin, setPin] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    setError(null);
+    setPassword('');
+    setPin('');
+
+    if (!editingUser) {
+      setFullName('');
+      setDni('');
+      setPhone('');
+      setEmail('');
+      setEmergencyContact('');
+      setBirthDate('');
+      setPosition('');
+      setArea('ADM');
+      setBaseSalary('1500.00');
+      setMonthlyBonus('0.00');
+      setBonusReason('');
+      setWorkModality(MODALITY_OPTIONS[0]);
+      setEntryTime('08:00');
+      setExitTime('17:00');
+      setWorkDays(['LUN', 'MAR', 'MIE', 'JUE', 'VIE', 'SAB']);
+      setSpecialDays([]);
+      setContractType(CONTRACT_OPTIONS[0]);
+      setHireDate(new Date().toISOString().slice(0, 10));
+      setContractEndDate('');
+      setPensionRegime(PENSION_OPTIONS[0]);
+      setVacationDays('15');
+      setAccountStatus('ACTIVE');
+      setRoleId(roles[0]?.id ?? '');
+      return;
+    }
+
+    setFullName(editingUser.fullName);
+    setEmail(editingUser.email);
+    setRoleId(editingUser.role.id);
+    setAccountStatus(editingUser.isActive ? 'ACTIVE' : 'INACTIVE');
+
+    let cancelled = false;
+    setLoadingProfile(true);
+    void apiFetch<{
+      staff: Array<{
+        user: { id: string };
+        profile?: {
+          dni?: string;
+          area?: 'CDS' | 'ADM' | 'VTAS';
+          position?: string;
+          phone?: string;
+          emergencyContact?: string;
+          birthDate?: string;
+          baseSalary?: number;
+          monthlyBonus?: number;
+          bonusReason?: string;
+          workModality?: string;
+          entryTime?: string;
+          exitTime?: string;
+          workDays?: string[];
+          specialDays?: SpecialDay[];
+          contractType?: string;
+          hireDate?: string;
+          contractEndDate?: string;
+          pensionRegime?: string;
+          vacationDays?: number;
+          accountStatus?: 'ACTIVE' | 'VACATION' | 'LICENSE' | 'INACTIVE';
+        };
+      }>;
+    }>('/admin/api/v1/hr/staff').then((res) => {
+      if (cancelled) return;
+      setLoadingProfile(false);
+      if (res.ok && Array.isArray(res.data?.staff)) {
+        const match = res.data.staff.find((s) => s.user.id === editingUser.id);
+        const p = match?.profile;
+        if (p) {
+          setDni(p.dni || '');
+          setArea(p.area || 'ADM');
+          setPosition(p.position || '');
+          setPhone(p.phone || '');
+          setEmergencyContact(p.emergencyContact || '');
+          setBirthDate(p.birthDate || '');
+          setBaseSalary(String(p.baseSalary ?? 1500));
+          setMonthlyBonus(String(p.monthlyBonus ?? 0));
+          setBonusReason(p.bonusReason || '');
+          setWorkModality(p.workModality || MODALITY_OPTIONS[0]);
+          setEntryTime(p.entryTime || '08:00');
+          setExitTime(p.exitTime || '17:00');
+          setWorkDays(Array.isArray(p.workDays) ? p.workDays : ['LUN', 'MAR', 'MIE', 'JUE', 'VIE', 'SAB']);
+          setSpecialDays(Array.isArray(p.specialDays) ? p.specialDays : []);
+          setContractType(p.contractType || CONTRACT_OPTIONS[0]);
+          setHireDate(p.hireDate || '');
+          setContractEndDate(p.contractEndDate || '');
+          setPensionRegime(p.pensionRegime || PENSION_OPTIONS[0]);
+          setVacationDays(String(p.vacationDays ?? 15));
+          setAccountStatus(p.accountStatus || (editingUser.isActive ? 'ACTIVE' : 'INACTIVE'));
+        }
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, editingUser, roles]);
 
   if (!open) return null;
 
@@ -161,8 +275,12 @@ export function CreateStaffUserModal({
       setError('Nombre completo y correo electrónico son obligatorios.');
       return;
     }
-    if (password.length < 8) {
+    if (!isEditing && password.length < 8) {
       setError('La contraseña debe tener al menos 8 caracteres.');
+      return;
+    }
+    if (isEditing && password.trim().length > 0 && password.length < 8) {
+      setError('Si cambias la contraseña, debe tener al menos 8 caracteres.');
       return;
     }
     if (!effectiveRoleId) {
@@ -170,8 +288,58 @@ export function CreateStaffUserModal({
       return;
     }
 
+    const hrProfilePayload = {
+      dni: dni.trim(),
+      area,
+      position: position.trim() || 'Colaborador',
+      phone: phone.trim(),
+      emergencyContact: emergencyContact.trim(),
+      birthDate,
+      baseSalary: Math.max(0, Number.parseFloat(baseSalary) || 0),
+      monthlyBonus: Math.max(0, Number.parseFloat(monthlyBonus) || 0),
+      bonusReason: bonusReason.trim(),
+      workModality,
+      entryTime,
+      exitTime,
+      shiftLabel: `${entryTime} - ${exitTime}`,
+      workDays,
+      specialDays,
+      contractType,
+      hireDate,
+      contractEndDate,
+      pensionRegime,
+      vacationDays: Math.max(0, Number.parseInt(vacationDays, 10) || 0),
+      accountStatus,
+    };
+
     setSubmitting(true);
     try {
+      if (isEditing && editingUser) {
+        const userRes = await apiFetch(`/admin/api/v1/users/${editingUser.id}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            fullName: fullName.trim(),
+            email: email.trim().toLowerCase(),
+            ...(password.trim() ? { password } : {}),
+            ...(pin.trim() ? { pin: pin.trim() } : {}),
+            roleId: effectiveRoleId,
+            isActive: accountStatus !== 'INACTIVE',
+          }),
+        });
+        if (!userRes.ok) {
+          setError(userRes.error.message || 'No se pudo actualizar el usuario.');
+          return;
+        }
+        await apiFetch(`/admin/api/v1/hr/staff/${editingUser.id}`, {
+          method: 'PUT',
+          body: JSON.stringify(hrProfilePayload),
+        });
+        showToast({ variant: 'success', title: 'Colaborador actualizado', description: fullName.trim() });
+        onCreated();
+        onClose();
+        return;
+      }
+
       const res = await apiFetch('/admin/api/v1/users', {
         method: 'POST',
         body: JSON.stringify({
@@ -181,29 +349,7 @@ export function CreateStaffUserModal({
           pin: pin.trim() || null,
           roleId: effectiveRoleId,
           isActive: accountStatus !== 'INACTIVE',
-          hrProfile: {
-            dni: dni.trim(),
-            area,
-            position: position.trim() || 'Colaborador',
-            phone: phone.trim(),
-            emergencyContact: emergencyContact.trim(),
-            birthDate,
-            baseSalary: Math.max(0, Number.parseFloat(baseSalary) || 0),
-            monthlyBonus: Math.max(0, Number.parseFloat(monthlyBonus) || 0),
-            bonusReason: bonusReason.trim(),
-            workModality,
-            entryTime,
-            exitTime,
-            shiftLabel: `${entryTime} - ${exitTime}`,
-            workDays,
-            specialDays,
-            contractType,
-            hireDate,
-            contractEndDate,
-            pensionRegime,
-            vacationDays: Math.max(0, Number.parseInt(vacationDays, 10) || 0),
-            accountStatus,
-          },
+          hrProfile: hrProfilePayload,
         }),
       });
 
@@ -244,12 +390,16 @@ export function CreateStaffUserModal({
               className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0"
               style={{ backgroundColor: 'var(--md3-accent-container)', color: 'var(--brand-accent)' }}
             >
-              <UserPlus className="w-5 h-5" />
+              {isEditing ? <Pencil className="w-5 h-5" /> : <UserPlus className="w-5 h-5" />}
             </span>
             <div>
-              <h2 className="text-sm font-bold leading-tight">Crear nuevo colaborador</h2>
+              <h2 className="text-sm font-bold leading-tight">
+                {isEditing ? `Editar colaborador · ${editingUser?.fullName}` : 'Crear nuevo colaborador'}
+              </h2>
               <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                Datos personales, remuneración, horario semanal y expediente laboral.
+                {loadingProfile
+                  ? 'Cargando ficha laboral...'
+                  : 'Datos personales, remuneración, horario semanal y expediente laboral.'}
               </p>
             </div>
           </div>
@@ -377,14 +527,16 @@ export function CreateStaffUserModal({
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[11px] font-semibold">Contraseña de acceso *</label>
+                <label className="text-[11px] font-semibold">
+                  {isEditing ? 'Nueva contraseña (opcional)' : 'Contraseña de acceso *'}
+                </label>
                 <input
                   type="password"
-                  required
-                  minLength={8}
+                  required={!isEditing}
+                  minLength={isEditing ? 0 : 8}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Mínimo 8 caracteres"
+                  placeholder={isEditing ? 'Dejar vacío para mantener' : 'Mínimo 8 caracteres'}
                   className="w-full h-10 rounded-xl border px-3 text-xs outline-none focus:border-[var(--brand-accent)]"
                   style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
                 />
@@ -805,8 +957,20 @@ export function CreateStaffUserModal({
               color: 'var(--brand-primary-foreground)',
             }}
           >
-            {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
-            <span>{submitting ? 'Guardando...' : 'Crear colaborador'}</span>
+            {submitting ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : isEditing ? (
+              <Pencil className="w-4 h-4" />
+            ) : (
+              <UserPlus className="w-4 h-4" />
+            )}
+            <span>
+              {submitting
+                ? 'Guardando...'
+                : isEditing
+                  ? 'Guardar cambios'
+                  : 'Crear colaborador'}
+            </span>
           </button>
         </div>
       </form>

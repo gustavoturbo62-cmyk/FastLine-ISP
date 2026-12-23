@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Check, KeyRound, Lock, Plus, Shield, UserCheck, UserPlus, Users } from 'lucide-react';
+import { Check, KeyRound, Lock, Pencil, Plus, Shield, UserCheck, UserPlus, Users } from 'lucide-react';
 import { apiFetch } from '../lib/api.js';
 import { useSystemConfig } from '../providers/SystemConfigProvider.js';
 import { useToast } from '../providers/GlobalToastProvider.js';
@@ -64,6 +64,7 @@ export function UsersRolesSection() {
   const [rolesLoading, setRolesLoading] = useState(false);
   const [subTab, setSubTab] = useState<UsersRolesSubTab>('users');
   const [createOpen, setCreateOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState<UserItem | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [newUser, setNewUser] = useState({
     fullName: '',
@@ -316,6 +317,29 @@ export function UsersRolesSection() {
         </span>
       ),
     },
+    {
+      key: 'actions',
+      label: 'Acciones',
+      render: (u) => (
+        <button
+          type="button"
+          onClick={() => {
+            setEditingUser(u);
+            setCreateOpen(true);
+            void ensureRolesLoaded();
+          }}
+          className="h-8 px-3 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:border-[var(--brand-accent)] transition-colors"
+          style={{
+            borderColor: 'var(--border-subtle)',
+            backgroundColor: 'var(--bg-canvas)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <Pencil className="w-3 h-3" style={{ color: 'var(--brand-accent)' }} />
+          <span>Editar</span>
+        </button>
+      ),
+    },
   ];
 
   return (
@@ -355,6 +379,7 @@ export function UsersRolesSection() {
               type="button"
               onClick={() => {
                 setFormError(null);
+                setEditingUser(null);
                 setCreateOpen(true);
                 void ensureRolesLoaded();
               }}
@@ -546,10 +571,14 @@ export function UsersRolesSection() {
       </div>
       )}
 
-      {/* Enhanced Create Staff / User Modal */}
+      {/* Enhanced Create / Edit Staff User Modal */}
       <CreateStaffUserModal
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
+        editingUser={editingUser}
+        onClose={() => {
+          setCreateOpen(false);
+          setEditingUser(null);
+        }}
         roles={roles}
         onCreated={() => void loadData()}
       />

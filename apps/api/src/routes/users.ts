@@ -58,6 +58,8 @@ const createUserSchema = z.object({
 
 const updateUserSchema = z.object({
   fullName: z.string().trim().min(2).optional(),
+  email: z.string().trim().email().optional(),
+  password: z.string().min(8).optional().or(z.literal('')),
   roleId: z.string().min(1).optional(),
   isActive: z.boolean().optional(),
   pin: pinFormatSchema.optional().nullable().or(z.literal('')),
@@ -195,13 +197,31 @@ usersRouter.put('/users/:id', requirePermission('users.manage'), async (req, res
     return sendError(res, 400, 'VALIDATION_ERROR', 'Datos inválidos.');
   }
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-  const { pin, ...restData } = parsed.data;
+  const { pin, email, password, ...restData } = parsed.data;
   const dataToUpdate: {
     fullName?: string;
+    email?: string;
+    passwordHash?: string;
     roleId?: string;
     isActive?: boolean;
     pinLookupHash?: string | null;
   } = { ...restData };
+
+  if (email !== undefined) {
+    const normalizedEmail = email.toLowerCase();
+    const emailOwner = await prisma.user.findFirst({
+      where: { email: normalizedEmail, id: { not: id } },
+      select: { id: true },
+    });
+    if (emailOwner) {
+      return sendError(res, 409, 'EMAIL_EXISTS', 'Ya existe otro usuario con ese correo.');
+    }
+    dataToUpdate.email = normalizedEmail;
+  }
+
+  if (password && password.length >= 8) {
+    dataToUpdate.passwordHash = await hashPassword(password);
+  }
 
   if (pin !== undefined) {
     const cleanPin = pin?.trim() ? pin.trim() : null;
