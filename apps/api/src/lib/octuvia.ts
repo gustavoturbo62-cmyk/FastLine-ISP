@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import { prisma } from './prisma.js';
 import { decryptSecret } from './crypto.js';
+import { resolveUploadPath } from './storage.js';
 
 export interface OctuviaWhatsAppAccount {
   connected: boolean;
@@ -18,6 +20,7 @@ export interface OctuviaOutboundPayload {
   messageType?: string;
   mediaUrl?: string | null;
   mediaName?: string | null;
+  mediaMime?: string | null;
   cta?: { label: string; url: string } | null;
   buttons?: Array<{ id: string; title: string }>;
   listButtonText?: string;
@@ -207,11 +210,82 @@ export async function sendOctuviaMessage(payload: OctuviaOutboundPayload): Promi
       payload.mediaUrl &&
       ['image', 'video', 'audio', 'document', 'sticker'].includes(lowerType)
     ) {
+      // Exact Octuvia multipart/form-data binary upload (per PIZZAKHALESSIERP whatsappEngine.js).
+      // Works for relative /admin/api/v1/public/uploads/... paths and data: URLs!
+      let fileBuffer: Buffer | null = null;
+      let fileMime = payload.mediaMime || 'application/octet-stream';
+      let finalFilename =
+        payload.mediaName ||
+        (lowerType === 'image'
+          ? 'imagen.jpg'
+          : lowerType === 'video'
+            ? 'video.mp4'
+            : lowerType === 'audio'
+              ? 'audio.ogg'
+              : lowerType === 'sticker'
+                ? 'sticker.webp'
+                : 'archivo.bin');
+
+      const uploadMatch = payload.mediaUrl.match(/\/public\/uploads\/([^/]+)\/([^/?#]+)/);
+      if (uploadMatch) {
+        const diskPath = resolveUploadPath(
+          decodeURIComponent(uploadMatch[1]),
+          decodeURIComponent(uploadMatch[2]),
+        );
+        if (diskPath && fs.existsSync(diskPath)) {
+          fileBuffer = fs.readFileSync(diskPath);
+        }
+      } else if (payload.mediaUrl.startsWith('data:')) {
+        const comma = payload.mediaUrl.indexOf(',');
+        if (comma !== -1) {
+          const meta = payload.mediaUrl.slice(5, comma);
+          const detected = meta.split(';')[0]?.trim().toLowerCase();
+          if (detected) fileMime = detected;
+          fileBuffer = Buffer.from(payload.mediaUrl.slice(comma + 1), 'base64');
+        }
+      }
+
+      if (fileBuffer && fileBuffer.length > 0) {
+        const form = new FormData();
+        if (!payload.octuviaConversationId) {
+          if (accountId) form.append('account_id', accountId);
+          form.append('to', to);
+        }
+        form.append('type', lowerType);
+        form.append('file', new Blob([new Uint8Array(fileBuffer)], { type: fileMime }), finalFilename);
+        if (lowerType === 'audio' && fileMime.includes('ogg')) {
+          form.append('voice_note', 'true');
+        }
+        const trimmedCaption = payload.body?.trim() || '';
+        const isGenericPlaceholder = /^(📷 Imagen|🎬 Video|🎤 Nota de voz|🧩 Sticker|✨ Sticker|📄 )/.test(trimmedCaption);
+        if (trimmedCaption && !isGenericPlaceholder && lowerType !== 'audio' && lowerType !== 'sticker') {
+          form.append('caption', trimmedCaption.slice(0, 1024));
+        }
+        if (lowerType === 'document' && finalFilename) {
+          form.append('filename', finalFilename.slice(0, 240));
+        }
+
+        const mediaRes = await fetch(url, {
+          method: 'POST',
+          headers: buildAuthHeaders(conn.authType, conn.authHeaderName, token),
+          body: form,
+          signal: AbortSignal.timeout(20000),
+        });
+        if (!mediaRes.ok) {
+          const errText = await mediaRes.text().catch(() => '');
+          console.error('[octuvia] multipart media upload failed:', mediaRes.status, errText.slice(0, 400));
+        }
+        return mediaRes.ok;
+      }
+
+      // External public HTTPS URL fallback
       bodyPayload.type = lowerType;
       bodyPayload[lowerType] = {
         url: payload.mediaUrl,
         link: payload.mediaUrl,
-        ...(payload.body ? { caption: payload.body } : {}),
+        ...(payload.body && lowerType !== 'audio' && lowerType !== 'sticker'
+          ? { caption: payload.body }
+          : {}),
         ...(lowerType === 'document' && payload.mediaName ? { filename: payload.mediaName } : {}),
       };
     } else {

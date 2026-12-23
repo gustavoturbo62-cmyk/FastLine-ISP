@@ -588,6 +588,7 @@ messagesRouter.post(
         messageType: d.messageType,
         mediaUrl: storedMediaUrl,
         mediaName: d.mediaName ?? null,
+        mediaMime: storedMediaMime,
         conversationId: conv.id,
       });
     }
