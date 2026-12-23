@@ -22,6 +22,7 @@ import { updatesRouter } from './routes/updates.js';
 import { ftthRouter } from './routes/ftth.js';
 import { techniciansRouter } from './routes/technicians.js';
 import { receiptsRouter } from './routes/receipts.js';
+import { hrPublicRouter, hrRouter } from './routes/hr.js';
 
 const APP_VERSION = '0.1.0';
 const startTime = Date.now();
@@ -120,6 +121,7 @@ export function createApp() {
 
   // v1 Routes
   app.use('/admin/api/v1/public', publicRouter);
+  app.use('/admin/api/v1/public', hrPublicRouter);
   app.use('/admin/api/v1/auth', authRouter);
   app.use('/admin/api/v1/settings', settingsRouter);
   // Mount messagesRouter BEFORE routers with router.use(requireAuth) on /admin/api/v1
@@ -133,6 +135,7 @@ export function createApp() {
   app.use('/admin/api/v1', ftthRouter);
   app.use('/admin/api/v1', techniciansRouter);
   app.use('/admin/api/v1', receiptsRouter);
+  app.use('/admin/api/v1', hrRouter);
   app.use('/admin/api/v1/system/updates', updatesRouter);
   app.use('/admin/api/v1/updates', updatesRouter);
 

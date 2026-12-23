@@ -17,7 +17,9 @@ import { MessagesPage } from './pages/MessagesPage.js';
 import { AutomationPage } from './pages/AutomationPage.js';
 import { PublicInstallationPage } from './pages/PublicInstallationPage.js';
 import { PublicReceiptPage } from './pages/PublicReceiptPage.js';
+import { PublicStaffProfilePage } from './pages/PublicStaffProfilePage.js';
 import { PublicDniPortalPage } from './pages/PublicDniPortalPage.js';
+import { HrAttendancePage } from './pages/HrAttendancePage.js';
 import { SettingsPage } from './pages/SettingsPage.js';
 import { MapsPage } from './pages/MapsPage.js';
 import { TechnicianAppPage } from './pages/TechnicianAppPage.js';
@@ -47,6 +49,7 @@ function AppRoutes() {
     <Routes>
       <Route path="/actas/:token" element={<PublicInstallationPage />} />
       <Route path="/recibos/:token" element={<PublicReceiptPage />} />
+      <Route path="/personal/:token" element={<PublicStaffProfilePage />} />
       <Route path="/consulta/contrato" element={<PublicDniPortalPage mode="contract" />} />
       <Route path="/consulta/recibos" element={<PublicDniPortalPage mode="receipts" />} />
       <Route path="/consulta/actas" element={<PublicDniPortalPage mode="installations" />} />
@@ -153,6 +156,7 @@ function AppRoutes() {
                 <Route path="/maps" element={<MapsPage />} />
                 <Route path="/messages" element={<MessagesPage />} />
                 <Route path="/automation" element={<AutomationPage />} />
+                <Route path="/rrhh" element={<HrAttendancePage />} />
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>

@@ -405,6 +405,8 @@ export function InstallationEditorPage() {
   function handleScanAssign(target: ScanTargetField, value: string) {
     if (target === 'material_name') {
       setNewMat((p) => ({ ...p, name: value }));
+    } else if (target === 'material_serial') {
+      setNewMat((p) => ({ ...p, serial: value }));
     } else if (target === 'equip_name') {
       setNewEquip((p) => ({ ...p, name: value }));
     } else if (target === 'equip_brand') {

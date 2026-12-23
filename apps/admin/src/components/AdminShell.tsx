@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   Users,
+  UsersRound,
   Package,
   ClipboardCheck,
   Map as MapIcon,
@@ -32,6 +33,7 @@ const NAV_ITEMS = [
   { to: '/installations', label: 'Actas de instalación', icon: ClipboardCheck },
   { to: '/maps', label: 'Mapas FTTH', icon: MapIcon },
   { to: '/automation', label: 'Automatización', icon: Bot },
+  { to: '/rrhh', label: 'RRHH y Asistencias', icon: UsersRound },
   { to: '/settings', label: 'Configuración', icon: Settings },
 ];
 

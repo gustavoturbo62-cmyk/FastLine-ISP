@@ -8,6 +8,7 @@ export type ScanTargetField =
   | 'equip_name'
   | 'equip_brand'
   | 'material_name'
+  | 'material_serial'
   | 'router_serial';
 
 interface TargetOption {
@@ -22,19 +23,9 @@ const TARGET_OPTIONS: TargetOption[] = [
   { id: 'equip_name', label: 'Nombre de equipo', group: 'Equipo' },
   { id: 'equip_brand', label: 'Marca', group: 'Equipo' },
   { id: 'material_name', label: 'Nombre de material', group: 'Material' },
+  { id: 'material_serial', label: 'Serie de material', group: 'Material' },
   { id: 'router_serial', label: 'Serie / MAC principal', group: 'Datos técnicos' },
 ];
-
-function guessTargetField(code: string, preferred?: ScanTargetField): ScanTargetField {
-  const clean = code.trim().toUpperCase();
-  if (/^([0-9A-F]{2}[:-]){5}[0-9A-F]{2}$/.test(clean) || /^[0-9A-F]{12}$/.test(clean)) {
-    return 'equip_mac';
-  }
-  if (/^(HWTC|4857|ZTEG|FHTT|SN)[A-Z0-9]{4,}$/.test(clean)) {
-    return 'equip_serial';
-  }
-  return preferred ?? 'equip_serial';
-}
 
 interface BarcodeScannerModalProps {
   open: boolean;
@@ -110,7 +101,6 @@ export function BarcodeScannerModal({
                 const first = results.find((r) => r.rawValue)?.rawValue?.trim();
                 if (first) {
                   setDetectedCode(first);
-                  setSelectedTarget(guessTargetField(first, defaultTarget));
                   return;
                 }
               }
@@ -239,10 +229,12 @@ export function BarcodeScannerModal({
             <input
               type="text"
               value={detectedCode}
-              onChange={(e) => {
-                const v = e.target.value;
-                setDetectedCode(v);
-                if (v.length >= 6) setSelectedTarget(guessTargetField(v, defaultTarget));
+              onChange={(e) => setDetectedCode(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && detectedCode.trim()) {
+                  e.preventDefault();
+                  handleConfirm();
+                }
               }}
               placeholder="Ej. 48575443E1545B7 o 806036A12FE7"
               className="w-full h-10 rounded-full border px-4 text-xs font-mono outline-none"

@@ -6,6 +6,14 @@ import { useToast } from '../providers/GlobalToastProvider.js';
 import { GlobalContentModal } from './GlobalContentModal.js';
 import { GlobalDataTable, type TableColumn } from './GlobalDataTable.js';
 import { GlobalInputField } from './GlobalInputField.js';
+import { GlobalTabs, type GlobalTabItem } from './GlobalTabs.js';
+import { CreateStaffUserModal } from './CreateStaffUserModal.js';
+
+type UsersRolesSubTab = 'users' | 'roles';
+const SUB_TABS: ReadonlyArray<GlobalTabItem<UsersRolesSubTab>> = [
+  { id: 'users', label: 'Usuarios', icon: Users },
+  { id: 'roles', label: 'Roles y permisos', icon: Shield },
+];
 
 interface UserItem {
   id: string;
@@ -54,6 +62,7 @@ export function UsersRolesSection() {
   const [roles, setRoles] = useState<RoleItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [rolesLoading, setRolesLoading] = useState(false);
+  const [subTab, setSubTab] = useState<UsersRolesSubTab>('users');
   const [createOpen, setCreateOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [newUser, setNewUser] = useState({
@@ -334,66 +343,81 @@ export function UsersRolesSection() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setFormError(null);
-            setCreateOpen(true);
-            void ensureRolesLoaded();
-          }}
-          className="h-10 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-all hover:brightness-95 active:scale-[0.98] shrink-0"
-          style={{
-            backgroundColor: 'var(--brand-primary)',
-            color: 'var(--brand-primary-foreground)',
-          }}
-        >
-          <UserPlus className="w-4 h-4" />
-          <span>Nuevo usuario</span>
-        </button>
-      </div>
-
-      {/* Quick Stats */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-        {[
-          { label: 'Total usuarios', value: users.length, icon: Users },
-          { label: 'Usuarios activos', value: activeUsersCount, icon: UserCheck },
-          { label: 'Roles configurados', value: roles.length, icon: Shield },
-        ].map((stat) => (
-          <div
-            key={stat.label}
-            className="rounded-xl border p-4 flex items-center justify-between gap-3"
-            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
-          >
-            <div>
-              <div className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                {stat.label}
-              </div>
-              <div className="text-xl font-semibold tabular-nums mt-0.5">{stat.value}</div>
-            </div>
-            <span
-              className="w-9 h-9 rounded-2xl flex items-center justify-center shrink-0"
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <GlobalTabs
+            tabs={SUB_TABS}
+            activeTab={subTab}
+            onChange={setSubTab}
+            ariaLabel="Separar usuarios y roles"
+          />
+          {subTab === 'users' && (
+            <button
+              type="button"
+              onClick={() => {
+                setFormError(null);
+                setCreateOpen(true);
+                void ensureRolesLoaded();
+              }}
+              className="h-10 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-all hover:brightness-95 active:scale-[0.98] shrink-0"
               style={{
-                backgroundColor: 'var(--bg-subtle)',
-                color: 'var(--text-muted)',
+                backgroundColor: 'var(--brand-primary)',
+                color: 'var(--brand-primary-foreground)',
               }}
             >
-              <stat.icon className="w-4 h-4" />
-            </span>
-          </div>
-        ))}
+              <UserPlus className="w-4 h-4" />
+              <span>Nuevo usuario</span>
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Users Data Table */}
-      <GlobalDataTable
-        rows={users}
-        columns={userColumns}
-        loading={loading}
-        searchPlaceholder="Buscar usuario o correo..."
-        emptyMessage="Sin usuarios registrados."
-        csvFilename="usuarios.csv"
-      />
+      {subTab === 'users' && (
+        <div className="space-y-4">
+          {/* Quick Stats */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            {[
+              { label: 'Total usuarios', value: users.length, icon: Users },
+              { label: 'Usuarios activos', value: activeUsersCount, icon: UserCheck },
+              { label: 'Roles configurados', value: roles.length, icon: Shield },
+            ].map((stat) => (
+              <div
+                key={stat.label}
+                className="rounded-xl border p-4 flex items-center justify-between gap-3"
+                style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+              >
+                <div>
+                  <div className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                    {stat.label}
+                  </div>
+                  <div className="text-xl font-semibold tabular-nums mt-0.5">{stat.value}</div>
+                </div>
+                <span
+                  className="w-9 h-9 rounded-2xl flex items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor: 'var(--bg-subtle)',
+                    color: 'var(--text-muted)',
+                  }}
+                >
+                  <stat.icon className="w-4 h-4" />
+                </span>
+              </div>
+            ))}
+          </div>
 
-      {/* Modernized Visual RBAC Matrix */}
+          {/* Users Data Table */}
+          <GlobalDataTable
+            rows={users}
+            columns={userColumns}
+            loading={loading}
+            searchPlaceholder="Buscar usuario o correo..."
+            emptyMessage="Sin usuarios registrados."
+            csvFilename="usuarios.csv"
+          />
+        </div>
+      )}
+
+      {/* Modernized Visual RBAC Matrix (Roles Tab) */}
+      {subTab === 'roles' && (
       <div
         className="rounded-xl border p-5 space-y-4"
         style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
@@ -520,125 +544,15 @@ export function UsersRolesSection() {
           ))}
         </div>
       </div>
+      )}
 
-      {/* Create User Modal */}
-      <GlobalContentModal
+      {/* Enhanced Create Staff / User Modal */}
+      <CreateStaffUserModal
         open={createOpen}
-        onClose={() => {
-          if (!submitting) setCreateOpen(false);
-        }}
-        title="Crear nuevo usuario"
-        footer={
-          <>
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => setCreateOpen(false)}
-              className="h-9 px-4 rounded-full text-xs font-medium border cursor-pointer disabled:opacity-50"
-              style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              form="create-user-form"
-              disabled={submitting}
-              className="h-9 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              style={{
-                backgroundColor: 'var(--brand-primary)',
-                color: 'var(--brand-primary-foreground)',
-              }}
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>{submitting ? 'Creando...' : 'Crear usuario'}</span>
-            </button>
-          </>
-        }
-      >
-        <form id="create-user-form" onSubmit={handleCreateUser} autoComplete="off" className="space-y-4">
-          <GlobalInputField
-            label="Nombre completo"
-            placeholder="Ej. Ana María Gómez"
-            value={newUser.fullName}
-            onChange={(val) => setNewUser((p) => ({ ...p, fullName: val }))}
-            required
-          />
-
-          <GlobalInputField
-            label="Correo electrónico"
-            type="email"
-            placeholder="usuario@empresa.com"
-            value={newUser.email}
-            onChange={(val) => setNewUser((p) => ({ ...p, email: val }))}
-            required
-          />
-
-          <GlobalInputField
-            label="Contraseña inicial"
-            type="password"
-            placeholder="Mínimo 8 caracteres"
-            value={newUser.password}
-            onChange={(val) => setNewUser((p) => ({ ...p, password: val }))}
-            hint="El usuario podrá cambiarla posteriormente."
-            required
-          />
-
-          <GlobalInputField
-            label="PIN de acceso rápido (opcional)"
-            type="password"
-            placeholder="6 u 8 dígitos numéricos"
-            value={newUser.pin}
-            onChange={(val) => setNewUser((p) => ({ ...p, pin: val.replace(/\D/g, '').slice(0, 8) }))}
-            hint="Permite iniciar sesión desde la pestaña Empresa sin correo."
-          />
-
-          <div className="space-y-1.5">
-            <label htmlFor="new-user-role" className="block text-xs font-medium">
-              Rol asignado
-            </label>
-            <select
-              id="new-user-role"
-              value={newUser.roleId}
-              disabled={rolesLoading || roles.length === 0}
-              onChange={(e) => setNewUser((p) => ({ ...p, roleId: e.target.value }))}
-              className={`ui-select w-full h-10 text-sm border outline-none transition-all duration-150 hover:border-[var(--border-strong)] focus:border-[var(--brand-accent)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--brand-accent)_22%,transparent)] disabled:opacity-60 ${
-                appearance.inputStyle === 'PILL_SOFT'
-                  ? 'rounded-full px-4'
-                  : appearance.inputStyle === 'FILLED_TONAL'
-                    ? 'rounded-t-xl border-b-2 px-3.5'
-                    : 'rounded-lg px-3'
-              }`}
-              style={{
-                backgroundColor:
-                  appearance.inputStyle === 'PILL_SOFT' || appearance.inputStyle === 'FILLED_TONAL'
-                    ? 'var(--bg-subtle)'
-                    : 'var(--bg-canvas)',
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              {roles.length === 0 ? (
-                <option value="">
-                  {rolesLoading ? 'Cargando roles...' : 'Sin roles disponibles'}
-                </option>
-              ) : (
-                roles.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                    {r.isSystem ? ' (Fijo)' : ''}
-                  </option>
-                ))
-              )}
-            </select>
-          </div>
-
-          {formError && (
-            <p className="text-xs font-medium" style={{ color: 'var(--brand-danger)' }}>
-              {formError}
-            </p>
-          )}
-        </form>
-      </GlobalContentModal>
+        onClose={() => setCreateOpen(false)}
+        roles={roles}
+        onCreated={() => void loadData()}
+      />
 
       {/* Configure PIN Modal */}
       <GlobalContentModal

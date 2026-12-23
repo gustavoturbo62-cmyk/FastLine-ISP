@@ -7,6 +7,7 @@ import { hashPin } from '../lib/crypto.js';
 import { requireAuth, requirePermission } from '../middlewares/auth.js';
 import { recordAudit } from '../lib/audit.js';
 import { sendError, sendOk } from '../lib/response.js';
+import { loadHrStore, makeDefaultProfile, saveHrStore } from './hr.js';
 
 export const usersRouter = Router();
 usersRouter.use(requireAuth);
@@ -19,6 +20,40 @@ const createUserSchema = z.object({
   roleId: z.string().min(1),
   tenantId: z.string().optional(),
   isActive: z.boolean().default(true),
+  hrProfile: z
+    .object({
+      dni: z.string().optional().default(''),
+      area: z.enum(['CDS', 'ADM', 'VTAS']).optional().default('ADM'),
+      position: z.string().optional().default('Colaborador'),
+      phone: z.string().optional().default(''),
+      emergencyContact: z.string().optional().default(''),
+      birthDate: z.string().optional().default(''),
+      baseSalary: z.number().min(0).optional().default(0),
+      monthlyBonus: z.number().min(0).optional().default(0),
+      bonusReason: z.string().optional().default(''),
+      workModality: z.string().optional().default('Tienda / Sede Fija (GPS Móvil)'),
+      entryTime: z.string().optional().default('08:00'),
+      exitTime: z.string().optional().default('17:00'),
+      shiftLabel: z.string().optional().default('08:00 - 17:00'),
+      workDays: z.array(z.string()).optional().default(['LUN', 'MAR', 'MIE', 'JUE', 'VIE', 'SAB']),
+      specialDays: z
+        .array(
+          z.object({
+            day: z.string(),
+            shift: z.string(),
+            entryTime: z.string(),
+          }),
+        )
+        .optional()
+        .default([]),
+      contractType: z.string().optional().default('Plazo Fijo (Renovable)'),
+      hireDate: z.string().optional().default(''),
+      contractEndDate: z.string().optional().default(''),
+      pensionRegime: z.string().optional().default('AFP Integra - Comisión Mixta (11.37%)'),
+      vacationDays: z.number().min(0).optional().default(15),
+      accountStatus: z.enum(['ACTIVE', 'VACATION', 'LICENSE', 'INACTIVE']).optional().default('ACTIVE'),
+    })
+    .optional(),
 });
 
 const updateUserSchema = z.object({
@@ -128,6 +163,19 @@ usersRouter.post('/users', requirePermission('users.manage'), async (req, res) =
       role: { select: { id: true, slug: true, name: true } },
     },
   });
+
+  if (d.hrProfile) {
+    const store = await loadHrStore(targetTenantId);
+    const base = makeDefaultProfile(user.id, user.fullName);
+    store.profiles[user.id] = {
+      ...base,
+      ...d.hrProfile,
+      userId: user.id,
+      fullName: user.fullName,
+      updatedAt: new Date().toISOString(),
+    };
+    await saveHrStore(targetTenantId, store);
+  }
 
   await recordAudit({
     userId: req.auth!.sub,
