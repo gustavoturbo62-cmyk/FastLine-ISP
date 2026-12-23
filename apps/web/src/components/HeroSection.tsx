@@ -28,75 +28,65 @@ interface HeroSectionProps {
 }
 
 export function HeroSection({ onOpenConsulta }: HeroSectionProps) {
-  const { company, isDark } = useBranding();
+  const { company } = useBranding();
 
   return (
-    <section id="inicio" className="relative overflow-hidden pt-28 pb-14 md:pt-36 md:pb-20">
-      {/* Editorial full-bleed optical fiber hero image */}
+    <section
+      id="inicio"
+      className="relative overflow-hidden pt-28 pb-14 md:pt-36 md:pb-20 text-white"
+      style={{ backgroundColor: '#070a12' }}
+    >
+      {/* Editorial full-bleed connected family hero image */}
       <div className="absolute inset-0 pointer-events-none select-none overflow-hidden" aria-hidden="true">
         <img
-          src="/images/hero-fiber.jpg"
+          src="/images/hero-family.jpg"
           alt=""
-          className={`w-full h-full object-cover object-[72%_center] transition-opacity duration-500 ${
-            isDark ? 'opacity-28 mix-blend-screen' : 'opacity-90'
-          }`}
+          className="w-full h-full object-cover object-[70%_center]"
         />
-        {/* Soft left-to-right readability veil matching canvas color */}
+        {/* Crisp left-to-right readability veil */}
         <div
           className="absolute inset-0"
           style={{
-            background: isDark
-              ? 'linear-gradient(90deg, var(--bg-canvas) 0%, color-mix(in srgb, var(--bg-canvas) 82%, transparent) 42%, color-mix(in srgb, var(--bg-canvas) 25%, transparent) 100%)'
-              : 'linear-gradient(90deg, color-mix(in srgb, var(--bg-canvas) 92%, transparent) 0%, color-mix(in srgb, var(--bg-canvas) 72%, transparent) 38%, rgba(255,255,255,0.08) 78%, transparent 100%)',
+            background:
+              'linear-gradient(90deg, rgba(7,10,18,0.92) 0%, rgba(7,10,18,0.72) 40%, rgba(7,10,18,0.18) 72%, rgba(7,10,18,0.08) 100%)',
           }}
         />
-        {/* Bottom fade into the page canvas */}
+        {/* Subtle bottom fade into the page canvas */}
         <div
           className="absolute inset-x-0 bottom-0 h-44"
           style={{
-            background: 'linear-gradient(to top, var(--bg-canvas) 0%, transparent 100%)',
-          }}
-        />
-        {/* Subtle brand accent glow */}
-        <div
-          className="absolute inset-0"
-          style={{
-            backgroundImage:
-              'radial-gradient(50% 55% at 75% 35%, color-mix(in srgb, var(--brand-accent) 16%, transparent) 0%, transparent 70%)',
+            background: 'linear-gradient(to top, var(--bg-canvas) 0%, rgba(7,10,18,0.45) 45%, transparent 100%)',
           }}
         />
       </div>
 
       {/* Left-aligned clean editorial Hero copy */}
-      <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-6 md:py-12">
+      <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-6 md:py-14">
         <div className="max-w-2xl">
           <div
             className="animate-rise inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border mb-6 font-mono-label text-[11px] uppercase tracking-wider backdrop-blur-md"
             style={{
-              borderColor: 'color-mix(in srgb, var(--brand-accent) 32%, var(--border-subtle))',
-              backgroundColor: 'color-mix(in srgb, var(--bg-surface) 75%, transparent)',
-              color: 'var(--brand-accent)',
+              borderColor: 'rgba(255,255,255,0.2)',
+              backgroundColor: 'rgba(255,255,255,0.1)',
+              color: '#e2e8f0',
             }}
           >
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
             01 · Fibra óptica activa · {company.tradeName}
           </div>
 
-          <h1 className="animate-rise-delay-1 text-4xl sm:text-5xl lg:text-[4rem] font-semibold tracking-tight leading-[1.04]">
+          <h1 className="animate-rise-delay-1 text-4xl sm:text-5xl lg:text-[4rem] font-semibold tracking-tight leading-[1.04] text-white">
             Internet de fibra que se siente{' '}
             <span
               className="font-display-serif italic font-normal"
-              style={{ color: 'var(--brand-accent)' }}
+              style={{ color: '#60a5fa' }}
             >
               vivo
             </span>{' '}
             y sin cortes.
           </h1>
 
-          <p
-            className="animate-rise-delay-2 mt-5 text-base sm:text-lg leading-relaxed max-w-xl"
-            style={{ color: 'var(--text-muted)' }}
-          >
+          <p className="animate-rise-delay-2 mt-5 text-base sm:text-lg leading-relaxed max-w-xl text-slate-200/90">
             Conectividad simétrica real para hogares y empresas, soporte técnico inteligente
             24/7 y consulta instantánea de contrato, recibos y actas con tu DNI.
           </p>
@@ -112,11 +102,10 @@ export function HeroSection({ onOpenConsulta }: HeroSectionProps) {
             <button
               type="button"
               onClick={onOpenConsulta}
-              className="min-h-[48px] px-7 rounded-full inline-flex items-center justify-center gap-2 text-sm font-medium border backdrop-blur-md transition-colors hover:bg-[var(--bg-subtle)] active:scale-[0.98] cursor-pointer"
+              className="min-h-[48px] px-7 rounded-full inline-flex items-center justify-center gap-2 text-sm font-medium border backdrop-blur-md transition-colors hover:bg-white/20 active:scale-[0.98] cursor-pointer text-white"
               style={{
-                borderColor: 'var(--border-subtle)',
-                backgroundColor: 'color-mix(in srgb, var(--bg-surface) 82%, transparent)',
-                color: 'var(--text-primary)',
+                borderColor: 'rgba(255,255,255,0.28)',
+                backgroundColor: 'rgba(255,255,255,0.1)',
               }}
             >
               <Search className="w-4 h-4" />
@@ -129,7 +118,7 @@ export function HeroSection({ onOpenConsulta }: HeroSectionProps) {
       {/* Full-bleed infinite oval marquee strip */}
       <div
         className="relative mt-16 md:mt-24 pt-8 border-t"
-        style={{ borderColor: 'color-mix(in srgb, var(--border-subtle) 65%, transparent)' }}
+        style={{ borderColor: 'rgba(255,255,255,0.12)' }}
       >
         <div className="marquee-viewport marquee-mask w-full overflow-hidden py-2">
           <div className="marquee-track px-2">
@@ -143,6 +132,7 @@ export function HeroSection({ onOpenConsulta }: HeroSectionProps) {
                   style={{
                     borderColor: 'var(--border-subtle)',
                     backgroundColor: 'var(--bg-surface)',
+                    color: 'var(--text-primary)',
                     boxShadow: 'var(--md3-elevation-1)',
                   }}
                 >
