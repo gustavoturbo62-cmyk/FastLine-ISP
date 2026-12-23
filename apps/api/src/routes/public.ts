@@ -519,6 +519,184 @@ publicRouter.post('/claims', async (req, res) => {
   }
 });
 
+function pointInPolygon(lat: number, lng: number, coords: unknown): boolean {
+  if (!Array.isArray(coords) || coords.length < 3) return false;
+  let inside = false;
+  for (let i = 0, j = coords.length - 1; i < coords.length; j = i++) {
+    const pi = coords[i];
+    const pj = coords[j];
+    if (!Array.isArray(pi) || !Array.isArray(pj) || pi.length < 2 || pj.length < 2) continue;
+    const xi = Number(pi[0]); // lng
+    const yi = Number(pi[1]); // lat
+    const xj = Number(pj[0]);
+    const yj = Number(pj[1]);
+    if ([xi, yi, xj, yj].some((n) => Number.isNaN(n))) continue;
+    const intersect = yi > lat !== yj > lat && lng < ((xj - xi) * (lat - yi)) / (yj - yi || 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (v: number) => (v * Math.PI) / 180;
+  const R = 6371000;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
+publicRouter.get('/coverage', async (req, res) => {
+  try {
+    const requestedTenantSlug =
+      typeof req.query.tenant === 'string' ? req.query.tenant.trim() : '';
+    const tenant = await resolvePublicTenant(requestedTenantSlug);
+
+    const projectWhere = tenant ? { tenantId: tenant.id } : {};
+    const project = await prisma.ftthProject.findFirst({
+      where: projectWhere,
+      orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
+      select: { id: true, name: true, centerLat: true, centerLng: true, defaultZoom: true },
+    });
+
+    const [zones, activeNodes] = await Promise.all([
+      prisma.ftthZone.findMany({
+        where: tenant ? { project: { tenantId: tenant.id } } : {},
+        select: { id: true, name: true, color: true, coordinates: true, notes: true },
+        orderBy: { name: 'asc' },
+      }),
+      prisma.ftthNode.findMany({
+        where: {
+          ...(tenant ? { project: { tenantId: tenant.id } } : {}),
+          status: 'ACTIVE',
+        },
+        select: { id: true, name: true, type: true, lat: true, lng: true, zone: true, address: true },
+      }),
+    ]);
+
+    return sendOk(res, {
+      center: project
+        ? { lat: project.centerLat, lng: project.centerLng, zoom: project.defaultZoom }
+        : null,
+      projectName: project?.name ?? null,
+      zones,
+      stats: {
+        zonesCount: zones.length,
+        nodesCount: activeNodes.length,
+        napCount: activeNodes.filter((n) => n.type === 'NAP').length,
+      },
+    });
+  } catch {
+    return sendOk(res, {
+      center: null,
+      projectName: null,
+      zones: [],
+      stats: { zonesCount: 0, nodesCount: 0, napCount: 0 },
+    });
+  }
+});
+
+const coverageCheckSchema = z.object({
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional(),
+  query: z.string().trim().max(160).optional(),
+  tenantSlug: z.string().trim().max(60).optional(),
+});
+
+publicRouter.post('/coverage/check', async (req, res) => {
+  const parsed = coverageCheckSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return sendError(res, 400, 'VALIDATION_ERROR', 'Parámetros de cobertura inválidos.');
+  }
+
+  try {
+    const { lat, lng, query, tenantSlug } = parsed.data;
+    const tenant = await resolvePublicTenant(tenantSlug || '');
+
+    const [zones, activeNodes] = await Promise.all([
+      prisma.ftthZone.findMany({
+        where: tenant ? { project: { tenantId: tenant.id } } : {},
+        select: { id: true, name: true, color: true, coordinates: true, notes: true },
+      }),
+      prisma.ftthNode.findMany({
+        where: {
+          ...(tenant ? { project: { tenantId: tenant.id } } : {}),
+          status: 'ACTIVE',
+        },
+        select: { id: true, name: true, type: true, lat: true, lng: true, zone: true, address: true },
+      }),
+    ]);
+
+    if (typeof lat === 'number' && typeof lng === 'number') {
+      const matchedZone = zones.find((z) => pointInPolygon(lat, lng, z.coordinates)) ?? null;
+
+      let nearestNode: (typeof activeNodes)[number] | null = null;
+      let nearestDistanceMeters: number | null = null;
+      for (const node of activeNodes) {
+        const d = haversineMeters(lat, lng, node.lat, node.lng);
+        if (nearestDistanceMeters === null || d < nearestDistanceMeters) {
+          nearestDistanceMeters = d;
+          nearestNode = node;
+        }
+      }
+
+      const covered = Boolean(matchedZone) || (nearestDistanceMeters !== null && nearestDistanceMeters <= 350);
+      return sendOk(res, {
+        covered,
+        mode: 'coords',
+        zoneName: matchedZone?.name ?? nearestNode?.zone ?? null,
+        nearestDistanceMeters,
+        nearestNodeName: nearestNode?.name ?? null,
+        checkedCoords: { lat, lng },
+        message: covered
+          ? `¡Excelente! Tu ubicación cuenta con cobertura FTTH${matchedZone ? ` en ${matchedZone.name}` : ''}.`
+          : 'Aún no registramos cobertura exacta en este punto. Envíanos tu solicitud para evaluar factibilidad.',
+      });
+    }
+
+    const q = (query || '').toLowerCase();
+    if (!q) {
+      return sendError(res, 400, 'VALIDATION_ERROR', 'Ingresa una zona/dirección o usa tu ubicación.');
+    }
+
+    const matchedZone =
+      zones.find(
+        (z) =>
+          z.name.toLowerCase().includes(q) ||
+          (z.notes && z.notes.toLowerCase().includes(q)),
+      ) ?? null;
+
+    const matchedNode =
+      activeNodes.find(
+        (n) =>
+          (n.zone && n.zone.toLowerCase().includes(q)) ||
+          (n.address && n.address.toLowerCase().includes(q)) ||
+          n.name.toLowerCase().includes(q),
+      ) ?? null;
+
+    const covered = Boolean(matchedZone || matchedNode);
+    return sendOk(res, {
+      covered,
+      mode: 'query',
+      zoneName: matchedZone?.name ?? matchedNode?.zone ?? null,
+      nearestDistanceMeters: null,
+      nearestNodeName: matchedNode?.name ?? null,
+      message: covered
+        ? `Sí tenemos cobertura registrada para "${matchedZone?.name ?? matchedNode?.zone ?? query}".`
+        : `No encontramos una zona exacta para "${query}". Solicita validación técnica y confirmamos por WhatsApp.`,
+    });
+  } catch (err) {
+    return sendError(
+      res,
+      500,
+      'COVERAGE_ERROR',
+      err instanceof Error ? err.message : 'Error validando cobertura.',
+    );
+  }
+});
+
 publicRouter.get('/consulta', async (req, res) => {
   const rawDni = typeof req.query.dni === 'string' ? req.query.dni.trim() : '';
   if (!rawDni || rawDni.length < 6 || rawDni.length > 20 || !/^[a-zA-Z0-9-]+$/.test(rawDni)) {

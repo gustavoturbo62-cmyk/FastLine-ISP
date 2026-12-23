@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react';
-import { ArrowUpRight, Menu, Moon, Sun, X } from 'lucide-react';
+import { Menu, Moon, Search, Sun, X } from 'lucide-react';
 import { useBranding } from '../providers/BrandingProvider.js';
-import { getAdminBaseUrl } from '../lib/types.js';
 
 const NAV_LINKS = [
   { href: '#red', label: 'Red' },
@@ -47,11 +46,14 @@ export function BrandLogo({ className = 'h-7' }: { className?: string }) {
   );
 }
 
-export function Navbar() {
+interface NavbarProps {
+  onOpenConsulta?: () => void;
+}
+
+export function Navbar({ onOpenConsulta }: NavbarProps) {
   const { isDark, allowThemeToggle, toggleTheme } = useBranding();
   const drawerRef = useRef<HTMLDialogElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const adminUrl = `${getAdminBaseUrl()}/`;
 
   const openDrawer = () => {
     const dlg = drawerRef.current;
@@ -123,13 +125,14 @@ export function Navbar() {
               </button>
             )}
 
-            <a
-              href={adminUrl}
-              className="hidden sm:inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-xs font-medium pill-cta transition-all"
+            <button
+              type="button"
+              onClick={() => onOpenConsulta?.()}
+              className="hidden sm:inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-xs font-medium pill-cta transition-all cursor-pointer"
             >
-              Portal Admin
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </a>
+              <Search className="w-3.5 h-3.5" />
+              Mi Servicio
+            </button>
 
             <button
               type="button"
@@ -194,13 +197,17 @@ export function Navbar() {
             >
               Ver planes disponibles
             </a>
-            <a
-              href={adminUrl}
-              className="w-full min-h-[44px] px-5 rounded-full inline-flex items-center justify-center gap-1.5 text-sm font-medium pill-cta transition-all"
+            <button
+              type="button"
+              onClick={() => {
+                closeDrawer();
+                onOpenConsulta?.();
+              }}
+              className="w-full min-h-[44px] px-5 rounded-full inline-flex items-center justify-center gap-1.5 text-sm font-medium pill-cta transition-all cursor-pointer"
             >
-              Portal Admin
-              <ArrowUpRight className="w-4 h-4" />
-            </a>
+              <Search className="w-4 h-4" />
+              Mi Servicio
+            </button>
           </div>
         </div>
       </dialog>

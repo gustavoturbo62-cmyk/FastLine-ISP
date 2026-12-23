@@ -1,17 +1,17 @@
-import { Building2, CreditCard, Landmark, Smartphone } from 'lucide-react';
+import { Building2, CreditCard, Landmark } from 'lucide-react';
 import { useBranding } from '../providers/BrandingProvider.js';
 import { buildWhatsAppUrl } from '../lib/types.js';
 
 const METHODS = [
   {
-    icon: Smartphone,
+    logoSrc: '/images/yape-logo.jpg',
     name: 'Yape',
     desc: 'Pago instantáneo desde tu celular sin comisiones ni colas.',
     badge: 'Inmediato',
     accent: '#742284',
   },
   {
-    icon: Smartphone,
+    logoSrc: '/images/plin-logo.png',
     name: 'Plin',
     desc: 'Transfiere al instante desde Interbank, BBVA, Scotiabank y más.',
     badge: 'Inmediato',
@@ -92,15 +92,23 @@ export function PaymentMethodsSection() {
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-5">
-                    <span
-                      className="w-10 h-10 rounded-2xl inline-flex items-center justify-center shrink-0"
-                      style={{
-                        backgroundColor: `color-mix(in srgb, ${m.accent} 14%, transparent)`,
-                        color: m.accent,
-                      }}
-                    >
-                      <Icon className="w-5 h-5" />
-                    </span>
+                    {m.logoSrc ? (
+                      <img
+                        src={m.logoSrc}
+                        alt={`Logo de ${m.name}`}
+                        className="w-11 h-11 rounded-2xl object-cover shrink-0 shadow-sm"
+                      />
+                    ) : Icon ? (
+                      <span
+                        className="w-11 h-11 rounded-2xl inline-flex items-center justify-center shrink-0"
+                        style={{
+                          backgroundColor: `color-mix(in srgb, ${m.accent} 14%, transparent)`,
+                          color: m.accent,
+                        }}
+                      >
+                        <Icon className="w-5 h-5" />
+                      </span>
+                    ) : null}
                     <span
                       className="px-2.5 py-0.5 rounded-full font-mono-label text-[10px] border"
                       style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}

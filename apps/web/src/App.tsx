@@ -50,14 +50,14 @@ export default function App() {
           Saltar al contenido principal
         </a>
 
-        <Navbar />
+        <Navbar onOpenConsulta={() => openConsulta('receipts')} />
 
         <main id="contenido-principal" className="flex-1">
           <HeroSection onOpenConsulta={() => openConsulta('receipts')} />
           <Reveal><NetworkBentoSection /></Reveal>
           <Reveal><PlansSection onRequestPlan={openInstall} /></Reveal>
           <Reveal><SpeedTestSection onRequestPlan={openInstall} /></Reveal>
-          <Reveal><CoverageSection /></Reveal>
+          <Reveal><CoverageSection onRequestInstall={openInstall} /></Reveal>
           <Reveal><PaymentMethodsSection /></Reveal>
           <Reveal><SelfServiceSection /></Reveal>
           <Reveal><TestimonialsSection /></Reveal>
