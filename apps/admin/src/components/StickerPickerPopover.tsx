@@ -57,6 +57,42 @@ function buildSvgStickerDataUrl(item: StickerItem): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
+async function convertToWhatsAppStickerWebp(
+  srcUrl: string,
+): Promise<{ dataUrl: string; size: number } | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return resolve(null);
+      ctx.clearRect(0, 0, 512, 512);
+
+      // Fit image inside 512x512 preserving aspect ratio with subtle padding
+      const maxDim = 480;
+      const scale = Math.min(maxDim / (img.naturalWidth || 512), maxDim / (img.naturalHeight || 512));
+      const drawW = Math.round((img.naturalWidth || 512) * scale);
+      const drawH = Math.round((img.naturalHeight || 512) * scale);
+      const dx = Math.round((512 - drawW) / 2);
+      const dy = Math.round((512 - drawH) / 2);
+      ctx.drawImage(img, dx, dy, drawW, drawH);
+
+      let dataUrl = canvas.toDataURL('image/webp', 0.86);
+      // WhatsApp stickers must be under 100 KB
+      if (dataUrl.length > 120_000) {
+        dataUrl = canvas.toDataURL('image/webp', 0.62);
+      }
+      const approxBytes = Math.round((dataUrl.length - dataUrl.indexOf(',') - 1) * 0.75);
+      resolve({ dataUrl, size: approxBytes });
+    };
+    img.onerror = () => resolve(null);
+    img.src = srcUrl;
+  });
+}
+
 interface StickerPickerPopoverProps {
   onSendSticker: (dataUrl: string, name: string, mime: string, size: number) => void;
   onClose: () => void;
@@ -71,9 +107,15 @@ export function StickerPickerPopover({ onSendSticker, onClose }: StickerPickerPo
     if (!file) return;
     if (file.size > 3 * 1024 * 1024) return;
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       if (typeof reader.result === 'string') {
-        onSendSticker(reader.result, file.name, file.type || 'image/webp', file.size);
+        const converted = await convertToWhatsAppStickerWebp(reader.result);
+        const safeName = file.name.replace(/\.[^.]+$/, '') + '.webp';
+        if (converted) {
+          onSendSticker(converted.dataUrl, safeName, 'image/webp', converted.size);
+        } else {
+          onSendSticker(reader.result, file.name, file.type || 'image/webp', file.size);
+        }
         onClose();
       }
     };
@@ -152,8 +194,13 @@ export function StickerPickerPopover({ onSendSticker, onClose }: StickerPickerPo
             <button
               key={item.id}
               type="button"
-              onClick={() => {
-                onSendSticker(url, `${item.label}.svg`, 'image/svg+xml', url.length);
+              onClick={async () => {
+                const converted = await convertToWhatsAppStickerWebp(url);
+                if (converted) {
+                  onSendSticker(converted.dataUrl, `${item.label}.webp`, 'image/webp', converted.size);
+                } else {
+                  onSendSticker(url, `${item.label}.svg`, 'image/svg+xml', url.length);
+                }
                 onClose();
               }}
               className="aspect-square rounded-2xl p-1 hover:bg-[var(--bg-surface)] cursor-pointer transition-transform hover:scale-105 active:scale-95 flex items-center justify-center"
