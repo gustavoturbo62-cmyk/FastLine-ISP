@@ -319,6 +319,92 @@ messagesRouter.post(
     });
     const senderName = d.senderType === 'CUSTOMER' ? d.contactName : (user?.fullName ?? 'Agente');
 
+    // Deduplicate existing conversation by customerId or normalized phone in the same tenant + channel
+    const phoneCandidates: string[] = [];
+    if (d.contactPhone?.trim()) {
+      const rawPhone = d.contactPhone.trim();
+      phoneCandidates.push(rawPhone);
+      const digitsOnly = rawPhone.replace(/\D/g, '');
+      if (digitsOnly) {
+        phoneCandidates.push(digitsOnly);
+        phoneCandidates.push(`+${digitsOnly}`);
+        if (digitsOnly.startsWith('51') && digitsOnly.length === 11) {
+          phoneCandidates.push(digitsOnly.slice(2));
+        } else if (digitsOnly.length === 9 && digitsOnly.startsWith('9')) {
+          phoneCandidates.push(`51${digitsOnly}`);
+          phoneCandidates.push(`+51${digitsOnly}`);
+        }
+      }
+    }
+    const uniquePhones = [...new Set(phoneCandidates)];
+    const orFilters: Array<Record<string, unknown>> = [];
+    if (d.customerId) orFilters.push({ customerId: d.customerId });
+    if (uniquePhones.length > 0) orFilters.push({ contactPhone: { in: uniquePhones } });
+
+    const existingConv =
+      orFilters.length > 0
+        ? await prisma.conversation.findFirst({
+            where: {
+              ...buildTenantFilter(tenantId),
+              channel: d.channel,
+              OR: orFilters,
+            },
+            orderBy: { lastMessageAt: 'desc' },
+          })
+        : null;
+
+    if (existingConv) {
+      const { createdMsg, updatedConv } = await prisma.$transaction(async (tx) => {
+        const msg = await tx.message.create({
+          data: {
+            conversationId: existingConv.id,
+            senderType: d.senderType,
+            senderUserId: d.senderType === 'AGENT' ? (user?.id ?? null) : null,
+            senderName,
+            body: d.initialMessage,
+            isRead: d.senderType !== 'CUSTOMER',
+          },
+        });
+        const conv = await tx.conversation.update({
+          where: { id: existingConv.id },
+          data: {
+            ...(d.customerId && !existingConv.customerId ? { customerId: d.customerId } : {}),
+            ...(d.contactPhone && !existingConv.contactPhone ? { contactPhone: d.contactPhone } : {}),
+            ...(d.contactEmail && !existingConv.contactEmail ? { contactEmail: d.contactEmail } : {}),
+            lastMessage: d.initialMessage,
+            lastMessageAt: msg.createdAt,
+            status: 'OPEN',
+            isArchived: false,
+            ...(d.senderType === 'CUSTOMER' ? { unreadCount: { increment: 1 } } : {}),
+          },
+          include: CONVERSATION_INCLUDE,
+        });
+        return { createdMsg: msg, updatedConv: conv };
+      });
+
+      broadcastRealtimeEvent({
+        type: 'message.created',
+        tenantId: updatedConv.tenantId,
+        payload: serializeMessage(createdMsg),
+      });
+      broadcastRealtimeEvent({
+        type: 'conversation.updated',
+        tenantId: updatedConv.tenantId,
+        payload: updatedConv,
+      });
+
+      // Dispatch outbound WhatsApp message via Octuvia
+      if (d.senderType === 'AGENT' && updatedConv.channel === 'WHATSAPP' && (d.contactPhone || updatedConv.contactPhone)) {
+        void sendOctuviaMessage({
+          to: d.contactPhone || updatedConv.contactPhone!,
+          body: d.initialMessage,
+          conversationId: updatedConv.id,
+        });
+      }
+
+      return sendOk(res, updatedConv, undefined, 200);
+    }
+
     const created = await prisma.conversation.create({
       data: {
         tenantId,
@@ -359,6 +445,15 @@ messagesRouter.post(
       tenantId: created.tenantId,
       payload: created,
     });
+
+    // Dispatch outbound WhatsApp message via Octuvia for new conversations started by an agent
+    if (d.senderType === 'AGENT' && created.channel === 'WHATSAPP' && created.contactPhone) {
+      void sendOctuviaMessage({
+        to: created.contactPhone,
+        body: d.initialMessage,
+        conversationId: created.id,
+      });
+    }
 
     return sendOk(res, created, undefined, 201);
   },
