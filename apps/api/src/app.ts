@@ -23,6 +23,7 @@ import { ftthRouter } from './routes/ftth.js';
 import { techniciansRouter } from './routes/technicians.js';
 import { receiptsRouter } from './routes/receipts.js';
 import { hrPublicRouter, hrRouter } from './routes/hr.js';
+import { dashboardRouter } from './routes/dashboard.js';
 
 const APP_VERSION = '0.1.0';
 const startTime = Date.now();
@@ -140,6 +141,7 @@ export function createApp() {
   app.use('/admin/api/v1', techniciansRouter);
   app.use('/admin/api/v1', receiptsRouter);
   app.use('/admin/api/v1', hrRouter);
+  app.use('/admin/api/v1/dashboard', dashboardRouter);
   app.use('/admin/api/v1/system/updates', updatesRouter);
   app.use('/admin/api/v1/updates', updatesRouter);
 

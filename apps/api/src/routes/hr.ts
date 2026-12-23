@@ -4,6 +4,15 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { requireAuth, requirePermission } from '../middlewares/auth.js';
 import { sendError, sendOk } from '../lib/response.js';
+import { decryptSecret, encryptSecret } from '../lib/crypto.js';
+import { buildOtpAuthUri, generateTotpSecret, verifyTotpToken } from '../lib/totp.js';
+import {
+  evaluateCheckIn,
+  getLocalDateAndMinutes,
+  loadAttendanceStore,
+  saveAttendanceStore,
+  type AttendanceRecord,
+} from '../lib/attendance.js';
 
 export interface SpecialDayConfig {
   day: string; // 'LUN' | 'MAR' | 'MIE' | 'JUE' | 'VIE' | 'SAB' | 'DOM'
@@ -317,6 +326,428 @@ hrRouter.post('/hr/staff/:userId/payments', requirePermission('users.manage'), a
 
   await saveHrStore(tenantId, store);
   return sendOk(res, record, undefined, 201);
+});
+
+/* ─────────────────────────── Asistencias + GPS + Selfie + TOTP ─────────────────────────── */
+
+const attendanceConfigSchema = z.object({
+  enabled: z.boolean().optional(),
+  defaultEntryTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  toleranceMinutes: z.number().int().min(0).max(180).optional(),
+  requireLocation: z.boolean().optional(),
+  requireSelfie: z.boolean().optional(),
+  blockOnLate: z.boolean().optional(),
+  timezone: z.string().min(2).max(60).optional(),
+});
+
+const checkInSchema = z.object({
+  lat: z.number().min(-90).max(90).nullable().optional(),
+  lng: z.number().min(-180).max(180).nullable().optional(),
+  accuracyMeters: z.number().min(0).max(50000).nullable().optional(),
+  photoDataUrl: z.string().max(450_000).nullable().optional(),
+  notes: z.string().max(500).nullable().optional(),
+});
+
+const totpCodeSchema = z.object({
+  code: z.string().trim().regex(/^\d{6}$/, 'Ingresa un código de 6 dígitos.'),
+});
+
+function isPrivilegedManager(roleSlug: string, permissions: string[]): boolean {
+  return (
+    roleSlug === 'superadmin' ||
+    roleSlug === 'tenant_admin' ||
+    permissions.includes('users.manage') ||
+    permissions.includes('settings.write')
+  );
+}
+
+hrRouter.get('/hr/attendance/config', async (req, res) => {
+  const tenantId = req.auth!.tenantId;
+  const store = await loadAttendanceStore(tenantId);
+  const currentUser = await prisma.user.findUnique({
+    where: { id: req.auth!.sub },
+    select: { totpEnabled: true },
+  });
+  const anyTotpAdmin = await prisma.user.count({
+    where: {
+      isActive: true,
+      totpEnabled: true,
+      totpSecretEnc: { not: null },
+      role: { slug: 'superadmin' },
+    },
+  });
+
+  return sendOk(res, {
+    config: store.config,
+    totp: {
+      currentUserEnabled: Boolean(currentUser?.totpEnabled),
+      superadminTotpConfigured: anyTotpAdmin > 0,
+    },
+  });
+});
+
+hrRouter.put('/hr/attendance/config', async (req, res) => {
+  if (!isPrivilegedManager(req.auth!.roleSlug, req.auth!.permissions)) {
+    return sendError(res, 403, 'FORBIDDEN', 'Solo administradores pueden cambiar la tolerancia.');
+  }
+  const parsed = attendanceConfigSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return sendError(
+      res,
+      400,
+      'VALIDATION_ERROR',
+      'Configuración de asistencia inválida.',
+      parsed.error.flatten().fieldErrors,
+    );
+  }
+
+  const tenantId = req.auth!.tenantId;
+  const store = await loadAttendanceStore(tenantId);
+  store.config = {
+    ...store.config,
+    ...parsed.data,
+  };
+  await saveAttendanceStore(tenantId, store);
+  return sendOk(res, { config: store.config });
+});
+
+hrRouter.get('/hr/attendance/status', async (req, res) => {
+  const auth = req.auth!;
+  if (auth.roleSlug === 'superadmin' || auth.accountType === 'customer') {
+    return sendOk(res, {
+      required: false,
+      blocked: false,
+      checkedIn: false,
+      record: null,
+      config: null,
+    });
+  }
+
+  const tenantId = auth.tenantId;
+  const [store, hrStore] = await Promise.all([
+    loadAttendanceStore(tenantId),
+    loadHrStore(tenantId),
+  ]);
+
+  if (!store.config.enabled) {
+    return sendOk(res, {
+      required: false,
+      blocked: false,
+      checkedIn: false,
+      record: null,
+      config: store.config,
+    });
+  }
+
+  const { dateKey } = getLocalDateAndMinutes(new Date(), store.config.timezone);
+  const todayRecord = store.records.find(
+    (r) => r.userId === auth.sub && r.dateKey === dateKey,
+  );
+  const expectedTime = hrStore.profiles[auth.sub]?.entryTime || store.config.defaultEntryTime;
+
+  if (!todayRecord) {
+    return sendOk(res, {
+      required: true,
+      blocked: false,
+      checkedIn: false,
+      expectedTime,
+      record: null,
+      config: store.config,
+    });
+  }
+
+  const stillBlocked = todayRecord.status === 'BLOCKED' && !todayRecord.unlockedAt;
+  return sendOk(res, {
+    required: stillBlocked,
+    blocked: stillBlocked,
+    checkedIn: true,
+    expectedTime: todayRecord.expectedTime,
+    record: todayRecord,
+    config: store.config,
+  });
+});
+
+hrRouter.post('/hr/attendance/check-in', async (req, res) => {
+  const auth = req.auth!;
+  if (auth.accountType === 'customer') {
+    return sendError(res, 403, 'FORBIDDEN', 'Solo el personal registra asistencia.');
+  }
+
+  const parsed = checkInSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return sendError(res, 400, 'VALIDATION_ERROR', 'Datos de asistencia inválidos.');
+  }
+
+  const tenantId = auth.tenantId;
+  const [store, hrStore, user] = await Promise.all([
+    loadAttendanceStore(tenantId),
+    loadHrStore(tenantId),
+    prisma.user.findUnique({
+      where: { id: auth.sub },
+      select: { fullName: true, email: true, role: { select: { name: true } } },
+    }),
+  ]);
+
+  if (store.config.requireLocation && (parsed.data.lat == null || parsed.data.lng == null)) {
+    return sendError(res, 400, 'LOCATION_REQUIRED', 'Debes activar y permitir tu ubicación GPS.');
+  }
+  if (
+    store.config.requireSelfie &&
+    (!parsed.data.photoDataUrl || !parsed.data.photoDataUrl.startsWith('data:image/'))
+  ) {
+    return sendError(res, 400, 'SELFIE_REQUIRED', 'Debes tomarte una foto en vivo para ingresar.');
+  }
+
+  const now = new Date();
+  const profile = hrStore.profiles[auth.sub];
+  const expectedTime = profile?.entryTime || store.config.defaultEntryTime;
+  const evaluation = evaluateCheckIn(
+    now,
+    expectedTime,
+    store.config.toleranceMinutes,
+    store.config.timezone,
+    store.config.blockOnLate,
+  );
+
+  // Prevent duplicate record for same day: if already exists, return it
+  const existing = store.records.find(
+    (r) => r.userId === auth.sub && r.dateKey === evaluation.dateKey,
+  );
+  if (existing) {
+    const blocked = existing.status === 'BLOCKED' && !existing.unlockedAt;
+    return sendOk(res, { record: existing, blocked });
+  }
+
+  const record: AttendanceRecord = {
+    id: crypto.randomUUID(),
+    userId: auth.sub,
+    fullName: user?.fullName ?? auth.email,
+    email: user?.email ?? auth.email,
+    roleName: user?.role.name ?? auth.roleSlug,
+    area: profile?.area ?? 'ADM',
+    dateKey: evaluation.dateKey,
+    checkInAt: now.toISOString(),
+    expectedTime,
+    toleranceMinutes: store.config.toleranceMinutes,
+    minutesLate: evaluation.minutesLate,
+    status: evaluation.status,
+    lat: parsed.data.lat ?? null,
+    lng: parsed.data.lng ?? null,
+    accuracyMeters: parsed.data.accuracyMeters ?? null,
+    photoDataUrl: parsed.data.photoDataUrl ?? null,
+    userAgent: req.headers['user-agent']?.slice(0, 180) ?? null,
+    ipAddress: req.ip ?? null,
+    unlockedAt: null,
+    unlockedByName: null,
+    notes: parsed.data.notes ?? null,
+  };
+
+  store.records.unshift(record);
+  await saveAttendanceStore(tenantId, store);
+
+  return sendOk(
+    res,
+    {
+      record,
+      blocked: record.status === 'BLOCKED',
+    },
+    undefined,
+    201,
+  );
+});
+
+hrRouter.post('/hr/attendance/unlock-totp', async (req, res) => {
+  const parsed = totpCodeSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return sendError(res, 400, 'VALIDATION_ERROR', 'Ingresa el código de 6 dígitos de Google Authenticator.');
+  }
+
+  const auth = req.auth!;
+  const tenantId = auth.tenantId;
+  const store = await loadAttendanceStore(tenantId);
+  const { dateKey } = getLocalDateAndMinutes(new Date(), store.config.timezone);
+
+  const record = store.records.find(
+    (r) => r.userId === auth.sub && r.dateKey === dateKey && r.status === 'BLOCKED' && !r.unlockedAt,
+  );
+  if (!record) {
+    return sendOk(res, { unlocked: true, record: null });
+  }
+
+  // Verify against user's own TOTP or any enabled superadmin Google Authenticator secret
+  const candidates = await prisma.user.findMany({
+    where: {
+      isActive: true,
+      totpEnabled: true,
+      totpSecretEnc: { not: null },
+      OR: [{ id: auth.sub }, { role: { slug: 'superadmin' } }],
+    },
+    select: { fullName: true, totpSecretEnc: true },
+  });
+
+  if (candidates.length === 0) {
+    return sendError(
+      res,
+      400,
+      'TOTP_NOT_CONFIGURED',
+      'Google Authenticator no está configurado aún. Solicita desbloqueo manual al Superadmin.',
+    );
+  }
+
+  let matchedBy: string | null = null;
+  for (const c of candidates) {
+    if (!c.totpSecretEnc) continue;
+    try {
+      const secret = decryptSecret(c.totpSecretEnc);
+      if (verifyTotpToken(secret, parsed.data.code, 1)) {
+        matchedBy = `Google Authenticator (${c.fullName})`;
+        break;
+      }
+    } catch {
+      // Ignore decrypt errors on unrelated records
+    }
+  }
+
+  if (!matchedBy) {
+    return sendError(res, 401, 'INVALID_TOTP', 'Código de Google Authenticator inválido o expirado.');
+  }
+
+  record.unlockedAt = new Date().toISOString();
+  record.unlockedByName = matchedBy;
+  await saveAttendanceStore(tenantId, store);
+
+  return sendOk(res, { unlocked: true, record });
+});
+
+hrRouter.post('/hr/attendance/records/:id/unlock', async (req, res) => {
+  if (!isPrivilegedManager(req.auth!.roleSlug, req.auth!.permissions)) {
+    return sendError(res, 403, 'FORBIDDEN', 'No tienes permiso para desbloquear asistencias.');
+  }
+  const id = String(req.params.id ?? '');
+  const tenantId = req.auth!.tenantId;
+  const store = await loadAttendanceStore(tenantId);
+  const record = store.records.find((r) => r.id === id);
+  if (!record) {
+    return sendError(res, 404, 'NOT_FOUND', 'Registro de asistencia no encontrado.');
+  }
+
+  const adminUser = await prisma.user.findUnique({
+    where: { id: req.auth!.sub },
+    select: { fullName: true },
+  });
+
+  record.unlockedAt = new Date().toISOString();
+  record.unlockedByName = adminUser?.fullName ?? req.auth!.email;
+  await saveAttendanceStore(tenantId, store);
+  return sendOk(res, record);
+});
+
+hrRouter.get('/hr/attendance/records', async (req, res) => {
+  const tenantId = req.auth!.tenantId;
+  const store = await loadAttendanceStore(tenantId);
+  const { dateKey: todayKey } = getLocalDateAndMinutes(new Date(), store.config.timezone);
+
+  const preset = String(req.query.preset ?? 'today');
+  const fromQ = typeof req.query.from === 'string' ? req.query.from.trim() : '';
+  const toQ = typeof req.query.to === 'string' ? req.query.to.trim() : '';
+  const statusQ = typeof req.query.status === 'string' ? req.query.status.trim().toUpperCase() : 'ALL';
+  const searchQ = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
+
+  const shiftDateKey = (baseKey: string, deltaDays: number): string => {
+    const [y, m, d] = baseKey.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, (m ?? 1) - 1, (d ?? 1) + deltaDays));
+    return dt.toISOString().slice(0, 10);
+  };
+
+  let minKey = todayKey;
+  let maxKey = todayKey;
+  if (preset === '7d') {
+    minKey = shiftDateKey(todayKey, -6);
+  } else if (preset === '15d') {
+    minKey = shiftDateKey(todayKey, -14);
+  } else if (preset === '30d' || preset === 'month') {
+    minKey = shiftDateKey(todayKey, -29);
+  } else if (preset === 'custom') {
+    minKey = /^\d{4}-\d{2}-\d{2}$/.test(fromQ) ? fromQ : '0000-01-01';
+    maxKey = /^\d{4}-\d{2}-\d{2}$/.test(toQ) ? toQ : '9999-12-31';
+  }
+
+  const filtered = store.records.filter((r) => {
+    if (r.dateKey < minKey || r.dateKey > maxKey) return false;
+    if (statusQ !== 'ALL' && r.status !== statusQ) return false;
+    if (searchQ) {
+      const hay = `${r.fullName} ${r.email} ${r.roleName} ${r.area}`.toLowerCase();
+      if (!hay.includes(searchQ)) return false;
+    }
+    return true;
+  });
+
+  const summary = {
+    total: filtered.length,
+    onTime: filtered.filter((r) => r.status === 'ON_TIME').length,
+    late: filtered.filter((r) => r.status === 'LATE').length,
+    blocked: filtered.filter((r) => r.status === 'BLOCKED' && !r.unlockedAt).length,
+    unlocked: filtered.filter((r) => r.status === 'BLOCKED' && Boolean(r.unlockedAt)).length,
+  };
+
+  return sendOk(res, {
+    records: filtered,
+    summary,
+    range: { preset, from: minKey, to: maxKey },
+    config: store.config,
+  });
+});
+
+hrRouter.post('/hr/attendance/totp/setup', async (req, res) => {
+  if (req.auth!.roleSlug !== 'superadmin') {
+    return sendError(res, 403, 'FORBIDDEN', 'Solo el Superadmin configura el Google Authenticator.');
+  }
+  const secret = generateTotpSecret(20);
+  const enc = encryptSecret(secret);
+  const user = await prisma.user.update({
+    where: { id: req.auth!.sub },
+    data: { totpSecretEnc: enc, totpEnabled: false },
+    select: { email: true },
+  });
+  const otpauthUrl = buildOtpAuthUri('FASTLINE', user.email, secret);
+  return sendOk(res, { secret, otpauthUrl });
+});
+
+hrRouter.post('/hr/attendance/totp/confirm', async (req, res) => {
+  if (req.auth!.roleSlug !== 'superadmin') {
+    return sendError(res, 403, 'FORBIDDEN', 'Solo el Superadmin puede confirmar TOTP.');
+  }
+  const parsed = totpCodeSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return sendError(res, 400, 'VALIDATION_ERROR', 'Ingresa un código de 6 dígitos.');
+  }
+  const user = await prisma.user.findUnique({
+    where: { id: req.auth!.sub },
+    select: { totpSecretEnc: true },
+  });
+  if (!user?.totpSecretEnc) {
+    return sendError(res, 400, 'NO_SECRET', 'Primero genera la clave secreta.');
+  }
+  const secret = decryptSecret(user.totpSecretEnc);
+  if (!verifyTotpToken(secret, parsed.data.code, 1)) {
+    return sendError(res, 401, 'INVALID_TOTP', 'El código no coincide. Verifica la hora de tu teléfono.');
+  }
+  await prisma.user.update({
+    where: { id: req.auth!.sub },
+    data: { totpEnabled: true },
+  });
+  return sendOk(res, { enabled: true });
+});
+
+hrRouter.post('/hr/attendance/totp/disable', async (req, res) => {
+  if (req.auth!.roleSlug !== 'superadmin') {
+    return sendError(res, 403, 'FORBIDDEN', 'Solo el Superadmin puede desactivar TOTP.');
+  }
+  await prisma.user.update({
+    where: { id: req.auth!.sub },
+    data: { totpEnabled: false, totpSecretEnc: null },
+  });
+  return sendOk(res, { enabled: false });
 });
 
 export const hrPublicRouter = Router();

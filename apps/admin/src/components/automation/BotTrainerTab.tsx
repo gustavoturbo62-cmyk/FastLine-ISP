@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Bot, Loader2, Plus, RotateCcw, Send, Sparkles, Trash2 } from 'lucide-react';
+import { Bot, Plus, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
 import type { ServiceItem } from '@fastline/shared';
 import { apiFetch } from '../../lib/api.js';
 import type { AutomationBotConfig, TrainerPairItem } from '../../lib/automationTypes.js';
+import { AgenticComposer, AgenticThinkingLoader } from '../boardui/BoardAgenticUI.js';
 
 interface SimMsg {
   id: string;
@@ -98,8 +99,7 @@ export function BotTrainerTab({ config, services, onTrainingPairsChange }: BotTr
     return { text: config.fallbackMessage, source: 'Mensaje de respaldo' };
   }
 
-  async function handleSimSend(e: FormEvent) {
-    e.preventDefault();
+  async function handleSimSend() {
     if (!input.trim() || thinking) return;
     const text = input.trim();
     setInput('');
@@ -248,37 +248,32 @@ export function BotTrainerTab({ config, services, onTrainingPairsChange }: BotTr
               )}
             </div>
           ))}
+          {thinking ? (
+            <div className="flex items-start">
+              <AgenticThinkingLoader
+                label={
+                  aiStatus.enabled
+                    ? `Consultando ${aiStatus.model ?? 'Gemini'} y base de conocimiento…`
+                    : 'Evaluando reglas y base de conocimiento…'
+                }
+              />
+            </div>
+          ) : null}
         </div>
 
-        <form
-          onSubmit={handleSimSend}
-          className="p-3 border-t flex items-center gap-2 shrink-0"
-          style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+        <div
+          className="p-2.5 border-t shrink-0"
+          style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-subtle)' }}
         >
-          <input
-            type="text"
+          <AgenticComposer
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={setInput}
+            onSubmit={() => void handleSimSend()}
+            disabled={thinking}
             placeholder="Escribe como si fueras un cliente..."
-            className="flex-1 h-9 rounded-full border px-4 text-xs outline-none"
-            style={{
-              borderColor: 'var(--border-subtle)',
-              backgroundColor: 'var(--bg-canvas)',
-            }}
+            hint={thinking ? 'Generando respuesta…' : 'Enter para probar respuesta'}
           />
-          <button
-            type="submit"
-            disabled={!input.trim() || thinking}
-            className="h-9 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40 shrink-0"
-            style={{
-              backgroundColor: 'var(--brand-primary)',
-              color: 'var(--brand-primary-foreground)',
-            }}
-          >
-            {thinking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-            {thinking ? 'Pensando...' : 'Probar'}
-          </button>
-        </form>
+        </div>
       </div>
 
       {/* Right: Q&A Training Pairs */}

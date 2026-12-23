@@ -7,12 +7,12 @@ import {
   MapPin,
   Paperclip,
   RotateCcw,
-  Send,
   Webhook,
   X,
 } from 'lucide-react';
 import type { BotRuleItem, FlowNodeItem, TrainerPairItem } from '../../lib/automationTypes.js';
 import { NODE_META } from './flowUtils.js';
+import { AgenticComposer } from '../boardui/BoardAgenticUI.js';
 
 interface SimMessage {
   id: string;
@@ -590,36 +590,20 @@ export function FlowSimulatorPanel({
         </div>
       )}
 
-      {/* Composer */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          handleSendText();
-        }}
-        className="p-2.5 border-t flex items-center gap-2 shrink-0"
-        style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+      {/* BoardUI Agentic Composer */}
+      <div
+        className="p-2.5 border-t shrink-0"
+        style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-subtle)' }}
       >
-        <input
-          type="text"
+        <AgenticComposer
           value={inputText}
-          onChange={(e) => setInputText(e.target.value)}
-          placeholder={botPaused ? 'Bot pausado...' : 'Escribe como cliente...'}
+          onChange={setInputText}
+          onSubmit={() => handleSendText()}
           disabled={botPaused}
-          className="flex-1 h-9 rounded-full border px-3.5 text-xs outline-none disabled:opacity-50"
-          style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
+          placeholder={botPaused ? 'Bot pausado...' : 'Escribe como cliente...'}
+          hint={botPaused ? 'Reanuda el flujo para continuar' : 'Enter para enviar'}
         />
-        <button
-          type="submit"
-          disabled={botPaused || !inputText.trim()}
-          className="w-9 h-9 rounded-full inline-flex items-center justify-center cursor-pointer disabled:opacity-40 shrink-0"
-          style={{
-            backgroundColor: 'var(--brand-primary)',
-            color: 'var(--brand-primary-foreground)',
-          }}
-        >
-          <Send className="w-3.5 h-3.5" />
-        </button>
-      </form>
+      </div>
     </aside>
   );
 }

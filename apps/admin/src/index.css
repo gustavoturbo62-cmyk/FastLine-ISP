@@ -285,3 +285,73 @@ select.ui-select {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ─────────────── BoardUI Token Bridge (bound to FASTLINE multi-tenant CSS vars) ─────────────── */
+:root {
+  --bui-surface: var(--bg-surface);
+  --bui-surface-subtle: var(--bg-subtle);
+  --bui-border: var(--border-subtle);
+  --bui-border-strong: var(--border-strong);
+  --bui-text: var(--text-primary);
+  --bui-text-muted: var(--text-muted);
+  --bui-accent: var(--brand-accent);
+  --bui-accent-soft: var(--md3-accent-container);
+  --bui-danger: var(--brand-danger);
+  --bui-danger-soft: var(--md3-danger-container);
+  --bui-success: #10b981;
+  --bui-warning: #f59e0b;
+  --bui-elevation: var(--md3-elevation-1);
+}
+
+.dark {
+  --bui-success: #34d399;
+  --bui-warning: #fbbf24;
+}
+
+@keyframes bui-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes bui-agent-band {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(200%);
+  }
+}
+
+.bui-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--bg-subtle) 25%,
+    color-mix(in srgb, var(--border-strong) 45%, var(--bg-subtle)) 50%,
+    var(--bg-subtle) 75%
+  );
+  background-size: 200% 100%;
+  animation: bui-shimmer 1.4s ease-in-out infinite;
+}
+
+.bui-agent-band {
+  position: relative;
+  overflow: hidden;
+}
+
+.bui-agent-band::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 55%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--brand-accent) 28%, transparent) 50%,
+    transparent 100%
+  );
+  animation: bui-agent-band 1.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}

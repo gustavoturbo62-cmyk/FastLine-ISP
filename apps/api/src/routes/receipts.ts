@@ -60,40 +60,85 @@ async function generateReceiptCode(tenantId: string | null): Promise<string> {
 
 receiptsRouter.get('/receipts', requirePermission('customers.read'), async (req, res) => {
   const customerId = typeof req.query.customerId === 'string' ? req.query.customerId.trim() : '';
+  const statusFilter =
+    typeof req.query.status === 'string' &&
+    RECEIPT_STATUSES.includes(req.query.status as (typeof RECEIPT_STATUSES)[number])
+      ? req.query.status
+      : '';
+  const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+  const sortDir = req.query.sortDir === 'asc' ? 'asc' : 'desc';
+  const hasPagination = req.query.page !== undefined || req.query.limit !== undefined;
+  const page = Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1);
+  const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit ?? '25'), 10) || 25));
   const tenantId = req.auth!.tenantId;
 
+  const where = {
+    ...(tenantId ? { tenantId } : {}),
+    ...(customerId ? { customerId } : {}),
+    ...(statusFilter ? { status: statusFilter } : {}),
+    ...(search
+      ? {
+          OR: [
+            { code: { contains: search, mode: 'insensitive' as const } },
+            { periodLabel: { contains: search, mode: 'insensitive' as const } },
+            { customer: { fullName: { contains: search, mode: 'insensitive' as const } } },
+          ],
+        }
+      : {}),
+  };
+
+  const include = {
+    customer: {
+      select: {
+        id: true,
+        code: true,
+        fullName: true,
+        documentType: true,
+        documentNumber: true,
+        email: true,
+        phone: true,
+        address: true,
+        city: true,
+        zone: true,
+      },
+    },
+    service: {
+      select: {
+        id: true,
+        name: true,
+        downloadMbps: true,
+        uploadMbps: true,
+        priceCents: true,
+        currency: true,
+      },
+    },
+  };
+
+  if (hasPagination) {
+    const [items, total] = await Promise.all([
+      prisma.receipt.findMany({
+        where,
+        orderBy: { issuedAt: sortDir },
+        skip: (page - 1) * limit,
+        take: limit,
+        include,
+      }),
+      prisma.receipt.count({ where }),
+    ]);
+
+    return sendOk(res, {
+      items,
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    });
+  }
+
   const items = await prisma.receipt.findMany({
-    where: {
-      ...(tenantId ? { tenantId } : {}),
-      ...(customerId ? { customerId } : {}),
-    },
-    orderBy: { issuedAt: 'desc' },
-    include: {
-      customer: {
-        select: {
-          id: true,
-          code: true,
-          fullName: true,
-          documentType: true,
-          documentNumber: true,
-          email: true,
-          phone: true,
-          address: true,
-          city: true,
-          zone: true,
-        },
-      },
-      service: {
-        select: {
-          id: true,
-          name: true,
-          downloadMbps: true,
-          uploadMbps: true,
-          priceCents: true,
-          currency: true,
-        },
-      },
-    },
+    where,
+    orderBy: { issuedAt: sortDir },
+    include,
   });
 
   return sendOk(res, items);

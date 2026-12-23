@@ -5,6 +5,7 @@ import { AuthProvider, useAuth } from './providers/AuthProvider.js';
 import { GlobalToastProvider } from './providers/GlobalToastProvider.js';
 import { ConfirmModalProvider } from './providers/ConfirmModalProvider.js';
 import { AdminShell } from './components/AdminShell.js';
+import { AttendanceGate } from './components/AttendanceGate.js';
 import { LoginPage } from './pages/LoginPage.js';
 import { CustomerPortalPage } from './pages/CustomerPortalPage.js';
 import { SetupWizardPage } from './pages/SetupWizardPage.js';
@@ -91,7 +92,9 @@ function AppRoutes() {
           ) : !user ? (
             <Navigate to="/login" replace />
           ) : user.role.slug === 'technician' ? (
-            <TechnicianAppPage />
+            <AttendanceGate>
+              <TechnicianAppPage />
+            </AttendanceGate>
           ) : (
             <Navigate to={getHomePath(user)} replace />
           )
@@ -147,9 +150,10 @@ function AppRoutes() {
           ) : user.accountType === 'customer' || user.role.slug === 'technician' ? (
             <Navigate to={getHomePath(user)} replace />
           ) : (
-            <AdminShell>
-              <Routes>
-                <Route path="/" element={<DashboardPage />} />
+            <AttendanceGate>
+              <AdminShell>
+                <Routes>
+                  <Route path="/" element={<DashboardPage />} />
                 <Route path="/customers" element={<CustomersPage />} />
                 <Route path="/services" element={<ServicesPage />} />
                 <Route path="/installations" element={<InstallationsPage />} />
@@ -159,8 +163,9 @@ function AppRoutes() {
                 <Route path="/rrhh" element={<HrAttendancePage />} />
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
-              </Routes>
-            </AdminShell>
+                </Routes>
+              </AdminShell>
+            </AttendanceGate>
           )
         }
       />

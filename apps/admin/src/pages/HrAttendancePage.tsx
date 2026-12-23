@@ -19,6 +19,8 @@ import {
 import { apiFetch } from '../lib/api.js';
 import { useToast } from '../providers/GlobalToastProvider.js';
 import { GlobalTabs, type GlobalTabItem } from '../components/GlobalTabs.js';
+import { GlobalDataTable, type TableColumn } from '../components/GlobalDataTable.js';
+import { AttendanceTab } from '../components/hr/AttendanceTab.js';
 import {
   StaffProfileDocumentView,
   type StaffHrProfileView,
@@ -233,22 +235,7 @@ export function HrAttendancePage() {
       </div>
 
       {activeTab === 'attendance' ? (
-        <div
-          className="rounded-3xl border p-12 text-center space-y-3"
-          style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
-        >
-          <span
-            className="w-12 h-12 mx-auto rounded-2xl flex items-center justify-center"
-            style={{ backgroundColor: 'var(--md3-accent-container)', color: 'var(--brand-accent)' }}
-          >
-            <CalendarClock className="w-6 h-6" />
-          </span>
-          <h2 className="text-sm font-bold">Módulo de Asistencias — Próximamente</h2>
-          <p className="text-xs max-w-md mx-auto" style={{ color: 'var(--text-muted)' }}>
-            Aquí podrás visualizar marcaciones diarias con GPS, tardanzas, permisos y cálculo
-            automático de horas extras conectadas al horario de cada colaborador.
-          </p>
-        </div>
+        <AttendanceTab />
       ) : (
         <div className="space-y-4">
           {/* Toolbar: Period + Search + Hide amounts */}
@@ -329,216 +316,290 @@ export function HrAttendancePage() {
             ))}
           </div>
 
-          {/* Area Filters */}
-          <div className="flex flex-wrap items-center justify-end gap-1.5">
-            {(
-              [
-                { id: 'ALL', label: `Todos (${areaCounts.ALL})` },
-                { id: 'CDS', label: `CDS (${areaCounts.CDS})` },
-                { id: 'ADM', label: `ADM (${areaCounts.ADM})` },
-                { id: 'VTAS', label: `VTAS (${areaCounts.VTAS})` },
-              ] as const
-            ).map((f) => {
-              const active = areaFilter === f.id;
-              return (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setAreaFilter(f.id)}
-                  className="h-8 px-3 rounded-full border text-[11px] font-semibold cursor-pointer transition-colors"
-                  style={{
-                    borderColor: active ? 'var(--brand-primary)' : 'var(--border-subtle)',
-                    backgroundColor: active ? 'var(--brand-primary)' : 'var(--bg-surface)',
-                    color: active ? 'var(--brand-primary-foreground)' : 'var(--text-muted)',
-                  }}
-                >
-                  {f.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Payroll Table */}
-          <div
-            className="rounded-3xl border overflow-hidden"
-            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
-          >
-            {loading ? (
-              <div className="py-16 flex items-center justify-center">
-                <Loader2 className="w-5 h-5 animate-spin opacity-60" />
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead
-                    className="border-b text-[10.5px] uppercase tracking-wider"
-                    style={{
-                      borderColor: 'var(--border-subtle)',
-                      backgroundColor: 'var(--bg-canvas)',
-                      color: 'var(--text-muted)',
-                    }}
-                  >
-                    <tr>
-                      <th className="text-left px-4 py-3 font-semibold">Colaborador / DNI</th>
-                      <th className="text-center px-3 py-3 font-semibold">Área</th>
-                      <th className="text-left px-3 py-3 font-semibold">Sist. Pensión</th>
-                      <th className="text-right px-3 py-3 font-semibold">Básico</th>
-                      <th className="text-center px-3 py-3 font-semibold">Jornada</th>
-                      <th className="text-right px-3 py-3 font-semibold">H. Extras</th>
-                      <th className="text-right px-3 py-3 font-semibold">Bono</th>
-                      <th className="text-right px-3 py-3 font-semibold">Dscto AFP/ONP</th>
-                      <th className="text-right px-3 py-3 font-semibold">Neto</th>
-                      <th className="text-right px-3 py-3 font-semibold">EsSalud 9%</th>
-                      <th className="text-center px-3 py-3 font-semibold">Estado</th>
-                      <th className="text-center px-3 py-3 font-semibold">Ficha</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
-                    {computed.length === 0 ? (
-                      <tr>
-                        <td colSpan={12} className="px-4 py-10 text-center" style={{ color: 'var(--text-muted)' }}>
-                          No se encontraron colaboradores para este filtro.
-                        </td>
-                      </tr>
-                    ) : (
-                      computed.map(({ row, base, hours, absences, overtime, bonus, pension, esSalud, net, status }) => {
-                        const am = AREA_META[row.profile.area] ?? AREA_META.ADM;
-                        return (
-                          <tr key={row.user.id} className="hover:bg-[var(--bg-canvas)] transition-colors">
-                            <td className="px-4 py-3">
-                              <button
-                                type="button"
-                                onClick={() => void openProfileModal(row)}
-                                className="text-left cursor-pointer group"
-                              >
-                                <div
-                                  className="font-bold group-hover:underline"
-                                  style={{ color: 'var(--text-primary)' }}
-                                >
-                                  {row.user.fullName}
-                                </div>
-                                <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
-                                  DNI: {row.profile.dni || '—'} · {row.profile.position || row.user.role.name}
-                                </div>
-                              </button>
-                            </td>
-                            <td className="px-3 py-3 text-center">
-                              <span
-                                className="px-2 py-0.5 rounded-md text-[10px] font-bold"
-                                style={{ backgroundColor: am.bg, color: am.color }}
-                              >
-                                {row.profile.area}
-                              </span>
-                            </td>
-                            <td className="px-3 py-3">
-                              <span
-                                className="px-2 py-0.5 rounded-md text-[10px] font-semibold whitespace-nowrap"
-                                style={{
-                                  backgroundColor: /onp/i.test(row.profile.pensionRegime)
-                                    ? '#D1FAE5'
-                                    : '#FEF3C7',
-                                  color: /onp/i.test(row.profile.pensionRegime)
-                                    ? '#047857'
-                                    : '#B45309',
-                                }}
-                              >
-                                {row.profile.pensionRegime.split('(')[0].trim()}
-                              </span>
-                            </td>
-                            <td className="px-3 py-3 text-right font-semibold tabular-nums whitespace-nowrap">
-                              {fmtMoney(base, hideAmounts)}
-                            </td>
-                            <td className="px-3 py-3 text-center tabular-nums">
-                              <div className="font-semibold">{hours}h</div>
-                              <div className={`text-[10px] ${absences > 0 ? 'text-rose-600 font-semibold' : ''}`} style={absences === 0 ? { color: 'var(--text-muted)' } : undefined}>
-                                {absences > 0 ? `${absences} faltas` : 'Sin faltas'}
-                              </div>
-                            </td>
-                            <td className="px-3 py-3 text-right tabular-nums text-indigo-600 whitespace-nowrap">
-                              +{fmtMoney(overtime, hideAmounts)}
-                            </td>
-                            <td className="px-3 py-3 text-right tabular-nums text-emerald-600 whitespace-nowrap">
-                              +{fmtMoney(bonus, hideAmounts)}
-                            </td>
-                            <td className="px-3 py-3 text-right tabular-nums text-rose-600 whitespace-nowrap">
-                              -{fmtMoney(pension, hideAmounts)}
-                            </td>
-                            <td className="px-3 py-3 text-right font-bold tabular-nums whitespace-nowrap">
-                              {fmtMoney(net, hideAmounts)}
-                            </td>
-                            <td className="px-3 py-3 text-right tabular-nums text-sky-700 whitespace-nowrap">
-                              {fmtMoney(esSalud, hideAmounts)}
-                            </td>
-                            <td className="px-3 py-3 text-center">
-                              <span
-                                className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold"
-                                style={{
-                                  backgroundColor: status === 'PAID' ? '#DCFCE7' : '#FEF3C7',
-                                  color: status === 'PAID' ? '#15803D' : '#B45309',
-                                }}
-                              >
-                                {status === 'PAID' ? 'Pagado' : 'Pendiente'}
-                              </span>
-                            </td>
-                            <td className="px-3 py-3 text-center">
-                              <button
-                                type="button"
-                                onClick={() => void openProfileModal(row)}
-                                className="h-7 px-2.5 rounded-full border text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer hover:border-[var(--brand-accent)]"
-                                style={{
-                                  borderColor: 'var(--border-subtle)',
-                                  backgroundColor: 'var(--md3-accent-container)',
-                                  color: 'var(--brand-accent)',
-                                }}
-                              >
-                                <QrCode className="w-3 h-3" />
-                                <span>Ficha / QR</span>
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                  {computed.length > 0 && (
-                    <tfoot
-                      className="border-t font-bold text-xs"
+          {/* Payroll Table (Global System Table) */}
+          <GlobalDataTable
+            rows={computed.map((item) => ({
+              id: item.row.user.id,
+              fullName: item.row.user.fullName,
+              dni: item.row.profile.dni || '',
+              position: item.row.profile.position || item.row.user.role.name,
+              area: item.row.profile.area,
+              pensionRegime: item.row.profile.pensionRegime,
+              base: item.base,
+              hours: item.hours,
+              absences: item.absences,
+              overtime: item.overtime,
+              bonus: item.bonus,
+              pension: item.pension,
+              net: item.net,
+              esSalud: item.esSalud,
+              status: item.status,
+              raw: item.row,
+            }))}
+            loading={loading}
+            emptyMessage="No se encontraron colaboradores para este filtro."
+            searchPlaceholder="Buscar por nombre, DNI, área o cargo..."
+            csvFilename={`planilla-${period}.csv`}
+            pageSize={10}
+            mobileVisibleFields={4}
+            toolbarFilters={
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'ALL', label: `Todos (${areaCounts.ALL})` },
+                    { id: 'CDS', label: `CDS (${areaCounts.CDS})` },
+                    { id: 'ADM', label: `ADM (${areaCounts.ADM})` },
+                    { id: 'VTAS', label: `VTAS (${areaCounts.VTAS})` },
+                  ] as const
+                ).map((f) => {
+                  const active = areaFilter === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setAreaFilter(f.id)}
+                      className="h-8 px-3 rounded-full border text-[11px] font-semibold cursor-pointer transition-colors"
                       style={{
-                        borderColor: 'var(--border-subtle)',
-                        backgroundColor: 'var(--bg-canvas)',
+                        borderColor: active ? 'var(--brand-primary)' : 'var(--border-subtle)',
+                        backgroundColor: active ? 'var(--brand-primary)' : 'var(--bg-surface)',
+                        color: active ? 'var(--brand-primary-foreground)' : 'var(--text-muted)',
                       }}
                     >
-                      <tr>
-                        <td colSpan={3} className="px-4 py-3">
-                          TOTALES ({computed.length} colaboradores)
-                        </td>
-                        <td className="px-3 py-3 text-right tabular-nums">
-                          {fmtMoney(totals.base, hideAmounts)}
-                        </td>
-                        <td className="px-3 py-3 text-center">—</td>
-                        <td className="px-3 py-3 text-right tabular-nums text-indigo-600">
-                          +{fmtMoney(totals.overtime, hideAmounts)}
-                        </td>
-                        <td className="px-3 py-3 text-right tabular-nums text-emerald-600">
-                          +{fmtMoney(totals.bonus, hideAmounts)}
-                        </td>
-                        <td className="px-3 py-3 text-right tabular-nums text-rose-600">
-                          -{fmtMoney(totals.pension, hideAmounts)}
-                        </td>
-                        <td className="px-3 py-3 text-right tabular-nums text-emerald-700">
-                          {fmtMoney(totals.net, hideAmounts)}
-                        </td>
-                        <td className="px-3 py-3 text-right tabular-nums text-sky-700">
-                          {fmtMoney(totals.esSalud, hideAmounts)}
-                        </td>
-                        <td colSpan={2} />
-                      </tr>
-                    </tfoot>
-                  )}
-                </table>
+                      {f.label}
+                    </button>
+                  );
+                })}
               </div>
-            )}
-          </div>
+            }
+            columns={
+              [
+                {
+                  key: 'fullName',
+                  label: 'Colaborador / DNI',
+                  sortable: true,
+                  csvValue: (r) => `${r.fullName} (${r.dni || '—'})`,
+                  render: (r) => (
+                    <button
+                      type="button"
+                      onClick={() => void openProfileModal(r.raw)}
+                      className="text-left cursor-pointer group"
+                    >
+                      <div className="font-bold group-hover:underline" style={{ color: 'var(--text-primary)' }}>
+                        {r.fullName}
+                      </div>
+                      <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
+                        DNI: {r.dni || '—'} · {r.position}
+                      </div>
+                    </button>
+                  ),
+                },
+                {
+                  key: 'area',
+                  label: 'Área',
+                  sortable: true,
+                  align: 'center',
+                  render: (r) => {
+                    const am = AREA_META[r.area] ?? AREA_META.ADM;
+                    return (
+                      <span
+                        className="px-2 py-0.5 rounded-md text-[10px] font-bold"
+                        style={{ backgroundColor: am.bg, color: am.color }}
+                      >
+                        {r.area}
+                      </span>
+                    );
+                  },
+                },
+                {
+                  key: 'pensionRegime',
+                  label: 'Sist. Pensión',
+                  sortable: true,
+                  csvValue: (r) => r.pensionRegime.split('(')[0].trim(),
+                  render: (r) => (
+                    <span
+                      className="px-2 py-0.5 rounded-md text-[10px] font-semibold whitespace-nowrap"
+                      style={{
+                        backgroundColor: /onp/i.test(r.pensionRegime) ? '#D1FAE5' : '#FEF3C7',
+                        color: /onp/i.test(r.pensionRegime) ? '#047857' : '#B45309',
+                      }}
+                    >
+                      {r.pensionRegime.split('(')[0].trim()}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'base',
+                  label: 'Básico',
+                  sortable: true,
+                  align: 'right',
+                  csvValue: (r) => String(r.base),
+                  render: (r) => (
+                    <span className="font-semibold tabular-nums whitespace-nowrap">
+                      {fmtMoney(r.base, hideAmounts)}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'hours',
+                  label: 'Jornada',
+                  sortable: true,
+                  align: 'center',
+                  csvValue: (r) => `${r.hours}h (${r.absences} faltas)`,
+                  render: (r) => (
+                    <div className="tabular-nums">
+                      <div className="font-semibold">{r.hours}h</div>
+                      <div
+                        className={`text-[10px] ${r.absences > 0 ? 'text-rose-600 font-semibold' : ''}`}
+                        style={r.absences === 0 ? { color: 'var(--text-muted)' } : undefined}
+                      >
+                        {r.absences > 0 ? `${r.absences} faltas` : 'Sin faltas'}
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'overtime',
+                  label: 'H. Extras',
+                  sortable: true,
+                  align: 'right',
+                  csvValue: (r) => String(r.overtime),
+                  render: (r) => (
+                    <span className="tabular-nums text-indigo-600 whitespace-nowrap">
+                      +{fmtMoney(r.overtime, hideAmounts)}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'bonus',
+                  label: 'Bono',
+                  sortable: true,
+                  align: 'right',
+                  csvValue: (r) => String(r.bonus),
+                  render: (r) => (
+                    <span className="tabular-nums text-emerald-600 whitespace-nowrap">
+                      +{fmtMoney(r.bonus, hideAmounts)}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'pension',
+                  label: 'Dscto AFP/ONP',
+                  sortable: true,
+                  align: 'right',
+                  csvValue: (r) => String(r.pension),
+                  render: (r) => (
+                    <span className="tabular-nums text-rose-600 whitespace-nowrap">
+                      -{fmtMoney(r.pension, hideAmounts)}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'net',
+                  label: 'Neto',
+                  sortable: true,
+                  align: 'right',
+                  csvValue: (r) => String(r.net),
+                  render: (r) => (
+                    <span className="font-bold tabular-nums whitespace-nowrap">
+                      {fmtMoney(r.net, hideAmounts)}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'esSalud',
+                  label: 'EsSalud 9%',
+                  sortable: true,
+                  align: 'right',
+                  csvValue: (r) => String(r.esSalud),
+                  render: (r) => (
+                    <span className="tabular-nums text-sky-700 whitespace-nowrap">
+                      {fmtMoney(r.esSalud, hideAmounts)}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'status',
+                  label: 'Estado',
+                  sortable: true,
+                  align: 'center',
+                  csvValue: (r) => (r.status === 'PAID' ? 'Pagado' : 'Pendiente'),
+                  render: (r) => (
+                    <span
+                      className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold"
+                      style={{
+                        backgroundColor: r.status === 'PAID' ? '#DCFCE7' : '#FEF3C7',
+                        color: r.status === 'PAID' ? '#15803D' : '#B45309',
+                      }}
+                    >
+                      {r.status === 'PAID' ? 'Pagado' : 'Pendiente'}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'actions',
+                  label: 'Ficha',
+                  align: 'center',
+                  csvValue: () => '',
+                  render: (r) => (
+                    <button
+                      type="button"
+                      onClick={() => void openProfileModal(r.raw)}
+                      className="h-7 px-2.5 rounded-full border text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer hover:border-[var(--brand-accent)]"
+                      style={{
+                        borderColor: 'var(--border-subtle)',
+                        backgroundColor: 'var(--md3-accent-container)',
+                        color: 'var(--brand-accent)',
+                      }}
+                    >
+                      <QrCode className="w-3 h-3" />
+                      <span>Ficha / QR</span>
+                    </button>
+                  ),
+                },
+              ] satisfies TableColumn<{
+                id: string;
+                fullName: string;
+                dni: string;
+                position: string;
+                area: string;
+                pensionRegime: string;
+                base: number;
+                hours: number;
+                absences: number;
+                overtime: number;
+                bonus: number;
+                pension: number;
+                net: number;
+                esSalud: number;
+                status: string;
+                raw: HrStaffRow;
+              }>[]
+            }
+          />
+
+          {/* Totals Summary Footer */}
+          {computed.length > 0 && (
+            <div
+              className="rounded-3xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+              style={{
+                borderColor: 'var(--border-subtle)',
+                backgroundColor: 'var(--bg-surface)',
+                boxShadow: 'var(--md3-elevation-1)',
+              }}
+            >
+              <span className="font-bold" style={{ color: 'var(--text-primary)' }}>
+                TOTALES ({computed.length} colaboradores)
+              </span>
+              <div className="flex flex-wrap items-center gap-4 tabular-nums font-semibold">
+                <span>Básico: {fmtMoney(totals.base, hideAmounts)}</span>
+                <span className="text-indigo-600">H. Extras: +{fmtMoney(totals.overtime, hideAmounts)}</span>
+                <span className="text-emerald-600">Bono: +{fmtMoney(totals.bonus, hideAmounts)}</span>
+                <span className="text-rose-600">AFP/ONP: -{fmtMoney(totals.pension, hideAmounts)}</span>
+                <span className="text-emerald-700 font-bold">Neto: {fmtMoney(totals.net, hideAmounts)}</span>
+                <span className="text-sky-700">EsSalud: {fmtMoney(totals.esSalud, hideAmounts)}</span>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
