@@ -331,10 +331,13 @@ updatesRouter.post('/apply', async (req, res) => {
       pushLog('Modo solo código: base de datos PostgreSQL intacta.');
     }
 
-    // 3.5 Install any new dependencies when package.json / lockfile changed
-    pushLog('Verificando dependencias (npm install)...');
-    await execFileAsync('npm', ['install', '--no-audit', '--no-fund'], {
+    // 3.5 Install ALL dependencies including devDependencies (needed for tsc/vite builds)
+    // Explicitly force --include=dev because PM2 runs with NODE_ENV=production
+    pushLog('Verificando dependencias (npm install --include=dev)...');
+    const buildEnv = { ...process.env, NODE_ENV: 'development' };
+    await execFileAsync('npm', ['install', '--include=dev', '--no-audit', '--no-fund'], {
       cwd: REPO_ROOT,
+      env: buildEnv,
       timeout: 180_000,
     });
 
@@ -342,6 +345,7 @@ updatesRouter.post('/apply', async (req, res) => {
     pushLog('Generando cliente Prisma (prisma:generate)...');
     await execFileAsync('npm', ['run', 'prisma:generate', '--workspace=@fastline/api'], {
       cwd: REPO_ROOT,
+      env: buildEnv,
       timeout: 120_000,
     });
 
@@ -349,6 +353,7 @@ updatesRouter.post('/apply', async (req, res) => {
     pushLog('Compilando paquetes de producción (npm run build)...');
     await execFileAsync('npm', ['run', 'build'], {
       cwd: REPO_ROOT,
+      env: buildEnv,
       timeout: 180_000,
     });
     pushLog('Compilación completada correctamente.');
