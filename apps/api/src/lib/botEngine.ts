@@ -193,6 +193,7 @@ async function emitBotReply(params: {
   botName: string;
   body: string;
   buttons?: Array<{ id: string; title: string }>;
+  listOptions?: Array<{ id: string; title: string; description?: string }>;
   cta?: { label: string; url: string } | null;
   template?: { id: string; body_parameters?: string[] } | null;
 }) {
@@ -239,8 +240,9 @@ async function emitBotReply(params: {
   if (params.contactPhone || params.octuviaConversationId) {
     await sendOctuviaMessage({
       to: params.contactPhone || '',
-      body: params.buttons && params.buttons.length > 3 ? savedBody : params.body,
-      buttons: params.buttons && params.buttons.length <= 3 ? params.buttons : undefined,
+      body: params.body,
+      buttons: params.buttons && params.buttons.length > 0 && params.buttons.length <= 3 ? params.buttons : undefined,
+      listOptions: params.listOptions,
       cta: params.cta ?? null,
       template: params.template ?? null,
       octuviaConversationId: params.octuviaConversationId ?? null,
@@ -434,6 +436,7 @@ export async function processInboundBotMessage(input: {
       }
 
       if (node.type === 'buttons' || node.type === 'list') {
+        const mapped = node.options.map((o) => ({ id: o.id, title: o.label }));
         await emitBotReply({
           conversationId: input.conversationId,
           tenantId: input.tenantId,
@@ -441,7 +444,8 @@ export async function processInboundBotMessage(input: {
           octuviaConversationId: input.octuviaConversationId,
           botName,
           body: bodyText || 'Elige una opción:',
-          buttons: node.options.map((o) => ({ id: o.id, title: o.label })),
+          buttons: node.type === 'buttons' ? mapped : undefined,
+          listOptions: node.type === 'list' ? mapped : undefined,
         });
         state.waitingNodeId = node.id;
         sessions.set(input.conversationId, state);

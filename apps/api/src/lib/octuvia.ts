@@ -20,6 +20,8 @@ export interface OctuviaOutboundPayload {
   mediaName?: string | null;
   cta?: { label: string; url: string } | null;
   buttons?: Array<{ id: string; title: string }>;
+  listButtonText?: string;
+  listOptions?: Array<{ id: string; title: string; description?: string }>;
   header?: string | null;
   footer?: string | null;
   template?: { id: string; body_parameters?: string[] } | null;
@@ -166,81 +168,41 @@ export async function sendOctuviaMessage(payload: OctuviaOutboundPayload): Promi
         ...(payload.footer ? { footer: payload.footer.slice(0, 60) } : {}),
         buttons: cleanButtons,
       };
-    } else if (payload.cta) {
-      const ctaAuthHeaders = {
-        'Content-Type': 'application/json',
-        ...buildAuthHeaders(conn.authType, conn.authHeaderName, token),
+    } else if (payload.listOptions && payload.listOptions.length > 0) {
+      // Exact Octuvia native interactive list schema (interactive.list.{button_text, sections})
+      bodyPayload.type = 'interactive';
+      bodyPayload.interactive = {
+        type: 'list',
+        ...(payload.header ? { header: payload.header.slice(0, 60) } : {}),
+        body: (payload.body || 'Selecciona una opción:').slice(0, 1024),
+        ...(payload.footer ? { footer: payload.footer.slice(0, 60) } : {}),
+        list: {
+          button_text: (payload.listButtonText || 'Ver opciones').slice(0, 20),
+          sections: [
+            {
+              title: 'Opciones',
+              rows: payload.listOptions.slice(0, 10).map((r, i) => ({
+                id: (r.id || `row_${i + 1}`).slice(0, 200),
+                title: (r.title || `Opción ${i + 1}`).slice(0, 24),
+                ...(r.description ? { description: r.description.slice(0, 72) } : {}),
+              })),
+            },
+          ],
+        },
       };
-      // Try Octuvia's flat interactive body shape first, then Meta's nested shape
-      const ctaPayloads: Record<string, unknown>[] = [
-        {
-          ...bodyPayload,
-          type: 'interactive',
-          interactive: {
-            type: 'cta_url',
-            body: payload.body,
-            ...(payload.footer ? { footer: payload.footer.slice(0, 60) } : {}),
-            action: {
-              name: 'cta_url',
-              parameters: {
-                display_text: payload.cta.label.slice(0, 20),
-                url: payload.cta.url,
-              },
-            },
-          },
+    } else if (payload.cta) {
+      // Exact Octuvia native CTA URL schema (interactive.cta_url.{display_text, url})
+      bodyPayload.type = 'interactive';
+      bodyPayload.interactive = {
+        type: 'cta_url',
+        ...(payload.header ? { header: payload.header.slice(0, 60) } : {}),
+        body: (payload.body || 'Toca el botón de abajo para continuar').slice(0, 1024),
+        ...(payload.footer ? { footer: payload.footer.slice(0, 60) } : {}),
+        cta_url: {
+          display_text: (payload.cta.label || 'Abrir enlace').trim().slice(0, 20) || 'Abrir enlace',
+          url: payload.cta.url,
         },
-        {
-          ...bodyPayload,
-          type: 'interactive',
-          interactive: {
-            type: 'cta_url',
-            body: { text: payload.body },
-            action: {
-              name: 'cta_url',
-              parameters: {
-                display_text: payload.cta.label.slice(0, 20),
-                url: payload.cta.url,
-              },
-            },
-          },
-        },
-      ];
-
-      for (const candidate of ctaPayloads) {
-        const ctaRes = await fetch(url, {
-          method: 'POST',
-          headers: ctaAuthHeaders,
-          body: JSON.stringify(candidate),
-          signal: AbortSignal.timeout(8000),
-        });
-        if (ctaRes.ok) return true;
-      }
-
-      // Octuvia v0.1.0 only documents interactive.type = "buttons" on WhatsApp.
-      // Send a clean interactive button (NO raw URL text printed in the message body).
-      const btnFallback = await fetch(url, {
-        method: 'POST',
-        headers: ctaAuthHeaders,
-        body: JSON.stringify({
-          ...(payload.octuviaConversationId
-            ? {}
-            : { ...(accountId ? { account_id: accountId } : {}), to }),
-          type: 'interactive',
-          interactive: {
-            type: 'buttons',
-            body: payload.body || 'Pulsa el botón para continuar:',
-            ...(payload.footer ? { footer: payload.footer.slice(0, 60) } : {}),
-            buttons: [
-              {
-                id: `cta_${payload.conversationId.slice(-8)}`,
-                title: (payload.cta.label || 'Continuar').slice(0, 20),
-              },
-            ],
-          },
-        }),
-        signal: AbortSignal.timeout(8000),
-      });
-      return btnFallback.ok;
+      };
     } else if (
       payload.mediaUrl &&
       ['image', 'video', 'audio', 'document', 'sticker'].includes(lowerType)
@@ -274,31 +236,8 @@ export async function sendOctuviaMessage(payload: OctuviaOutboundPayload): Promi
 
     if (res.ok) return true;
 
-    // Fallback: if interactive payload (e.g. cta_url or buttons) is rejected with 4xx,
-    // send a clean plain-text message so the customer always receives a reply.
-    if (res.status >= 400 && res.status < 500 && bodyPayload.type === 'interactive') {
-      const fallbackLines = [payload.body];
-      if (payload.buttons && payload.buttons.length > 0) {
-        payload.buttons.forEach((b, i) => fallbackLines.push(`${i + 1}. ${b.title}`));
-      }
-      if (payload.cta?.url) {
-        fallbackLines.push(`${payload.cta.label}: ${payload.cta.url}`);
-      }
-      const fallbackRes = await fetch(url, {
-        method: 'POST',
-        headers: authHeaders,
-        body: JSON.stringify({
-          ...(payload.octuviaConversationId
-            ? {}
-            : { ...(accountId ? { account_id: accountId } : {}), to }),
-          type: 'text',
-          text: { body: fallbackLines.join('\n'), preview_url: true },
-        }),
-        signal: AbortSignal.timeout(8000),
-      });
-      return fallbackRes.ok;
-    }
-
+    const errText = await res.text().catch(() => '');
+    console.error('[octuvia] sendOctuviaMessage failed:', res.status, errText.slice(0, 400));
     return false;
   } catch {
     return false;
