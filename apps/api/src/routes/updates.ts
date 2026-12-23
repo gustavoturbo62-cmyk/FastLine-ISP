@@ -338,6 +338,13 @@ updatesRouter.post('/apply', async (req, res) => {
       timeout: 180_000,
     });
 
+    // 3.6 Regenerate Prisma Client after npm install so @fastline/api tsc always has fresh types
+    pushLog('Generando cliente Prisma (prisma:generate)...');
+    await execFileAsync('npm', ['run', 'prisma:generate', '--workspace=@fastline/api'], {
+      cwd: REPO_ROOT,
+      timeout: 120_000,
+    });
+
     // 4. Rebuild production bundles
     pushLog('Compilando paquetes de producción (npm run build)...');
     await execFileAsync('npm', ['run', 'build'], {
