@@ -1,6 +1,7 @@
 import { MessageCircle } from 'lucide-react';
 import { useBranding } from '../providers/BrandingProvider.js';
 import { buildWhatsAppUrl } from '../lib/types.js';
+import { trackEvent } from '../lib/analytics.js';
 
 export function WhatsAppFloat() {
   const { company } = useBranding();
@@ -16,6 +17,7 @@ export function WhatsAppFloat() {
       href={url}
       target="_blank"
       rel="noopener noreferrer"
+      onClick={() => trackEvent('click_whatsapp', { location: 'float_button' })}
       aria-label="Contactar por WhatsApp"
       title="Escríbenos por WhatsApp"
       className="fixed bottom-5 right-5 z-30 h-12 px-4 rounded-full inline-flex items-center gap-2 text-sm font-medium text-white bg-emerald-600 hover:bg-emerald-500 transition-all active:scale-95"

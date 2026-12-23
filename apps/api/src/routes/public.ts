@@ -11,7 +11,7 @@ import {
 import { processInboundBotMessage } from '../lib/botEngine.js';
 import { decryptSecret } from '../lib/crypto.js';
 import { broadcastRealtimeEvent } from '../lib/realtime.js';
-import { resolveUploadPath } from '../lib/storage.js';
+import { resolveUploadPath, saveMediaDataUrl } from '../lib/storage.js';
 import { hashPassword } from '../lib/password.js';
 import { recordAudit } from '../lib/audit.js';
 import { sendError, sendOk } from '../lib/response.js';
@@ -559,6 +559,172 @@ publicRouter.post('/claims', async (req, res) => {
       500,
       'CLAIM_ERROR',
       err instanceof Error ? err.message : 'No se pudo registrar el reclamo.',
+    );
+  }
+});
+
+const paymentProofSchema = z.object({
+  receiptNumber: z.string().trim().min(1).max(60),
+  customerName: z.string().trim().min(2).max(120),
+  customerPhone: z.string().trim().max(30).optional(),
+  dni: z.string().trim().max(20).optional(),
+  amountLabel: z.string().trim().max(40).optional(),
+  method: z.string().trim().max(40).optional(),
+  note: z.string().trim().max(400).optional(),
+  fileDataUrl: z.string().min(30).max(8_000_000),
+  fileName: z.string().trim().max(120).optional(),
+  tenantSlug: z.string().trim().max(60).optional(),
+});
+
+publicRouter.post('/receipts/payment-proof', async (req, res) => {
+  const parsed = paymentProofSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return sendError(res, 400, 'VALIDATION_ERROR', 'Adjunta una imagen válida del comprobante.');
+  }
+
+  const d = parsed.data;
+  if (!/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(d.fileDataUrl)) {
+    return sendError(res, 400, 'INVALID_FILE', 'Solo se permiten imágenes PNG, JPG o WEBP.');
+  }
+
+  try {
+    const tenant = await resolvePublicTenant(d.tenantSlug || '');
+    const saved = saveMediaDataUrl({
+      dataUrl: d.fileDataUrl,
+      tenantId: tenant?.id ?? null,
+      nameHint: d.fileName || `comprobante-${d.receiptNumber}.png`,
+    });
+    if (!saved) {
+      return sendError(res, 400, 'UPLOAD_FAILED', 'No se pudo guardar el archivo del comprobante.');
+    }
+
+    const body = [
+      `💸 COMPROBANTE DE PAGO (WEB) · Recibo ${d.receiptNumber}`,
+      `• Cliente: ${d.customerName}`,
+      ...(d.dni ? [`• DNI: ${d.dni}`] : []),
+      ...(d.amountLabel ? [`• Monto: ${d.amountLabel}`] : []),
+      ...(d.method ? [`• Método: ${d.method}`] : []),
+      ...(d.note ? [`• Nota: ${d.note}`] : []),
+    ].join('\n');
+
+    const created = await prisma.conversation.create({
+      data: {
+        tenantId: tenant?.id ?? null,
+        contactName: d.customerName,
+        contactPhone: d.customerPhone || null,
+        channel: 'WEB',
+        status: 'OPEN',
+        unreadCount: 1,
+        lastMessage: `Comprobante de pago · Recibo ${d.receiptNumber}`,
+        lastMessageAt: new Date(),
+        messages: {
+          create: {
+            senderType: 'CUSTOMER',
+            senderName: d.customerName,
+            body,
+            messageType: 'IMAGE',
+            mediaUrl: saved.url,
+            mediaName: d.fileName || `comprobante-${d.receiptNumber}`,
+            isRead: false,
+          },
+        },
+      },
+      include: {
+        customer: { select: { id: true, code: true, fullName: true, phone: true, email: true } },
+      },
+    });
+
+    broadcastRealtimeEvent({
+      type: 'conversation.created',
+      tenantId: created.tenantId,
+      payload: created,
+    });
+
+    return sendOk(res, { id: created.id, mediaUrl: saved.url, received: true }, undefined, 201);
+  } catch (err) {
+    return sendError(
+      res,
+      500,
+      'PROOF_ERROR',
+      err instanceof Error ? err.message : 'No se pudo enviar el comprobante.',
+    );
+  }
+});
+
+const faultReportSchema = z.object({
+  fullName: z.string().trim().min(2, 'Ingresa tu nombre.').max(120),
+  phone: z.string().trim().min(7, 'Ingresa tu teléfono o WhatsApp.').max(30),
+  dni: z.string().trim().max(20).optional(),
+  zone: z.string().trim().max(120).optional(),
+  issueType: z.string().trim().max(80).optional(),
+  description: z.string().trim().min(8, 'Describe brevemente el inconveniente.').max(1000),
+  tenantSlug: z.string().trim().max(60).optional(),
+});
+
+publicRouter.post('/faults', async (req, res) => {
+  const parsed = faultReportSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return sendError(
+      res,
+      400,
+      'VALIDATION_ERROR',
+      'Revisa los datos del reporte de avería.',
+      parsed.error.flatten().fieldErrors,
+    );
+  }
+
+  try {
+    const d = parsed.data;
+    const tenant = await resolvePublicTenant(d.tenantSlug || '');
+    const ticket = `AVR-${String(Date.now()).slice(-6)}`;
+    const body = [
+      `🛠️ REPORTE DE AVERÍA (WEB) · ${ticket}`,
+      `• Cliente: ${d.fullName}`,
+      `• Teléfono: ${d.phone}`,
+      ...(d.dni ? [`• DNI: ${d.dni}`] : []),
+      ...(d.zone ? [`• Zona: ${d.zone}`] : []),
+      ...(d.issueType ? [`• Tipo: ${d.issueType}`] : []),
+      `• Descripción: ${d.description}`,
+    ].join('\n');
+
+    const created = await prisma.conversation.create({
+      data: {
+        tenantId: tenant?.id ?? null,
+        contactName: `${d.fullName} (${ticket})`,
+        contactPhone: d.phone,
+        channel: 'WEB',
+        status: 'OPEN',
+        unreadCount: 1,
+        lastMessage: `Avería ${ticket}: ${d.description}`.slice(0, 220),
+        lastMessageAt: new Date(),
+        messages: {
+          create: {
+            senderType: 'CUSTOMER',
+            senderName: d.fullName,
+            body,
+            messageType: 'TEXT',
+            isRead: false,
+          },
+        },
+      },
+      include: {
+        customer: { select: { id: true, code: true, fullName: true, phone: true, email: true } },
+      },
+    });
+
+    broadcastRealtimeEvent({
+      type: 'conversation.created',
+      tenantId: created.tenantId,
+      payload: created,
+    });
+
+    return sendOk(res, { id: created.id, ticket, received: true }, undefined, 201);
+  } catch (err) {
+    return sendError(
+      res,
+      500,
+      'FAULT_ERROR',
+      err instanceof Error ? err.message : 'No se pudo registrar el reporte.',
     );
   }
 });

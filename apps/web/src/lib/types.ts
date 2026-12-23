@@ -37,6 +37,11 @@ export interface PublicSeo {
   schemaOrgPriceRange?: string;
   sitemapEnabled?: boolean;
   robotsTxt?: string;
+  promoEnabled?: boolean;
+  promoBadge?: string;
+  promoText?: string;
+  promoCtaLabel?: string;
+  promoCtaHref?: string;
 }
 
 export interface PublicAppearance {

@@ -30,6 +30,11 @@ interface SeoConfig {
   schemaOrgPriceRange: string;
   sitemapEnabled: boolean;
   robotsTxt: string;
+  promoEnabled: boolean;
+  promoBadge: string;
+  promoText: string;
+  promoCtaLabel: string;
+  promoCtaHref: string;
 }
 
 const DEFAULT_SEO: SeoConfig = {
@@ -54,6 +59,11 @@ const DEFAULT_SEO: SeoConfig = {
   schemaOrgPriceRange: '$$',
   sitemapEnabled: true,
   robotsTxt: '',
+  promoEnabled: false,
+  promoBadge: 'Oferta',
+  promoText: 'Instalación gratis en zonas nuevas de cobertura FTTH',
+  promoCtaLabel: 'Ver planes',
+  promoCtaHref: '#planes',
 };
 
 export function SeoSettingsSection() {
@@ -430,6 +440,57 @@ export function SeoSettingsSection() {
               </select>
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Promo / Installation Banner */}
+      <div
+        className="rounded-xl border p-6 space-y-4"
+        style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold">Aviso promocional en el frontend</h3>
+            <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+              Muestra una pill de oferta del mes en la portada (ej. "Instalación gratis en zonas nuevas").
+            </p>
+          </div>
+          <Md3Switch
+            checked={form.promoEnabled}
+            onChange={(checked) => setField('promoEnabled', checked)}
+            label="Mostrar aviso"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <GlobalInputField
+            label="Etiqueta corta"
+            placeholder="Ej. Oferta del mes"
+            value={form.promoBadge}
+            onChange={(val) => setField('promoBadge', val)}
+            styleOverride={appearance.inputStyle}
+          />
+          <GlobalInputField
+            label="Texto del aviso"
+            placeholder="Ej. Instalación gratis en zonas nuevas"
+            value={form.promoText}
+            onChange={(val) => setField('promoText', val)}
+            styleOverride={appearance.inputStyle}
+          />
+          <GlobalInputField
+            label="Texto del enlace (opcional)"
+            placeholder="Ej. Ver planes"
+            value={form.promoCtaLabel}
+            onChange={(val) => setField('promoCtaLabel', val)}
+            styleOverride={appearance.inputStyle}
+          />
+          <GlobalInputField
+            label="Enlace destino (opcional)"
+            placeholder="#planes"
+            value={form.promoCtaHref}
+            onChange={(val) => setField('promoCtaHref', val)}
+            styleOverride={appearance.inputStyle}
+          />
         </div>
       </div>
 

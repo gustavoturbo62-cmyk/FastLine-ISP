@@ -100,6 +100,8 @@ export function createApp() {
   app.use('/admin/api/v1/public/consulta', authLimiter);
   app.use('/admin/api/v1/public/leads', authLimiter);
   app.use('/admin/api/v1/public/claims', authLimiter);
+  app.use('/admin/api/v1/public/faults', authLimiter);
+  app.use('/admin/api/v1/public/receipts/payment-proof', authLimiter);
   app.use('/admin/api/v1/public/setup/complete', authLimiter);
 
   // Healthcheck with live PostgreSQL ping

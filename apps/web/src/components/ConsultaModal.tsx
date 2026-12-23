@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Orb } from 'orb-ui';
 import {
   AlertCircle,
+  CheckCircle2,
   ClipboardCheck,
   ExternalLink,
   FileSignature,
@@ -10,6 +11,7 @@ import {
   Loader2,
   Receipt,
   Search,
+  Upload,
   X,
 } from 'lucide-react';
 import {
@@ -20,6 +22,8 @@ import {
   type ConsultaResult,
 } from '../lib/types.js';
 import { useLockBodyScroll } from '../lib/useLockBodyScroll.js';
+import { useBranding } from '../providers/BrandingProvider.js';
+import { trackEvent } from '../lib/analytics.js';
 
 export type ConsultaTabMode = 'receipts' | 'contract' | 'installations';
 
@@ -38,6 +42,22 @@ const INSTALL_BADGES: Record<string, { label: string; color: string; bg: string 
   CANCELLED: { label: 'Cancelada', color: '#64748b', bg: 'color-mix(in srgb, #64748b 14%, transparent)' },
 };
 
+const INSTALL_STEPS = ['Solicitud', 'Factibilidad', 'Técnico', 'Activado'];
+
+function getInstallStepIndex(status: string): number {
+  switch (status) {
+    case 'SCHEDULED':
+      return 1;
+    case 'IN_PROGRESS':
+      return 2;
+    case 'COMPLETED':
+    case 'SIGNED':
+      return 3;
+    default:
+      return 0;
+  }
+}
+
 interface ConsultaModalProps {
   open: boolean;
   initialMode?: ConsultaTabMode;
@@ -50,8 +70,62 @@ export function ConsultaModal({ open, initialMode = 'receipts', onClose }: Consu
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ConsultaResult | null>(null);
+  const [uploadingId, setUploadingId] = useState<string | null>(null);
+  const [uploadedIds, setUploadedIds] = useState<Record<string, boolean>>({});
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const { tenantSlug } = useBranding();
   const adminUrl = getAdminBaseUrl();
+
+  const handleUploadProof = (rec: ConsultaResult['receipts'][number], file: File) => {
+    if (!result) return;
+    if (!/^image\/(png|jpeg|jpg|webp)$/i.test(file.type)) {
+      setUploadError('Solo se permiten imágenes PNG, JPG o WEBP.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setUploadError('La imagen debe pesar máximo 5 MB.');
+      return;
+    }
+
+    setUploadingId(rec.id);
+    setUploadError(null);
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const res = await fetch('/admin/api/v1/public/receipts/payment-proof', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            receiptNumber: rec.number,
+            customerName: result.customer.fullName,
+            customerPhone: result.customer.phone || undefined,
+            dni: result.customer.documentNumber || undefined,
+            amountLabel: formatMoney(rec.amountCents, rec.currency),
+            fileDataUrl: String(reader.result || ''),
+            fileName: file.name,
+            tenantSlug: tenantSlug || undefined,
+          }),
+        });
+        const json = await res.json().catch(() => null);
+        if (!res.ok || !json?.ok) {
+          setUploadError(json?.error?.message || 'No se pudo enviar el comprobante.');
+          return;
+        }
+        setUploadedIds((prev) => ({ ...prev, [rec.id]: true }));
+        trackEvent('upload_payment_proof', { receipt: rec.number });
+      } catch {
+        setUploadError('Error de conexión al subir el comprobante.');
+      } finally {
+        setUploadingId(null);
+      }
+    };
+    reader.onerror = () => {
+      setUploadingId(null);
+      setUploadError('No se pudo leer el archivo seleccionado.');
+    };
+    reader.readAsDataURL(file);
+  };
 
   useLockBodyScroll(open);
 
@@ -99,6 +173,7 @@ export function ConsultaModal({ open, initialMode = 'receipts', onClose }: Consu
         return;
       }
       setResult(json.data as ConsultaResult);
+      trackEvent('consult_dni', { mode });
     } catch {
       setError('No se pudo conectar con el servidor. Intenta nuevamente en unos segundos.');
     } finally {
@@ -385,6 +460,20 @@ export function ConsultaModal({ open, initialMode = 'receipts', onClose }: Consu
 
               {mode === 'receipts' && (
                 <div className="space-y-2.5">
+                  {uploadError && (
+                    <div
+                      role="alert"
+                      className="p-3 rounded-2xl border flex items-start gap-2 text-xs"
+                      style={{
+                        borderColor: 'color-mix(in srgb, var(--brand-danger) 30%, transparent)',
+                        backgroundColor: 'var(--md3-danger-container)',
+                        color: 'var(--brand-danger)',
+                      }}
+                    >
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{uploadError}</span>
+                    </div>
+                  )}
                   {result.receipts.length === 0 ? (
                     <p className="text-sm py-6 text-center" style={{ color: 'var(--text-muted)' }}>
                       No hay recibos registrados todavía.
@@ -396,48 +485,86 @@ export function ConsultaModal({ open, initialMode = 'receipts', onClose }: Consu
                         color: 'var(--text-muted)',
                         bg: 'var(--bg-subtle)',
                       };
+                      const canUpload = rec.status === 'PENDING' || rec.status === 'OVERDUE';
+                      const isUploaded = Boolean(uploadedIds[rec.id]);
+                      const isUploading = uploadingId === rec.id;
                       return (
                         <div
                           key={rec.id}
-                          className="rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                          className="rounded-2xl border p-4 flex flex-col gap-3"
                           style={{
                             borderColor: 'var(--border-subtle)',
                             backgroundColor: 'var(--bg-canvas)',
                           }}
                         >
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-mono-label text-sm font-semibold tabular-nums">
-                                {rec.number}
-                              </span>
-                              <span
-                                className="px-2.5 py-0.5 rounded-full text-[11px] font-medium"
-                                style={{ color: badge.color, backgroundColor: badge.bg }}
-                              >
-                                {badge.label}
-                              </span>
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono-label text-sm font-semibold tabular-nums">
+                                  {rec.number}
+                                </span>
+                                <span
+                                  className="px-2.5 py-0.5 rounded-full text-[11px] font-medium"
+                                  style={{ color: badge.color, backgroundColor: badge.bg }}
+                                >
+                                  {badge.label}
+                                </span>
+                              </div>
+                              <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+                                {rec.periodLabel || 'Periodo de servicio'} · {formatShortDate(rec.issuedAt)}
+                              </p>
                             </div>
-                            <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
-                              {rec.periodLabel || 'Periodo de servicio'} · {formatShortDate(rec.issuedAt)}
-                            </p>
-                          </div>
 
-                          <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
-                            <span className="text-base font-semibold tabular-nums">
-                              {formatMoney(rec.amountCents, rec.currency)}
-                            </span>
-                            {rec.shareToken && (
-                              <a
-                                href={`${adminUrl}/recibos/${rec.shareToken}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="h-9 px-3.5 rounded-full border inline-flex items-center gap-1.5 text-xs font-medium hover:bg-[var(--bg-subtle)] transition-colors"
-                                style={{ borderColor: 'var(--border-subtle)' }}
-                              >
-                                Ver
-                                <ExternalLink className="w-3.5 h-3.5" />
-                              </a>
-                            )}
+                            <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0 flex-wrap">
+                              <span className="text-base font-semibold tabular-nums">
+                                {formatMoney(rec.amountCents, rec.currency)}
+                              </span>
+                              {canUpload && !isUploaded && (
+                                <label
+                                  className="h-9 px-3.5 rounded-full border inline-flex items-center gap-1.5 text-xs font-medium hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
+                                  style={{
+                                    borderColor: 'var(--brand-accent)',
+                                    color: 'var(--brand-accent)',
+                                  }}
+                                >
+                                  {isUploading ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <Upload className="w-3.5 h-3.5" />
+                                  )}
+                                  {isUploading ? 'Subiendo...' : 'Subir pago'}
+                                  <input
+                                    type="file"
+                                    accept="image/png,image/jpeg,image/webp"
+                                    className="hidden"
+                                    disabled={isUploading}
+                                    onChange={(e) => {
+                                      const file = e.target.files?.[0];
+                                      if (file) handleUploadProof(rec, file);
+                                      e.target.value = '';
+                                    }}
+                                  />
+                                </label>
+                              )}
+                              {isUploaded && (
+                                <span className="h-9 px-3 rounded-full inline-flex items-center gap-1.5 text-xs font-medium bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  Enviado
+                                </span>
+                              )}
+                              {rec.shareToken && (
+                                <a
+                                  href={`${adminUrl}/recibos/${rec.shareToken}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="h-9 px-3.5 rounded-full border inline-flex items-center gap-1.5 text-xs font-medium hover:bg-[var(--bg-subtle)] transition-colors"
+                                  style={{ borderColor: 'var(--border-subtle)' }}
+                                >
+                                  Ver
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                </a>
+                              )}
+                            </div>
                           </div>
                         </div>
                       );
@@ -459,44 +586,72 @@ export function ConsultaModal({ open, initialMode = 'receipts', onClose }: Consu
                         color: 'var(--text-muted)',
                         bg: 'var(--bg-subtle)',
                       };
+                      const stepIdx = getInstallStepIndex(inst.status);
                       return (
                         <div
                           key={inst.id}
-                          className="rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                          className="rounded-2xl border p-4 space-y-4"
                           style={{
                             borderColor: 'var(--border-subtle)',
                             backgroundColor: 'var(--bg-canvas)',
                           }}
                         >
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-mono-label text-sm font-semibold">
-                                {inst.code || 'Acta técnica'}
-                              </span>
-                              <span
-                                className="px-2.5 py-0.5 rounded-full text-[11px] font-medium"
-                                style={{ color: badge.color, backgroundColor: badge.bg }}
-                              >
-                                {badge.label}
-                              </span>
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono-label text-sm font-semibold">
+                                  {inst.code || 'Acta técnica'}
+                                </span>
+                                <span
+                                  className="px-2.5 py-0.5 rounded-full text-[11px] font-medium"
+                                  style={{ color: badge.color, backgroundColor: badge.bg }}
+                                >
+                                  {badge.label}
+                                </span>
+                              </div>
+                              <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+                                {formatShortDate(inst.installedAt)}
+                                {inst.routerModel ? ` · Equipo: ${inst.routerModel}` : ''}
+                              </p>
                             </div>
-                            <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
-                              {formatShortDate(inst.installedAt)}
-                              {inst.routerModel ? ` · Equipo: ${inst.routerModel}` : ''}
-                            </p>
+
+                            {inst.shareToken && (
+                              <a
+                                href={`${adminUrl}/actas/${inst.shareToken}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="h-9 px-3.5 rounded-full border inline-flex items-center justify-center gap-1.5 text-xs font-medium hover:bg-[var(--bg-subtle)] transition-colors shrink-0"
+                                style={{ borderColor: 'var(--border-subtle)' }}
+                              >
+                                Ver acta
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
+                            )}
                           </div>
 
-                          {inst.shareToken && (
-                            <a
-                              href={`${adminUrl}/actas/${inst.shareToken}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="h-9 px-3.5 rounded-full border inline-flex items-center justify-center gap-1.5 text-xs font-medium hover:bg-[var(--bg-subtle)] transition-colors shrink-0"
-                              style={{ borderColor: 'var(--border-subtle)' }}
-                            >
-                              Ver acta
-                              <ExternalLink className="w-3.5 h-3.5" />
-                            </a>
+                          {/* 4-step visual installation tracker */}
+                          {inst.status !== 'CANCELLED' && (
+                            <div className="grid grid-cols-4 gap-2 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                              {INSTALL_STEPS.map((label, i) => {
+                                const done = i <= stepIdx;
+                                return (
+                                  <div key={label} className="space-y-1.5">
+                                    <div
+                                      className="h-1.5 rounded-full transition-colors"
+                                      style={{
+                                        backgroundColor: done ? 'var(--brand-accent)' : 'var(--bg-subtle)',
+                                      }}
+                                    />
+                                    <p
+                                      className="text-[10px] font-medium truncate"
+                                      style={{ color: done ? 'var(--text-primary)' : 'var(--text-muted)' }}
+                                    >
+                                      {label}
+                                    </p>
+                                  </div>
+                                );
+                              })}
+                            </div>
                           )}
                         </div>
                       );

@@ -797,6 +797,11 @@ const seoSettingsSchema = z.object({
   schemaOrgPriceRange: z.string().trim().max(30).optional().default('$$'),
   sitemapEnabled: z.boolean().optional().default(true),
   robotsTxt: z.string().max(4000).optional().default(''),
+  promoEnabled: z.boolean().optional().default(false),
+  promoBadge: z.string().trim().max(40).optional().default(''),
+  promoText: z.string().trim().max(180).optional().default(''),
+  promoCtaLabel: z.string().trim().max(40).optional().default(''),
+  promoCtaHref: z.string().trim().max(240).optional().default(''),
 });
 
 settingsRouter.get('/seo', requirePermission('settings.read'), async (req, res) => {

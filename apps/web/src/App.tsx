@@ -15,7 +15,9 @@ import { WhatsAppFloat } from './components/WhatsAppFloat.js';
 import { ConsultaModal, type ConsultaTabMode } from './components/ConsultaModal.js';
 import { InstallationRequestModal } from './components/InstallationRequestModal.js';
 import { LegalModal, type LegalTab } from './components/LegalModal.js';
+import { FaultReportModal } from './components/FaultReportModal.js';
 import { Reveal } from './components/Reveal.js';
+import { trackEvent } from './lib/analytics.js';
 
 export default function App() {
   const [consultaOpen, setConsultaOpen] = useState(false);
@@ -24,6 +26,7 @@ export default function App() {
   const [installPlan, setInstallPlan] = useState('');
   const [legalOpen, setLegalOpen] = useState(false);
   const [legalTab, setLegalTab] = useState<LegalTab>('claims');
+  const [faultOpen, setFaultOpen] = useState(false);
 
   const openConsulta = (mode: ConsultaTabMode = 'receipts') => {
     setConsultaMode(mode);
@@ -33,6 +36,7 @@ export default function App() {
   const openInstall = (planName = '') => {
     setInstallPlan(planName);
     setInstallOpen(true);
+    trackEvent('request_installation', { plan: planName || 'general' });
   };
 
   const openLegal = (tab: LegalTab) => {
@@ -61,7 +65,7 @@ export default function App() {
           <Reveal><PaymentMethodsSection /></Reveal>
           <Reveal><SelfServiceSection /></Reveal>
           <Reveal><TestimonialsSection /></Reveal>
-          <Reveal><FaqSection /></Reveal>
+          <Reveal><FaqSection onOpenFault={() => setFaultOpen(true)} /></Reveal>
         </main>
 
         <Footer
@@ -85,6 +89,7 @@ export default function App() {
           tab={legalTab}
           onClose={() => setLegalOpen(false)}
         />
+        <FaultReportModal open={faultOpen} onClose={() => setFaultOpen(false)} />
       </div>
     </BrandingProvider>
   );

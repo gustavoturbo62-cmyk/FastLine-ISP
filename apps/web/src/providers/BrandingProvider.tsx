@@ -133,6 +133,7 @@ const GOOGLE_FONT_MAP: Record<string, string> = {
 interface BrandingContextValue {
   company: PublicCompany;
   appearance: PublicAppearance;
+  seo: PublicSeo | null;
   catalog: PublicCatalog;
   loading: boolean;
   isDark: boolean;
@@ -238,6 +239,7 @@ function applyAppearanceTokens(
 export function BrandingProvider({ children }: { children: ReactNode }) {
   const [company, setCompany] = useState<PublicCompany>(DEFAULT_COMPANY);
   const [appearance, setAppearance] = useState<PublicAppearance>({});
+  const [seo, setSeo] = useState<PublicSeo | null>(null);
   const [catalog, setCatalog] = useState<PublicCatalog>(DEFAULT_CATALOG);
   const [loading, setLoading] = useState(true);
   const [isDark, setIsDark] = useState<boolean>(resolveInitialDark);
@@ -278,6 +280,7 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
               setLinkTag('apple-touch-icon', nextCompany.faviconUrl);
             }
           }
+          setSeo(nextSeo);
           applySeoHead(nextCompany, nextSeo);
           if (bootRes.data.appearance) {
             const app: PublicAppearance = bootRes.data.appearance;
@@ -363,6 +366,7 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
       value={{
         company,
         appearance,
+        seo,
         catalog,
         loading,
         isDark,

@@ -28,7 +28,7 @@ interface HeroSectionProps {
 }
 
 export function HeroSection({ onOpenConsulta }: HeroSectionProps) {
-  const { company } = useBranding();
+  const { company, seo } = useBranding();
 
   return (
     <section
@@ -63,6 +63,30 @@ export function HeroSection({ onOpenConsulta }: HeroSectionProps) {
       {/* Left-aligned clean editorial Hero copy */}
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-6 md:py-14">
         <div className="max-w-2xl">
+          {seo?.promoEnabled && seo.promoText?.trim() && (
+            <div className="animate-rise mb-4">
+              <a
+                href={seo.promoCtaHref?.trim() || '#planes'}
+                className="inline-flex items-center gap-2.5 pl-1.5 pr-4 py-1.5 rounded-full border backdrop-blur-md text-xs transition-transform hover:-translate-y-0.5"
+                style={{
+                  borderColor: 'color-mix(in srgb, #10b981 45%, rgba(255,255,255,0.2))',
+                  backgroundColor: 'rgba(16, 185, 129, 0.16)',
+                  color: '#ecfdf5',
+                }}
+              >
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-500 text-slate-950 font-semibold text-[10px] uppercase tracking-wider">
+                  {seo.promoBadge?.trim() || 'Oferta'}
+                </span>
+                <span className="font-medium">{seo.promoText}</span>
+                {seo.promoCtaLabel?.trim() && (
+                  <span className="underline underline-offset-2 opacity-90 hidden sm:inline">
+                    {seo.promoCtaLabel}
+                  </span>
+                )}
+              </a>
+            </div>
+          )}
+
           <div
             className="animate-rise inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border mb-6 font-mono-label text-[11px] uppercase tracking-wider backdrop-blur-md"
             style={{
