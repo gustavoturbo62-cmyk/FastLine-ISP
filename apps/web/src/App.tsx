@@ -64,7 +64,11 @@ export default function App() {
           <Reveal><FaqSection /></Reveal>
         </main>
 
-        <Footer onOpenLegal={openLegal} onOpenConsulta={openConsulta} />
+        <Footer
+          onOpenLegal={openLegal}
+          onOpenConsulta={openConsulta}
+          onRequestInstall={openInstall}
+        />
         <WhatsAppFloat />
         <ConsultaModal
           open={consultaOpen}

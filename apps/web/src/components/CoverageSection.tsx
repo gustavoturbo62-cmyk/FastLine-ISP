@@ -322,8 +322,12 @@ export function CoverageSection({ onRequestInstall }: CoverageSectionProps) {
             />
 
             <div
-              className="absolute bottom-4 left-4 right-4 sm:right-auto sm:max-w-sm rounded-2xl border px-4 py-3 glass-panel flex items-center gap-3"
-              style={{ boxShadow: 'var(--md3-elevation-2)' }}
+              className="absolute bottom-4 left-4 right-4 sm:right-auto sm:max-w-sm rounded-2xl border px-4 py-3 backdrop-blur-xl flex items-center gap-3"
+              style={{
+                borderColor: 'var(--border-subtle)',
+                backgroundColor: 'color-mix(in srgb, var(--bg-surface) 94%, transparent)',
+                boxShadow: 'var(--md3-elevation-2)',
+              }}
             >
               <span
                 className="w-9 h-9 rounded-xl inline-flex items-center justify-center shrink-0"

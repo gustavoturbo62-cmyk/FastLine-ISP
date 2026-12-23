@@ -170,6 +170,17 @@ function loadGoogleFont(fontFamily: string | undefined) {
   document.head.appendChild(link);
 }
 
+function getReadableForeground(hex: string | undefined): string {
+  if (!hex || !/^#?[0-9a-fA-F]{6}$/.test(hex.trim())) return '#ffffff';
+  const clean = hex.trim().replace('#', '');
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  const toLinear = (c: number) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const lum = 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+  return lum > 0.42 ? '#09090b' : '#ffffff';
+}
+
 function applyAppearanceTokens(
   appearance: PublicAppearance,
   isDark: boolean,
@@ -200,8 +211,14 @@ function applyAppearanceTokens(
     set('--brand-danger', appearance.lightDangerColor);
   }
 
-  if (accentOverride) {
-    root.style.setProperty('--brand-accent', accentOverride);
+  const activeAccent =
+    accentOverride || (isDark ? appearance.darkAccentColor : appearance.lightAccentColor);
+
+  if (activeAccent) {
+    root.style.setProperty('--brand-accent', activeAccent);
+    root.style.setProperty('--brand-accent-foreground', getReadableForeground(activeAccent));
+  } else {
+    root.style.setProperty('--brand-accent-foreground', isDark ? '#09090b' : '#ffffff');
   }
 
   if (appearance.borderRadius) {
