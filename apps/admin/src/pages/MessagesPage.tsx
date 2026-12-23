@@ -632,6 +632,8 @@ export function MessagesPage() {
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [stickerOpen, setStickerOpen] = useState(false);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const dragCounterRef = useRef(0);
   const [lightboxImage, setLightboxImage] = useState<{ url: string; name: string } | null>(null);
   const [attachment, setAttachment] = useState<PendingAttachment | null>(null);
   const [isRecording, setIsRecording] = useState(false);
@@ -844,6 +846,24 @@ export function MessagesPage() {
     }
     void loadMessages(activeId);
   }, [activeId, loadMessages]);
+
+  function handleDropFile(file?: File | null) {
+    if (!file || !activeConversation) return;
+    if (botEnabled && !activeConversation.botPausedBy) {
+      showToast({
+        variant: 'info',
+        title: 'Bot activo en este chat',
+        description: 'Toma el control primero para enviar archivos manualmente.',
+      });
+      return;
+    }
+    const detectedType: 'IMAGE' | 'VIDEO' | 'DOCUMENT' = file.type.startsWith('image/')
+      ? 'IMAGE'
+      : file.type.startsWith('video/')
+        ? 'VIDEO'
+        : 'DOCUMENT';
+    handleFilePicked(detectedType, file);
+  }
 
   function handleFilePicked(type: 'IMAGE' | 'VIDEO' | 'DOCUMENT', file?: File | null) {
     setAttachMenuOpen(false);
@@ -1707,7 +1727,36 @@ export function MessagesPage() {
 
         {/* Column 2: Chat Bubbles Thread & Composer (fullscreen over mobile navbar when active) */}
         <section
-          className={`${
+          onDragEnter={(e) => {
+            if (!activeConversation) return;
+            if (!e.dataTransfer.types.includes('Files')) return;
+            e.preventDefault();
+            e.stopPropagation();
+            dragCounterRef.current += 1;
+            setIsDraggingFile(true);
+          }}
+          onDragOver={(e) => {
+            if (!activeConversation) return;
+            if (!e.dataTransfer.types.includes('Files')) return;
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onDragLeave={(e) => {
+            if (!activeConversation) return;
+            e.preventDefault();
+            e.stopPropagation();
+            dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
+            if (dragCounterRef.current === 0) setIsDraggingFile(false);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dragCounterRef.current = 0;
+            setIsDraggingFile(false);
+            const dropped = e.dataTransfer.files?.[0];
+            if (dropped) handleDropFile(dropped);
+          }}
+          className={`relative ${
             showDetails && activeConversation
               ? 'lg:col-span-8 xl:col-span-6'
               : 'lg:col-span-8 xl:col-span-9'
@@ -1718,6 +1767,23 @@ export function MessagesPage() {
           }`}
           style={getChatSurfaceStyle(chatStyle, isDark)}
         >
+          {isDraggingFile && activeConversation && (
+            <div
+              className="pointer-events-none absolute inset-3 z-40 rounded-3xl border-2 border-dashed flex flex-col items-center justify-center gap-2 backdrop-blur-sm"
+              style={{
+                borderColor: 'var(--brand-accent)',
+                backgroundColor: 'color-mix(in srgb, var(--bg-surface) 88%, transparent)',
+              }}
+            >
+              <Paperclip className="w-8 h-8" style={{ color: 'var(--brand-accent)' }} />
+              <div className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+                Suelta aquí tu archivo
+              </div>
+              <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                Imágenes, videos o documentos (máx. 10 MB)
+              </div>
+            </div>
+          )}
           {!activeConversation ? (
             <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3">
               <div
