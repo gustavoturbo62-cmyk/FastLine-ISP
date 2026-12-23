@@ -5,6 +5,7 @@ import {
   Building2,
   CheckCircle2,
   Clock,
+  Copy,
   Eye,
   Layers,
   Loader2,
@@ -1660,49 +1661,201 @@ export function CustomersPage() {
               </div>
             )}
 
-            {/* Contact info */}
+            {/* Contact info (Modern Card) */}
             <div className="space-y-2.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+              <div
+                className="text-[11px] font-semibold uppercase tracking-wider"
+                style={{ color: 'var(--text-muted)' }}
+              >
                 Contacto
               </div>
               <div
-                className="rounded-2xl border divide-y"
+                className="rounded-3xl border p-2 space-y-1.5"
                 style={{
                   borderColor: 'var(--border-subtle)',
                   backgroundColor: 'var(--bg-canvas)',
                 }}
               >
-                <div className="p-3 flex items-center gap-3 min-w-0">
-                  <Phone className="w-4 h-4 shrink-0" style={{ color: 'var(--brand-accent)' }} />
-                  <div className="min-w-0">
-                    <div className="text-xs font-medium tabular-nums truncate">
-                      {selected.phone ?? 'Sin teléfono principal'}
-                    </div>
-                    {selected.secondaryPhone && (
-                      <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                        Alterno: {selected.secondaryPhone}
+                {/* Phone Row */}
+                <div
+                  className="p-2.5 rounded-2xl flex items-center justify-between gap-3 transition-colors"
+                  style={{ backgroundColor: 'var(--bg-surface)' }}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className="w-9 h-9 rounded-2xl flex items-center justify-center shrink-0"
+                      style={{
+                        backgroundColor: 'color-mix(in srgb, #10b981 13%, transparent)',
+                        color: '#059669',
+                      }}
+                    >
+                      <Phone className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div
+                        className="text-[10px] font-semibold uppercase tracking-wider"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        Teléfono
                       </div>
-                    )}
-                  </div>
-                </div>
-                <div className="p-3 flex items-center gap-3 min-w-0">
-                  <Mail className="w-4 h-4 shrink-0" style={{ color: 'var(--brand-accent)' }} />
-                  <div className="text-xs font-medium truncate">
-                    {selected.email ?? 'Sin correo registrado'}
-                  </div>
-                </div>
-                <div className="p-3 flex items-start gap-3 min-w-0">
-                  <MapPin className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--brand-accent)' }} />
-                  <div className="min-w-0 text-xs">
-                    <div className="font-medium break-words">
-                      {selected.address ?? 'Sin dirección registrada'}
-                    </div>
-                    {(selected.city || selected.zone) && (
-                      <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                        {[selected.zone, selected.city].filter(Boolean).join(' · ')}
+                      <div className="text-xs font-semibold tabular-nums truncate">
+                        {selected.phone ?? 'Sin teléfono principal'}
                       </div>
-                    )}
+                      {selected.secondaryPhone && (
+                        <div
+                          className="text-[10.5px] tabular-nums"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          Alterno: {selected.secondaryPhone}
+                        </div>
+                      )}
+                    </div>
                   </div>
+                  {selected.phone && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(selected.phone || '');
+                          showToast({ variant: 'success', title: 'Teléfono copiado' });
+                        }}
+                        title="Copiar teléfono"
+                        className="h-8 w-8 rounded-full border inline-flex items-center justify-center cursor-pointer hover:border-[var(--brand-accent)] transition-colors"
+                        style={{
+                          borderColor: 'var(--border-subtle)',
+                          backgroundColor: 'var(--bg-canvas)',
+                        }}
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                      <a
+                        href={`tel:${selected.phone.replace(/\s+/g, '')}`}
+                        title="Llamar"
+                        className="h-8 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 transition-opacity hover:opacity-90"
+                        style={{
+                          backgroundColor: 'color-mix(in srgb, #10b981 14%, transparent)',
+                          color: '#059669',
+                        }}
+                      >
+                        <Phone className="w-3 h-3" />
+                        <span>Llamar</span>
+                      </a>
+                    </div>
+                  )}
+                </div>
+
+                {/* Email Row */}
+                <div
+                  className="p-2.5 rounded-2xl flex items-center justify-between gap-3 transition-colors"
+                  style={{ backgroundColor: 'var(--bg-surface)' }}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className="w-9 h-9 rounded-2xl flex items-center justify-center shrink-0"
+                      style={{
+                        backgroundColor: 'color-mix(in srgb, var(--brand-accent) 13%, transparent)',
+                        color: 'var(--brand-accent)',
+                      }}
+                    >
+                      <Mail className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div
+                        className="text-[10px] font-semibold uppercase tracking-wider"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        Correo electrónico
+                      </div>
+                      <div className="text-xs font-semibold truncate">
+                        {selected.email ?? 'Sin correo registrado'}
+                      </div>
+                    </div>
+                  </div>
+                  {selected.email && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(selected.email || '');
+                          showToast({ variant: 'success', title: 'Correo copiado' });
+                        }}
+                        title="Copiar correo"
+                        className="h-8 w-8 rounded-full border inline-flex items-center justify-center cursor-pointer hover:border-[var(--brand-accent)] transition-colors"
+                        style={{
+                          borderColor: 'var(--border-subtle)',
+                          backgroundColor: 'var(--bg-canvas)',
+                        }}
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                      <a
+                        href={`mailto:${selected.email}`}
+                        title="Enviar correo"
+                        className="h-8 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 transition-opacity hover:opacity-90"
+                        style={{
+                          backgroundColor: 'var(--md3-accent-container)',
+                          color: 'var(--brand-accent)',
+                        }}
+                      >
+                        <Mail className="w-3 h-3" />
+                        <span>Enviar</span>
+                      </a>
+                    </div>
+                  )}
+                </div>
+
+                {/* Address Row */}
+                <div
+                  className="p-2.5 rounded-2xl flex items-start justify-between gap-3 transition-colors"
+                  style={{ backgroundColor: 'var(--bg-surface)' }}
+                >
+                  <div className="flex items-start gap-3 min-w-0">
+                    <span
+                      className="w-9 h-9 rounded-2xl flex items-center justify-center shrink-0"
+                      style={{
+                        backgroundColor: 'color-mix(in srgb, #f59e0b 14%, transparent)',
+                        color: '#b45309',
+                      }}
+                    >
+                      <MapPin className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div
+                        className="text-[10px] font-semibold uppercase tracking-wider"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        Dirección
+                      </div>
+                      <div className="text-xs font-semibold break-words leading-snug">
+                        {selected.address ?? 'Sin dirección registrada'}
+                      </div>
+                      {(selected.city || selected.zone) && (
+                        <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                          {[selected.zone, selected.city].filter(Boolean).join(' · ')}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  {selected.address && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const full = [selected.address, selected.zone, selected.city]
+                          .filter(Boolean)
+                          .join(', ');
+                        void navigator.clipboard.writeText(full);
+                        showToast({ variant: 'success', title: 'Dirección copiada' });
+                      }}
+                      title="Copiar dirección"
+                      className="h-8 w-8 rounded-full border inline-flex items-center justify-center cursor-pointer shrink-0 hover:border-[var(--brand-accent)] transition-colors"
+                      style={{
+                        borderColor: 'var(--border-subtle)',
+                        backgroundColor: 'var(--bg-canvas)',
+                      }}
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

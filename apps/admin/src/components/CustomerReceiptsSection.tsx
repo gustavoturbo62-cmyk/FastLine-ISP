@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  CheckCircle2,
   Copy,
   ExternalLink,
   Eye,
@@ -30,22 +29,50 @@ interface DraftLine {
   unitPriceSoles: string;
 }
 
-const STATUS_META: Record<string, { label: string; color: string; bg: string }> = {
-  PAID: { label: 'Pagado', color: '#059669', bg: 'color-mix(in srgb, #059669 14%, transparent)' },
-  PENDING: { label: 'Pendiente', color: '#d97706', bg: 'color-mix(in srgb, #d97706 14%, transparent)' },
-  OVERDUE: { label: 'Vencido', color: '#dc2626', bg: 'color-mix(in srgb, #dc2626 14%, transparent)' },
-  VOID: { label: 'Anulado', color: '#6b7280', bg: 'color-mix(in srgb, #6b7280 14%, transparent)' },
+type ReceiptStatus = 'PENDING' | 'PAID' | 'OVERDUE' | 'VOID';
+
+const STATUS_META: Record<ReceiptStatus, { label: string; color: string; bg: string; border: string }> = {
+  PENDING: {
+    label: 'Pendiente',
+    color: '#b45309',
+    bg: 'color-mix(in srgb, #d97706 14%, transparent)',
+    border: 'color-mix(in srgb, #d97706 40%, transparent)',
+  },
+  PAID: {
+    label: 'Pagado',
+    color: '#059669',
+    bg: 'color-mix(in srgb, #059669 14%, transparent)',
+    border: 'color-mix(in srgb, #059669 40%, transparent)',
+  },
+  OVERDUE: {
+    label: 'Vencido',
+    color: '#dc2626',
+    bg: 'color-mix(in srgb, #dc2626 14%, transparent)',
+    border: 'color-mix(in srgb, #dc2626 40%, transparent)',
+  },
+  VOID: {
+    label: 'Anulado',
+    color: '#4b5563',
+    bg: 'color-mix(in srgb, #6b7280 14%, transparent)',
+    border: 'color-mix(in srgb, #6b7280 38%, transparent)',
+  },
 };
 
-function defaultPeriodLabel() {
+const RECEIPT_STATUS_ORDER: ReceiptStatus[] = ['PENDING', 'PAID', 'OVERDUE', 'VOID'];
+
+function monthOffsetLabel(offsetMonths: number) {
   try {
-    const label = new Intl.DateTimeFormat('es-PE', { month: 'long', year: 'numeric' }).format(
-      new Date(),
-    );
+    const d = new Date();
+    d.setMonth(d.getMonth() + offsetMonths);
+    const label = new Intl.DateTimeFormat('es-PE', { month: 'long', year: 'numeric' }).format(d);
     return label.charAt(0).toUpperCase() + label.slice(1);
   } catch {
     return 'Periodo actual';
   }
+}
+
+function defaultPeriodLabel() {
+  return monthOffsetLabel(0);
 }
 
 function defaultDueDate() {
@@ -63,6 +90,7 @@ export function CustomerReceiptsSection({ customer }: { customer: CustomerItem }
   const [loading, setLoading] = useState(true);
   const [builderOpen, setBuilderOpen] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [viewing, setViewing] = useState<ReceiptRecord | null>(null);
 
   const defaultAmount = customer.service?.priceCents
@@ -166,24 +194,29 @@ export function CustomerReceiptsSection({ customer }: { customer: CustomerItem }
     }
   }
 
-  async function handleMarkPaid(r: ReceiptRecord) {
-    const nextStatus = r.status === 'PAID' ? 'PENDING' : 'PAID';
-    const res = await apiFetch<ReceiptRecord>(`/admin/api/v1/receipts/${r.id}/status`, {
-      method: 'PATCH',
-      body: JSON.stringify({ status: nextStatus }),
-    });
-    if (res.ok) {
-      setReceipts((prev) =>
-        prev.map((row) =>
-          row.id === r.id ? { ...row, status: nextStatus, paidAt: res.data.paidAt } : row,
-        ),
-      );
-      showToast({
-        variant: 'success',
-        title: nextStatus === 'PAID' ? 'Recibo marcado como pagado' : 'Recibo marcado como pendiente',
+  async function handleStatusChange(r: ReceiptRecord, nextStatus: ReceiptStatus) {
+    if (r.status === nextStatus) return;
+    setUpdatingId(r.id);
+    try {
+      const res = await apiFetch<ReceiptRecord>(`/admin/api/v1/receipts/${r.id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: nextStatus }),
       });
-    } else {
-      showToast({ variant: 'error', title: 'Error', description: res.error.message });
+      if (res.ok) {
+        setReceipts((prev) =>
+          prev.map((row) =>
+            row.id === r.id ? { ...row, status: nextStatus, paidAt: res.data.paidAt } : row,
+          ),
+        );
+        showToast({
+          variant: 'success',
+          title: `${r.code} → ${STATUS_META[nextStatus].label}`,
+        });
+      } else {
+        showToast({ variant: 'error', title: 'Error', description: res.error.message });
+      }
+    } finally {
+      setUpdatingId(null);
     }
   }
 
@@ -237,35 +270,64 @@ export function CustomerReceiptsSection({ customer }: { customer: CustomerItem }
           onClick={() => setBuilderOpen((v) => !v)}
           className="h-9 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all active:scale-95"
           style={{
-            backgroundColor: 'var(--brand-primary)',
-            color: 'var(--brand-primary-foreground)',
+            backgroundColor: builderOpen ? 'var(--bg-canvas)' : 'var(--brand-primary)',
+            color: builderOpen ? 'var(--text-primary)' : 'var(--brand-primary-foreground)',
+            border: builderOpen ? '1px solid var(--border-subtle)' : 'none',
           }}
         >
-          <Plus className="w-3.5 h-3.5" />
-          <span>{builderOpen ? 'Cerrar constructor' : 'Emitir recibo'}</span>
+          {builderOpen ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+          <span>{builderOpen ? 'Cerrar' : 'Emitir recibo'}</span>
         </button>
       </div>
 
       {builderOpen && (
         <form
           onSubmit={handleEmit}
-          className="rounded-2xl border p-4 space-y-3.5"
+          className="rounded-3xl border p-4 space-y-4"
           style={{
             borderColor: 'var(--border-subtle)',
             backgroundColor: 'var(--bg-canvas)',
           }}
         >
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="space-y-1">
-              <label className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                Periodo
-              </label>
+          <div className="space-y-3">
+            {/* Periodo: full-width so month name never clips */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[11px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+                  Periodo de facturación
+                </label>
+                <div className="flex items-center gap-1">
+                  {[
+                    { label: 'Mes actual', offset: 0 },
+                    { label: 'Próximo mes', offset: 1 },
+                  ].map((opt) => {
+                    const val = monthOffsetLabel(opt.offset);
+                    const active = periodLabel === val;
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        onClick={() => setPeriodLabel(val)}
+                        className="px-2 py-0.5 rounded-full text-[10px] font-semibold border cursor-pointer transition-colors"
+                        style={{
+                          borderColor: active ? 'var(--brand-accent)' : 'var(--border-subtle)',
+                          backgroundColor: active ? 'var(--md3-accent-container)' : 'var(--bg-surface)',
+                          color: active ? 'var(--brand-accent)' : 'var(--text-muted)',
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
               <input
                 type="text"
                 required
                 value={periodLabel}
                 onChange={(e) => setPeriodLabel(e.target.value)}
-                className="w-full h-9 px-3 rounded-full border text-xs outline-none focus:border-[var(--brand-accent)]"
+                placeholder="Ej: Diciembre de 2026"
+                className="w-full h-10 px-4 rounded-2xl border text-xs font-medium outline-none focus:border-[var(--brand-accent)]"
                 style={{
                   backgroundColor: 'var(--bg-surface)',
                   borderColor: 'var(--border-subtle)',
@@ -273,118 +335,148 @@ export function CustomerReceiptsSection({ customer }: { customer: CustomerItem }
               />
             </div>
 
-            <div className="space-y-1">
-              <label className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                Vencimiento
-              </label>
-              <input
-                type="date"
-                required
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-                className="w-full h-9 px-3 rounded-full border text-xs outline-none focus:border-[var(--brand-accent)]"
-                style={{
-                  backgroundColor: 'var(--bg-surface)',
-                  borderColor: 'var(--border-subtle)',
-                }}
-              />
-            </div>
+            {/* Vencimiento & IGV side by side with plenty of room */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-semibold block" style={{ color: 'var(--text-muted)' }}>
+                  Fecha de vencimiento
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={dueDate}
+                  onChange={(e) => setDueDate(e.target.value)}
+                  className="w-full h-10 px-3.5 rounded-2xl border text-xs font-medium outline-none focus:border-[var(--brand-accent)]"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                />
+              </div>
 
-            <div className="space-y-1">
-              <label className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                IGV (%)
-              </label>
-              <input
-                type="number"
-                min={0}
-                max={30}
-                value={igvRate}
-                onChange={(e) => setIgvRate(Math.max(0, Math.min(30, Number(e.target.value) || 0)))}
-                className="w-full h-9 px-3 rounded-full border text-xs font-mono tabular-nums outline-none focus:border-[var(--brand-accent)]"
-                style={{
-                  backgroundColor: 'var(--bg-surface)',
-                  borderColor: 'var(--border-subtle)',
-                }}
-              />
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-semibold block" style={{ color: 'var(--text-muted)' }}>
+                  IGV (%)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={30}
+                  value={igvRate}
+                  onChange={(e) => setIgvRate(Math.max(0, Math.min(30, Number(e.target.value) || 0)))}
+                  className="w-full h-10 px-3.5 rounded-2xl border text-xs font-mono font-semibold tabular-nums outline-none focus:border-[var(--brand-accent)]"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                />
+              </div>
             </div>
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                Conceptos (precios con IGV incluido)
+              <span className="text-[11px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+                Conceptos (precio con IGV incluido)
               </span>
               <button
                 type="button"
                 onClick={() =>
                   setLines((prev) => [...prev, { description: '', quantity: 1, unitPriceSoles: '0.00' }])
                 }
-                className="text-[11px] font-semibold cursor-pointer"
+                className="text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer hover:underline"
                 style={{ color: 'var(--brand-accent)' }}
               >
-                + Agregar línea
+                <Plus className="w-3 h-3" />
+                <span>Agregar concepto</span>
               </button>
             </div>
 
             {lines.map((line, idx) => (
-              <div key={idx} className="grid grid-cols-12 gap-2 items-center">
-                <input
-                  type="text"
-                  placeholder="Descripción del cargo"
-                  value={line.description}
-                  onChange={(e) =>
-                    setLines((prev) =>
-                      prev.map((row, i) => (i === idx ? { ...row, description: e.target.value } : row)),
-                    )
-                  }
-                  className="col-span-6 h-9 px-3 rounded-full border text-xs outline-none focus:border-[var(--brand-accent)]"
-                  style={{
-                    backgroundColor: 'var(--bg-surface)',
-                    borderColor: 'var(--border-subtle)',
-                  }}
-                />
-                <input
-                  type="number"
-                  min={1}
-                  value={line.quantity}
-                  onChange={(e) =>
-                    setLines((prev) =>
-                      prev.map((row, i) =>
-                        i === idx ? { ...row, quantity: Math.max(1, Number(e.target.value) || 1) } : row,
-                      ),
-                    )
-                  }
-                  className="col-span-2 h-9 px-2.5 rounded-full border text-xs font-mono text-center tabular-nums outline-none"
-                  style={{
-                    backgroundColor: 'var(--bg-surface)',
-                    borderColor: 'var(--border-subtle)',
-                  }}
-                />
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={line.unitPriceSoles}
-                  onChange={(e) =>
-                    setLines((prev) =>
-                      prev.map((row, i) => (i === idx ? { ...row, unitPriceSoles: e.target.value } : row)),
-                    )
-                  }
-                  className="col-span-3 h-9 px-2.5 rounded-full border text-xs font-mono text-right tabular-nums outline-none"
-                  style={{
-                    backgroundColor: 'var(--bg-surface)',
-                    borderColor: 'var(--border-subtle)',
-                  }}
-                />
-                <button
-                  type="button"
-                  disabled={lines.length <= 1}
-                  onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
-                  className="col-span-1 h-9 flex items-center justify-center rounded-full opacity-60 hover:opacity-100 disabled:opacity-20 cursor-pointer"
-                  aria-label="Quitar línea"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+              <div
+                key={idx}
+                className="rounded-2xl border p-2.5 space-y-2"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  backgroundColor: 'var(--bg-surface)',
+                }}
+              >
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    placeholder="Descripción del cargo o plan"
+                    value={line.description}
+                    onChange={(e) =>
+                      setLines((prev) =>
+                        prev.map((row, i) => (i === idx ? { ...row, description: e.target.value } : row)),
+                      )
+                    }
+                    className="flex-1 h-9 px-3 rounded-xl border text-xs font-medium outline-none focus:border-[var(--brand-accent)]"
+                    style={{
+                      backgroundColor: 'var(--bg-canvas)',
+                      borderColor: 'var(--border-subtle)',
+                    }}
+                  />
+                  {lines.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
+                      className="w-8 h-8 rounded-full inline-flex items-center justify-center cursor-pointer shrink-0"
+                      style={{
+                        backgroundColor: 'color-mix(in srgb, var(--brand-danger) 10%, transparent)',
+                        color: 'var(--brand-danger)',
+                      }}
+                      aria-label="Quitar línea"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10.5px] shrink-0" style={{ color: 'var(--text-muted)' }}>
+                      Cant.
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      value={line.quantity}
+                      onChange={(e) =>
+                        setLines((prev) =>
+                          prev.map((row, i) =>
+                            i === idx ? { ...row, quantity: Math.max(1, Number(e.target.value) || 1) } : row,
+                          ),
+                        )
+                      }
+                      className="w-full h-8 px-2.5 rounded-xl border text-xs font-mono text-center tabular-nums outline-none"
+                      style={{
+                        backgroundColor: 'var(--bg-canvas)',
+                        borderColor: 'var(--border-subtle)',
+                      }}
+                    />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10.5px] shrink-0" style={{ color: 'var(--text-muted)' }}>
+                      Monto
+                    </span>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={line.unitPriceSoles}
+                      onChange={(e) =>
+                        setLines((prev) =>
+                          prev.map((row, i) => (i === idx ? { ...row, unitPriceSoles: e.target.value } : row)),
+                        )
+                      }
+                      className="w-full h-8 px-2.5 rounded-xl border text-xs font-mono font-semibold text-right tabular-nums outline-none"
+                      style={{
+                        backgroundColor: 'var(--bg-canvas)',
+                        borderColor: 'var(--border-subtle)',
+                      }}
+                    />
+                  </div>
+                </div>
               </div>
             ))}
           </div>
@@ -394,30 +486,35 @@ export function CustomerReceiptsSection({ customer }: { customer: CustomerItem }
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Observaciones opcionales..."
-            className="w-full h-9 px-3 rounded-full border text-xs outline-none focus:border-[var(--brand-accent)]"
+            className="w-full h-10 px-4 rounded-2xl border text-xs outline-none focus:border-[var(--brand-accent)]"
             style={{
               backgroundColor: 'var(--bg-surface)',
               borderColor: 'var(--border-subtle)',
             }}
           />
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-            <div className="text-[11px] space-x-3 tabular-nums" style={{ color: 'var(--text-muted)' }}>
-              <span>
+          <div
+            className="rounded-2xl border p-3 flex flex-wrap items-center justify-between gap-3"
+            style={{
+              borderColor: 'var(--border-subtle)',
+              backgroundColor: 'var(--bg-surface)',
+            }}
+          >
+            <div className="space-y-0.5 tabular-nums">
+              <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
                 Base: <strong>{formatReceiptMoney(previewTotals.subtotalCents, customer.service?.currency || 'PEN')}</strong>
-              </span>
-              <span>
+                {' · '}
                 IGV ({igvRate}%): <strong>{formatReceiptMoney(previewTotals.igvCents, customer.service?.currency || 'PEN')}</strong>
-              </span>
-              <span style={{ color: 'var(--text-primary)' }}>
-                Total: <strong>{formatReceiptMoney(previewTotals.totalCents, customer.service?.currency || 'PEN')}</strong>
-              </span>
+              </div>
+              <div className="text-sm font-bold">
+                Total: {formatReceiptMoney(previewTotals.totalCents, customer.service?.currency || 'PEN')}
+              </div>
             </div>
 
             <button
               type="submit"
               disabled={creating}
-              className="h-9 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              className="h-10 px-5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition-all active:scale-95"
               style={{
                 backgroundColor: 'var(--brand-primary)',
                 color: 'var(--brand-primary-foreground)',
@@ -446,86 +543,120 @@ export function CustomerReceiptsSection({ customer }: { customer: CustomerItem }
           Aún no se han emitido recibos para este cliente.
         </div>
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           {receipts.map((r) => {
-            const meta = STATUS_META[r.status] ?? STATUS_META.PENDING;
+            const meta = STATUS_META[r.status as ReceiptStatus] ?? STATUS_META.PENDING;
+            const isUpdating = updatingId === r.id;
             return (
               <div
                 key={r.id}
-                className="rounded-2xl border p-3.5 flex flex-wrap items-center justify-between gap-3"
+                className="rounded-3xl border p-3.5 space-y-3"
                 style={{
                   borderColor: 'var(--border-subtle)',
                   backgroundColor: 'var(--bg-canvas)',
                 }}
               >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs font-bold font-mono">{r.code}</span>
-                    <span
-                      className="px-2 py-0.5 rounded-full text-[10px] font-semibold"
-                      style={{ backgroundColor: meta.bg, color: meta.color }}
-                    >
-                      {meta.label}
-                    </span>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-bold font-mono">{r.code}</span>
+                      <span
+                        className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold"
+                        style={{ backgroundColor: meta.bg, color: meta.color }}
+                      >
+                        {meta.label}
+                      </span>
+                    </div>
+                    <div className="text-[11px] mt-0.5 tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                      {r.periodLabel} · Vence {formatReceiptDate(r.dueDate)}
+                    </div>
                   </div>
-                  <div className="text-[11px] mt-0.5 tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                    {r.periodLabel} · Vence {formatReceiptDate(r.dueDate)} ·{' '}
-                    <strong style={{ color: 'var(--text-primary)' }}>
-                      {formatReceiptMoney(r.totalCents, r.currency)}
-                    </strong>
+                  <div className="text-sm font-bold tabular-nums shrink-0">
+                    {formatReceiptMoney(r.totalCents, r.currency)}
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setViewing(r)}
-                    title="Ver recibo"
-                    className="h-8 px-2.5 rounded-full border text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
-                    style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+                {/* Direct 1-click Manual Status Switcher */}
+                <div className="space-y-1.5">
+                  <div
+                    className="text-[10px] font-semibold uppercase tracking-wider"
+                    style={{ color: 'var(--text-muted)' }}
                   >
-                    <Eye className="w-3 h-3" />
-                    <span>Ver</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => copyPublicUrl(r.shareToken)}
-                    title="Copiar enlace público"
-                    className="h-8 w-8 rounded-full border inline-flex items-center justify-center cursor-pointer"
-                    style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
-                  >
-                    <Copy className="w-3 h-3" />
-                  </button>
-                  <a
-                    href={`/admin/recibos/${r.shareToken}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    title="Abrir vista pública"
-                    className="h-8 w-8 rounded-full border inline-flex items-center justify-center"
-                    style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
-                  >
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => void handleMarkPaid(r)}
-                    title={r.status === 'PAID' ? 'Marcar pendiente' : 'Marcar pagado'}
-                    className="h-8 w-8 rounded-full border inline-flex items-center justify-center cursor-pointer"
-                    style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
-                  >
-                    <CheckCircle2
-                      className="w-3.5 h-3.5"
-                      style={{ color: r.status === 'PAID' ? '#059669' : 'var(--text-muted)' }}
-                    />
-                  </button>
+                    Cambiar estado
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {RECEIPT_STATUS_ORDER.map((st) => {
+                      const sm = STATUS_META[st];
+                      const active = r.status === st;
+                      return (
+                        <button
+                          key={st}
+                          type="button"
+                          disabled={isUpdating}
+                          onClick={() => void handleStatusChange(r, st)}
+                          className="h-7 px-3 rounded-full border text-[11px] font-semibold cursor-pointer transition-all disabled:opacity-50"
+                          style={{
+                            borderColor: active ? sm.border : 'var(--border-subtle)',
+                            backgroundColor: active ? sm.bg : 'var(--bg-surface)',
+                            color: active ? sm.color : 'var(--text-muted)',
+                          }}
+                        >
+                          {sm.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Actions Row */}
+                <div
+                  className="pt-2.5 border-t flex items-center justify-between gap-2"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setViewing(r)}
+                      title="Ver recibo"
+                      className="h-8 px-3 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:border-[var(--brand-accent)]"
+                      style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Ver recibo</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => copyPublicUrl(r.shareToken)}
+                      title="Copiar enlace público"
+                      className="h-8 px-2.5 rounded-full border text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer hover:border-[var(--brand-accent)]"
+                      style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+                    >
+                      <Copy className="w-3 h-3" />
+                      <span>Link</span>
+                    </button>
+                    <a
+                      href={`/admin/recibos/${r.shareToken}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      title="Abrir vista pública"
+                      className="h-8 w-8 rounded-full border inline-flex items-center justify-center hover:border-[var(--brand-accent)]"
+                      style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+
                   <button
                     type="button"
                     onClick={() => void handleDelete(r)}
                     title="Eliminar recibo"
                     className="h-8 w-8 rounded-full border inline-flex items-center justify-center cursor-pointer"
-                    style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+                    style={{
+                      borderColor: 'color-mix(in srgb, var(--brand-danger) 25%, transparent)',
+                      backgroundColor: 'var(--bg-surface)',
+                    }}
                   >
-                    <Trash2 className="w-3 h-3" style={{ color: 'var(--brand-danger)' }} />
+                    <Trash2 className="w-3.5 h-3.5" style={{ color: 'var(--brand-danger)' }} />
                   </button>
                 </div>
               </div>
