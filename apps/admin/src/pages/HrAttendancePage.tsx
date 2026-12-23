@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import QRCode from 'qrcode';
 import {
   CalendarClock,
   ChevronLeft,
@@ -123,25 +122,34 @@ export function HrAttendancePage() {
 
     const token = row.profile.shareToken;
     const publicUrl = `${window.location.origin}/admin/personal/${token}`;
+    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=320x320&margin=8&data=${encodeURIComponent(publicUrl)}`;
+    setQrDataUrl(qrUrl);
 
     try {
-      const [qr, res] = await Promise.all([
-        QRCode.toDataURL(publicUrl, { width: 320, margin: 2 }),
-        apiFetch<StaffPublicPayload>(`/admin/api/v1/public/staff/${encodeURIComponent(token)}`),
-      ]);
-      setQrDataUrl(qr);
+      const res = await apiFetch<StaffPublicPayload>(
+        `/admin/api/v1/public/staff/${encodeURIComponent(token)}`,
+      );
       if (res.ok) setPublicData(res.data);
     } finally {
       setLoadingPublic(false);
     }
   }
 
-  function downloadQr() {
+  async function downloadQr() {
     if (!qrDataUrl || !selectedRow) return;
-    const a = document.createElement('a');
-    a.href = qrDataUrl;
-    a.download = `qr-${selectedRow.profile.dni || selectedRow.user.fullName.replace(/\s+/g, '-')}.png`;
-    a.click();
+    const filename = `qr-${selectedRow.profile.dni || selectedRow.user.fullName.replace(/\s+/g, '-')}.png`;
+    try {
+      const resp = await fetch(qrDataUrl);
+      const blob = await resp.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(objUrl);
+    } catch {
+      window.open(qrDataUrl, '_blank', 'noopener,noreferrer');
+    }
   }
 
   const areaCounts = useMemo(() => {
@@ -617,7 +625,7 @@ export function HrAttendancePage() {
                     <div className="space-y-2">
                       <button
                         type="button"
-                        onClick={downloadQr}
+                        onClick={() => void downloadQr()}
                         disabled={!qrDataUrl}
                         className="w-full h-9 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                         style={{

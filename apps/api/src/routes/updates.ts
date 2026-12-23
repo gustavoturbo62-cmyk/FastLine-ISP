@@ -322,6 +322,13 @@ updatesRouter.post('/apply', async (req, res) => {
       pushLog('Modo solo código: base de datos PostgreSQL intacta.');
     }
 
+    // 3.5 Install any new dependencies when package.json / lockfile changed
+    pushLog('Verificando dependencias (npm install)...');
+    await execFileAsync('npm', ['install', '--no-audit', '--no-fund'], {
+      cwd: REPO_ROOT,
+      timeout: 180_000,
+    });
+
     // 4. Rebuild production bundles
     pushLog('Compilando paquetes de producción (npm run build)...');
     await execFileAsync('npm', ['run', 'build'], {
