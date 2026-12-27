@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { Search, LayoutDashboard, Users, Package, ClipboardCheck, MessageSquare, Bot, Settings, ArrowRight } from 'lucide-react';
+import { Search, LayoutDashboard, Users, Package, ClipboardCheck, MessageSquare, Mail, Bot, Settings, ArrowRight } from 'lucide-react';
 import { NO_AUTOFILL_INPUT_PROPS } from '../lib/noAutofill.js';
 
 const COMMANDS = [
@@ -10,6 +10,7 @@ const COMMANDS = [
   { label: 'Servicios', path: '/services', icon: Package, group: 'Módulos' },
   { label: 'Actas de instalación', path: '/installations', icon: ClipboardCheck, group: 'Módulos' },
   { label: 'Mensajes', path: '/messages', icon: MessageSquare, group: 'Módulos' },
+  { label: 'Correos', path: '/mail', icon: Mail, group: 'Módulos' },
   { label: 'Automatización', path: '/automation', icon: Bot, group: 'Módulos' },
   { label: 'Configuración Global', path: '/settings', icon: Settings, group: 'Sistema' },
 ];

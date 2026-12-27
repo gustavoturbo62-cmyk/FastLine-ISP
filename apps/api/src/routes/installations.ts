@@ -11,6 +11,7 @@ import {
 import { prisma } from '../lib/prisma.js';
 import { sendOctuviaMessage } from '../lib/octuvia.js';
 import { broadcastRealtimeEvent } from '../lib/realtime.js';
+import { saveMediaDataUrl } from '../lib/storage.js';
 import { requireAuth, requirePermission } from '../middlewares/auth.js';
 import { recordAudit } from '../lib/audit.js';
 import { sendError, sendOk } from '../lib/response.js';
@@ -99,10 +100,36 @@ function normalizeDate(raw?: string): Date {
   return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
 }
 
+function normalizeEvidencePhotos(
+  raw: string[] | undefined,
+  tenantId: string | null,
+): string[] {
+  if (!raw || !Array.isArray(raw)) return [];
+  const result: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string' || !item.trim()) continue;
+    const trimmed = item.trim();
+    if (trimmed.startsWith('data:image/')) {
+      const saved = saveMediaDataUrl({
+        dataUrl: trimmed,
+        tenantId,
+        nameHint: 'evidencia.jpg',
+      });
+      if (saved) result.push(saved.url);
+    } else {
+      result.push(trimmed);
+    }
+  }
+  return result.slice(0, 20);
+}
+
 function serializeRecord<
-  T extends { materials: Prisma.JsonValue; checklist: Prisma.JsonValue },
+  T extends { materials: Prisma.JsonValue; evidencePhotos?: Prisma.JsonValue | null; checklist: Prisma.JsonValue },
 >(row: T) {
   const materials = Array.isArray(row.materials) ? row.materials : [];
+  const evidencePhotos = Array.isArray(row.evidencePhotos)
+    ? row.evidencePhotos.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    : [];
   const rawChecklist =
     row.checklist && typeof row.checklist === 'object' && !Array.isArray(row.checklist)
       ? (row.checklist as Record<string, unknown>)
@@ -114,7 +141,7 @@ function serializeRecord<
     cablesLabeled: Boolean(rawChecklist.cablesLabeled),
     customerTrained: Boolean(rawChecklist.customerTrained),
   };
-  return { ...row, materials, checklist };
+  return { ...row, materials, evidencePhotos, checklist };
 }
 
 installationsRouter.get(
@@ -309,6 +336,7 @@ installationsRouter.post(
           opticalPowerDbm: d.opticalPowerDbm ?? null,
           vlanOrPppoe: d.vlanOrPppoe ?? null,
           materials: (d.materials ?? []) as unknown as Prisma.InputJsonValue,
+          evidencePhotos: normalizeEvidencePhotos(d.evidencePhotos, effectiveTenantId) as unknown as Prisma.InputJsonValue,
           checklist: (d.checklist ?? DEFAULT_CHECKLIST) as unknown as Prisma.InputJsonValue,
           customerSignature: d.customerSignature ?? null,
           technicianSignature: d.technicianSignature ?? null,
@@ -439,6 +467,14 @@ installationsRouter.put(
         ...(d.signedByName !== undefined ? { signedByName: d.signedByName } : {}),
         ...(d.signedByDocument !== undefined ? { signedByDocument: d.signedByDocument } : {}),
         ...(d.observations !== undefined ? { observations: d.observations } : {}),
+        ...(d.evidencePhotos !== undefined
+          ? {
+              evidencePhotos: normalizeEvidencePhotos(
+                d.evidencePhotos,
+                existing.tenantId,
+              ) as unknown as Prisma.InputJsonValue,
+            }
+          : {}),
       },
       include: INSTALLATION_INCLUDE,
     });

@@ -17,6 +17,7 @@ import { customersRouter } from './routes/customers.js';
 import { servicesRouter } from './routes/services.js';
 import { installationsRouter } from './routes/installations.js';
 import { messagesRouter } from './routes/messages.js';
+import { mailRouter } from './routes/mail.js';
 import { tenantsRouter } from './routes/tenants.js';
 import { updatesRouter } from './routes/updates.js';
 import { ftthRouter } from './routes/ftth.js';
@@ -132,6 +133,7 @@ export function createApp() {
   // Mount messagesRouter BEFORE routers with router.use(requireAuth) on /admin/api/v1
   // so SSE /messages/events?token=... is not blocked by Bearer-only auth middleware.
   app.use('/admin/api/v1', messagesRouter);
+  app.use('/admin/api/v1', mailRouter);
   app.use('/admin/api/v1', usersRouter);
   app.use('/admin/api/v1', customersRouter);
   app.use('/admin/api/v1', servicesRouter);

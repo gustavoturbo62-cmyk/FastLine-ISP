@@ -225,6 +225,10 @@ model User {
   updateLogs    SystemUpdateLog[]
   installations InstallationRecord[] @relation("InstallationTechnician")
   sentMessages  Message[]
+  mailAccounts  MailAccount[]
+  mailLabels    MailLabel[]
+  mailMessages  MailMessage[]        @relation("MailOwner")
+  mailPrefs     MailPreference[]
 }
 
 model RefreshToken {
@@ -279,6 +283,10 @@ model Tenant {
   ftthProjects     FtthProject[]
   ftthNodes        FtthNode[]
   ftthCables       FtthCable[]
+  mailAccounts     MailAccount[]
+  mailLabels       MailLabel[]
+  mailMessages     MailMessage[]
+  mailPrefs        MailPreference[]
 }
 
 model TenantMember {
@@ -543,6 +551,7 @@ model InstallationRecord {
   opticalPowerDbm     String?
   vlanOrPppoe         String?
   materials           Json?
+  evidencePhotos      Json?
   checklist           Json?
   customerSignature   String?            @db.Text
   technicianSignature String?            @db.Text
@@ -852,4 +861,173 @@ model FtthSplice {
   updatedAt  DateTime @updatedAt
 
   @@index([nodeId])
+}
+
+// ============================================================================
+// MAIL MODULE (Hybrid: Internal multi-tenant + per-user SMTP/IMAP accounts)
+// ============================================================================
+
+enum MailFolder {
+  INBOX
+  SENT
+  DRAFTS
+  STARRED
+  ARCHIVE
+  TRASH
+}
+
+enum MailAccountProvider {
+  INTERNAL
+  SMTP_IMAP
+  GMAIL
+  OUTLOOK
+  CUSTOM
+}
+
+enum MailSyncStatus {
+  IDLE
+  SYNCING
+  OK
+  ERROR
+}
+
+model MailAccount {
+  id              String              @id @default(cuid())
+  tenantId        String?
+  tenant          Tenant?             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label           String
+  emailAddress    String
+  senderName      String?
+  provider        MailAccountProvider @default(CUSTOM)
+  isDefault       Boolean             @default(false)
+  isEnabled       Boolean             @default(true)
+
+  // Outbound SMTP
+  smtpHost        String
+  smtpPort        Int                 @default(587)
+  smtpSecure      Boolean             @default(false)
+  smtpUser        String
+  smtpPasswordEnc String
+
+  // Inbound IMAP (optional)
+  imapEnabled     Boolean             @default(false)
+  imapHost        String?
+  imapPort        Int?                @default(993)
+  imapSecure      Boolean?            @default(true)
+  imapUser        String?
+  imapPasswordEnc String?
+
+  // Status & signature
+  lastSyncedAt    DateTime?
+  lastSyncStatus  MailSyncStatus      @default(IDLE)
+  lastSyncError   String?
+  lastTestedAt    DateTime?
+  lastTestOk      Boolean?
+  lastTestError   String?
+  signatureHtml   String?             @db.Text
+
+  messages        MailMessage[]
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  @@unique([tenantId, userId, emailAddress])
+  @@index([tenantId, userId])
+}
+
+model MailPreference {
+  id                String   @id @default(cuid())
+  tenantId          String?
+  tenant            Tenant?  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  displayName       String?
+  internalSignature String?  @db.Text
+  autoMarkRead      Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([tenantId, userId])
+  @@index([userId])
+}
+
+model MailLabel {
+  id        String             @id @default(cuid())
+  tenantId  String?
+  tenant    Tenant?            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  color     String             @default("#0070F3")
+  messages  MailMessageLabel[]
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  @@unique([tenantId, userId, name])
+  @@index([tenantId, userId])
+}
+
+model MailMessage {
+  id              String             @id @default(cuid())
+  tenantId        String?
+  tenant          Tenant?            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  ownerUserId     String
+  owner           User               @relation("MailOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
+  accountId       String?
+  account         MailAccount?       @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  source          String             @default("INTERNAL") // INTERNAL | EXTERNAL
+  externalUid     String?
+  messageIdHeader String?
+  inReplyTo       String?
+  threadKey       String
+  folder          MailFolder         @default(INBOX)
+  previousFolder  MailFolder?
+  fromName        String?
+  fromEmail       String
+  toRecipients    Json               // Array<{ email, name?, userId? }>
+  ccRecipients    Json               @default("[]")
+  bccRecipients   Json               @default("[]")
+  subject         String
+  snippet         String             @default("")
+  bodyHtml        String?            @db.Text
+  bodyText        String             @db.Text
+  isRead          Boolean            @default(false)
+  isStarred       Boolean            @default(false)
+  isDraft         Boolean            @default(false)
+  sentAt          DateTime?
+  receivedAt      DateTime           @default(now())
+  attachments     MailAttachment[]
+  labels          MailMessageLabel[]
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  @@unique([accountId, externalUid])
+  @@index([tenantId, ownerUserId, folder, receivedAt])
+  @@index([tenantId, ownerUserId, threadKey])
+  @@index([tenantId, ownerUserId, isRead])
+  @@index([tenantId, ownerUserId, isStarred])
+}
+
+model MailAttachment {
+  id         String      @id @default(cuid())
+  messageId  String
+  message    MailMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  fileName   String
+  mimeType   String
+  sizeBytes  Int         @default(0)
+  storageUrl String?     @db.Text
+  createdAt  DateTime    @default(now())
+
+  @@index([messageId])
+}
+
+model MailMessageLabel {
+  messageId String
+  message   MailMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  labelId   String
+  label     MailLabel   @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, labelId])
+  @@index([labelId])
 }

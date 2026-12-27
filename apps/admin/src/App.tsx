@@ -15,6 +15,7 @@ import { ServicesPage } from './pages/ServicesPage.js';
 import { InstallationsPage } from './pages/InstallationsPage.js';
 import { InstallationEditorPage } from './pages/InstallationEditorPage.js';
 import { MessagesPage } from './pages/MessagesPage.js';
+import { MailPage } from './pages/MailPage.js';
 import { AutomationPage } from './pages/AutomationPage.js';
 import { PublicInstallationPage } from './pages/PublicInstallationPage.js';
 import { PublicReceiptPage } from './pages/PublicReceiptPage.js';
@@ -159,6 +160,7 @@ function AppRoutes() {
                 <Route path="/installations" element={<InstallationsPage />} />
                 <Route path="/maps" element={<MapsPage />} />
                 <Route path="/messages" element={<MessagesPage />} />
+                <Route path="/mail" element={<MailPage />} />
                 <Route path="/automation" element={<AutomationPage />} />
                 <Route path="/rrhh" element={<HrAttendancePage />} />
                 <Route path="/settings" element={<SettingsPage />} />

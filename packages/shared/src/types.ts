@@ -207,6 +207,7 @@ export interface InstallationRecordItem {
   opticalPowerDbm: string | null;
   vlanOrPppoe: string | null;
   materials: InstallationMaterial[];
+  evidencePhotos: string[];
   checklist: InstallationChecklist;
   customerSignature: string | null;
   technicianSignature: string | null;

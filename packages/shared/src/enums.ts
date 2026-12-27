@@ -171,3 +171,25 @@ export type ConversationStatus = (typeof CONVERSATION_STATUSES)[number];
 
 export const MESSAGE_SENDER_TYPES = ['AGENT', 'CUSTOMER', 'SYSTEM'] as const;
 export type MessageSenderType = (typeof MESSAGE_SENDER_TYPES)[number];
+
+export const MAIL_FOLDERS = [
+  'INBOX',
+  'SENT',
+  'DRAFTS',
+  'STARRED',
+  'ARCHIVE',
+  'TRASH',
+] as const;
+export type MailFolder = (typeof MAIL_FOLDERS)[number];
+
+export const MAIL_ACCOUNT_PROVIDERS = [
+  'INTERNAL',
+  'SMTP_IMAP',
+  'GMAIL',
+  'OUTLOOK',
+  'CUSTOM',
+] as const;
+export type MailAccountProvider = (typeof MAIL_ACCOUNT_PROVIDERS)[number];
+
+export const MAIL_SYNC_STATUSES = ['IDLE', 'SYNCING', 'OK', 'ERROR'] as const;
+export type MailSyncStatus = (typeof MAIL_SYNC_STATUSES)[number];

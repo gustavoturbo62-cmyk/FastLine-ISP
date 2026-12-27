@@ -1,5 +1,6 @@
 package com.fastline.app.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +58,7 @@ import kotlinx.coroutines.launch
 fun ServerConfigScreen(
   initialDomain: String,
   canCancel: Boolean,
+  onBrandingLoaded: (String) -> Unit,
   onSaveDomain: (String) -> Unit,
   onCancel: () -> Unit,
 ) {
@@ -68,6 +70,8 @@ fun ServerConfigScreen(
 
   val cleanDomain = DomainNormalizer.normalize(rawDomain)
   val isValidDomain = DomainNormalizer.isValid(cleanDomain)
+
+  BackHandler(enabled = canCancel) { onCancel() }
 
   fun testConnection() {
     if (!isValidDomain) {
@@ -83,6 +87,7 @@ fun ServerConfigScreen(
       when (val result = FastlineApiClient.checkHealth(cleanDomain)) {
         is ApiResult.Success -> {
           healthInfo = result.data
+          onBrandingLoaded(cleanDomain)
         }
         is ApiResult.Error -> {
           errorMessage = result.message

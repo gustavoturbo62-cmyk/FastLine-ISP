@@ -8,6 +8,7 @@ import {
   ClipboardCheck,
   Map as MapIcon,
   MessageSquare,
+  Mail,
   Bot,
   Settings,
   PanelLeftClose,
@@ -28,6 +29,7 @@ import { TenantSwitcher } from './TenantSwitcher.js';
 const NAV_ITEMS = [
   { to: '/', label: 'Resumen', icon: LayoutDashboard, end: true },
   { to: '/messages', label: 'Mensajes', icon: MessageSquare },
+  { to: '/mail', label: 'Correos', icon: Mail },
   { to: '/customers', label: 'Clientes', icon: Users },
   { to: '/services', label: 'Servicios', icon: Package },
   { to: '/installations', label: 'Actas de instalación', icon: ClipboardCheck },
@@ -516,7 +518,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
       {/* Mobile Split Floating Capsule Navbar + Detached Menu FAB (Material Design 3 Expressive) */}
       <div
-        className="md:hidden fixed left-0 right-0 z-40 px-4 flex items-center justify-center gap-3 pointer-events-none"
+        className="md:hidden fixed left-0 right-0 z-40 px-3 flex items-center justify-center gap-2.5 pointer-events-none"
         style={{
           bottom: 'max(1rem, env(safe-area-inset-bottom, 0px))',
         }}
@@ -524,87 +526,35 @@ export function AdminShell({ children }: { children: ReactNode }) {
         {/* Main Floating Pill Dock */}
         <nav
           aria-label="Navegación principal móvil"
-          className="pointer-events-auto h-14 px-2 rounded-full border flex items-center gap-1.5 md3-mobile-surface"
+          className="pointer-events-auto h-14 px-1.5 rounded-full border flex items-center gap-1 md3-mobile-surface"
           style={{
             borderColor: 'var(--border-subtle)',
           }}
         >
-          <div
-            className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
-            style={{
-              backgroundColor: 'var(--bg-subtle)',
-              color: 'var(--text-primary)',
-            }}
-            aria-hidden="true"
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
-              <path d="M12 2L22 20H15.5L12 13L8.5 20H2L12 2Z" fill="currentColor" />
-            </svg>
-          </div>
-
-          <NavLink
-            to="/"
-            end
-            aria-label="Resumen"
-            title="Resumen"
-            className={({ isActive }) =>
-              `w-11 h-11 rounded-full inline-flex items-center justify-center transition-all duration-150 ${
-                isActive ? '' : 'opacity-75 hover:opacity-100'
-              }`
-            }
-            style={({ isActive }) =>
-              isActive
-                ? {
-                    backgroundColor: 'color-mix(in srgb, var(--brand-accent) 16%, transparent)',
-                    color: 'var(--brand-accent)',
-                  }
-                : { color: 'var(--text-primary)' }
-            }
-          >
-            <LayoutDashboard className="w-4 h-4 shrink-0" />
-          </NavLink>
-
-          <NavLink
-            to="/customers"
-            aria-label="Clientes"
-            title="Clientes"
-            className={({ isActive }) =>
-              `w-11 h-11 rounded-full inline-flex items-center justify-center transition-all duration-150 ${
-                isActive ? '' : 'opacity-75 hover:opacity-100'
-              }`
-            }
-            style={({ isActive }) =>
-              isActive
-                ? {
-                    backgroundColor: 'color-mix(in srgb, var(--brand-accent) 16%, transparent)',
-                    color: 'var(--brand-accent)',
-                  }
-                : { color: 'var(--text-primary)' }
-            }
-          >
-            <Users className="w-4 h-4 shrink-0" />
-          </NavLink>
-
-          <NavLink
-            to="/services"
-            aria-label="Servicios"
-            title="Servicios"
-            className={({ isActive }) =>
-              `w-11 h-11 rounded-full inline-flex items-center justify-center transition-all duration-150 ${
-                isActive ? '' : 'opacity-75 hover:opacity-100'
-              }`
-            }
-            style={({ isActive }) =>
-              isActive
-                ? {
-                    backgroundColor: 'color-mix(in srgb, var(--brand-accent) 16%, transparent)',
-                    color: 'var(--brand-accent)',
-                  }
-                : { color: 'var(--text-primary)' }
-            }
-          >
-            <Package className="w-4 h-4 shrink-0" />
-          </NavLink>
+          {NAV_ITEMS.slice(0, 5).map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              aria-label={item.label}
+              title={item.label}
+              className={({ isActive }) =>
+                `w-10 h-10 min-[390px]:w-11 min-[390px]:h-11 rounded-full inline-flex items-center justify-center transition-all duration-150 shrink-0 ${
+                  isActive ? '' : 'opacity-75 hover:opacity-100'
+                }`
+              }
+              style={({ isActive }) =>
+                isActive
+                  ? {
+                      backgroundColor: 'color-mix(in srgb, var(--brand-accent) 16%, transparent)',
+                      color: 'var(--brand-accent)',
+                    }
+                  : { color: 'var(--text-primary)' }
+              }
+            >
+              <item.icon className="w-4 h-4 shrink-0" />
+            </NavLink>
+          ))}
         </nav>
 
         {/* Detached Separate Menu FAB */}
@@ -612,7 +562,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           type="button"
           onClick={() => setMobileOpen(true)}
           aria-label="Abrir menú"
-          className="pointer-events-auto w-14 h-14 rounded-2xl inline-flex items-center justify-center active:scale-95 transition-all cursor-pointer shrink-0 shadow-lg"
+          className="pointer-events-auto w-14 h-14 rounded-full inline-flex items-center justify-center active:scale-95 transition-all cursor-pointer shrink-0 shadow-lg"
           style={{
             backgroundColor: 'var(--brand-primary)',
             color: 'var(--brand-primary-foreground)',

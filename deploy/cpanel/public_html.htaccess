@@ -1,0 +1,43 @@
+# FASTLINE — cPanel Apache Routing & Security (.htaccess)
+# Ubicar en: public_html/.htaccess
+
+Options -MultiViews -Indexes
+RewriteEngine On
+
+# Tipo MIME correcto para workers ESM (.mjs, ej. MapLibre)
+<IfModule mod_mime.c>
+  AddType application/javascript .mjs
+</IfModule>
+
+# Cabeceras de seguridad básicas
+<IfModule mod_headers.c>
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
+# Caché larga para assets compilados con hash
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresByType text/css "access plus 1 year"
+  ExpiresByType application/javascript "access plus 1 year"
+  ExpiresByType image/svg+xml "access plus 1 year"
+  ExpiresByType image/png "access plus 1 year"
+  ExpiresByType image/jpeg "access plus 1 year"
+  ExpiresByType image/webp "access plus 1 year"
+  ExpiresByType font/woff2 "access plus 1 year"
+</IfModule>
+
+# 1. No reescribir el Backend API (lo atiende cPanel Node.js App / Passenger)
+RewriteRule ^admin/api(/.*)?$ - [L]
+
+# 2. Panel Admin SPA -> /admin/
+RewriteCond %{REQUEST_URI} ^/admin(?:/|$)
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^admin(?:/.*)?$ /admin/index.html [L]
+
+# 3. Frontend Principal SPA -> /
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ /index.html [L]

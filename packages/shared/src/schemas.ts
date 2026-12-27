@@ -223,6 +223,7 @@ export const createInstallationSchema = z.object({
   opticalPowerDbm: optionalTrimmedString(32),
   vlanOrPppoe: optionalTrimmedString(120),
   materials: z.array(installationMaterialSchema).max(50).optional().default([]),
+  evidencePhotos: z.array(z.string().max(10_000_000)).max(20).optional(),
   checklist: installationChecklistSchema.optional(),
   customerSignature: optionalSignatureString,
   technicianSignature: optionalSignatureString,
