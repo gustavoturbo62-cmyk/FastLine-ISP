@@ -12,7 +12,8 @@ export function maintenanceMiddleware(req: Request, res: Response, next: NextFun
   const url = req.originalUrl || req.url;
   if (
     url.startsWith('/admin/api/health') ||
-    url.startsWith('/admin/api/v1/system/updates/status')
+    url.startsWith('/admin/api/v1/system/updates/status') ||
+    url.startsWith('/admin/api/v1/updates/status')
   ) {
     return next();
   }

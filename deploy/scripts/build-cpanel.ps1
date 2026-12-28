@@ -112,6 +112,22 @@ foreach ($dir in @("uploads", "backups", "tmp")) {
 # Copy instructions
 Copy-Item -Force (Join-Path $CpanelDir "INSTRUCCIONES_CPANEL.md") (Join-Path $OutDir "INSTRUCCIONES_CPANEL.md")
 
+# Generate version.json so the in-app updater knows the currently installed commit SHA
+$gitSha = ""
+try {
+    $gitSha = (git -C $Root rev-parse --short=7 HEAD).Trim()
+} catch {
+    $gitSha = ""
+}
+$pkgVersion = (Get-Content (Join-Path $Root "package.json") -Raw | ConvertFrom-Json).version
+$versionMeta = [ordered]@{
+    version = $pkgVersion
+    tag     = "v$pkgVersion"
+    sha     = $gitSha
+    builtAt = (Get-Date).ToUniversalTime().ToString("o")
+} | ConvertTo-Json
+Set-Content -Path (Join-Path $ApiStage "version.json") -Value $versionMeta -Encoding UTF8
+
 # 5. Create POSIX-compatible ZIP archives (forward slashes '/' for Linux cPanel)
 function New-PosixZip {
     param(

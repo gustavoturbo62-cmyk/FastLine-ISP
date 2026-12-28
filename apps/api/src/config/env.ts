@@ -28,6 +28,7 @@ const envSchema = z.object({
   CORS_ORIGIN: z.string().default('http://localhost:5173,http://localhost:5174'),
   UPLOADS_DIR: z.string().default('./uploads'),
   BACKUPS_DIR: z.string().default('./backups'),
+  PUBLIC_HTML_DIR: z.string().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);

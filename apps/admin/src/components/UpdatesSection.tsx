@@ -98,6 +98,9 @@ export function UpdatesSection() {
   const [githubToken, setGithubToken] = useState('');
   const [currentVersion, setCurrentVersion] = useState('0.1.0');
   const [currentSha, setCurrentSha] = useState<string | null>(null);
+  const [hostingMode, setHostingMode] = useState<'vps' | 'cpanel'>('vps');
+  const [publicHtmlDir, setPublicHtmlDir] = useState<string | null>(null);
+  const [publicHtmlWritable, setPublicHtmlWritable] = useState<boolean>(false);
   const [checkResult, setCheckResult] = useState<UpdateCheckResult | null>(null);
   const [logs, setLogs] = useState<UpdateLogItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -109,7 +112,13 @@ export function UpdatesSection() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     const [statusRes, cfgRes, logsRes] = await Promise.all([
-      apiFetch<{ currentVersion: string; currentSha?: string | null }>('/admin/api/v1/updates/status'),
+      apiFetch<{
+        currentVersion: string;
+        currentSha?: string | null;
+        hostingMode?: 'vps' | 'cpanel';
+        publicHtmlDir?: string | null;
+        publicHtmlWritable?: boolean;
+      }>('/admin/api/v1/updates/status'),
       apiFetch<UpdateConfig>('/admin/api/v1/updates/config'),
       apiFetch<UpdateLogItem[]>('/admin/api/v1/updates/logs'),
     ]);
@@ -117,6 +126,9 @@ export function UpdatesSection() {
     if (statusRes.ok) {
       setCurrentVersion(statusRes.data.currentVersion);
       setCurrentSha(statusRes.data.currentSha ?? null);
+      if (statusRes.data.hostingMode) setHostingMode(statusRes.data.hostingMode);
+      setPublicHtmlDir(statusRes.data.publicHtmlDir ?? null);
+      setPublicHtmlWritable(Boolean(statusRes.data.publicHtmlWritable));
     }
     if (cfgRes.ok) setConfig(cfgRes.data);
     if (logsRes.ok) setLogs(logsRes.data);
@@ -179,7 +191,9 @@ export function UpdatesSection() {
     const ok = await confirm({
       title: '¿Aplicar actualización ahora?',
       description:
-        'Se actualizará el código desde GitHub, se compilará producción y se recargará la API. Tu archivo .env y tus datos de PostgreSQL permanecerán intactos.',
+        hostingMode === 'cpanel'
+          ? 'Se descargará el release precompilado desde GitHub, se actualizarán el backend y public_html, y Passenger se reiniciará automáticamente (sin entrar a cPanel). Tu .env, uploads y datos de PostgreSQL permanecerán intactos.'
+          : 'Se actualizará el código desde GitHub, se compilará producción y se recargará la API. Tu archivo .env y tus datos de PostgreSQL permanecerán intactos.',
       confirmLabel: 'Sí, actualizar',
       cancelLabel: 'Cancelar',
     });
@@ -355,10 +369,21 @@ export function UpdatesSection() {
                       ? 'Al día'
                       : `v${currentVersion}`}
                 </span>
+                <span
+                  className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide"
+                  style={{
+                    backgroundColor: 'var(--bg-subtle)',
+                    color: 'var(--text-muted)',
+                  }}
+                >
+                  {hostingMode === 'cpanel' ? 'cPanel · Sin entrar al panel' : 'VPS'}
+                </span>
               </div>
               <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
                 {checkResult?.message ||
-                  'Actualiza el código desde GitHub sin reescribir tu .env ni tus datos de PostgreSQL.'}
+                  (hostingMode === 'cpanel'
+                    ? 'Actualiza backend y public_html desde GitHub Releases y reinicia Passenger automáticamente sin entrar a cPanel.'
+                    : 'Actualiza el código desde GitHub sin reescribir tu .env ni tus datos de PostgreSQL.')}
               </p>
             </div>
           </div>
@@ -425,6 +450,38 @@ export function UpdatesSection() {
             </code>
           </div>
         </div>
+
+        {hostingMode === 'cpanel' && (
+          <div
+            className="rounded-2xl border p-3.5 flex items-center justify-between gap-2 text-xs"
+            style={{
+              borderColor: publicHtmlWritable
+                ? 'color-mix(in srgb, #059669 30%, transparent)'
+                : 'color-mix(in srgb, #d97706 35%, transparent)',
+              backgroundColor: 'var(--bg-canvas)',
+            }}
+          >
+            <div className="min-w-0">
+              <span className="font-semibold">
+                {publicHtmlWritable ? 'public_html conectado' : 'public_html no detectado'}
+              </span>
+              <span className="ml-2 text-[11px] font-mono break-all" style={{ color: 'var(--text-muted)' }}>
+                {publicHtmlDir || 'Configura PUBLIC_HTML_DIR en .env si no está junto a fastline-api'}
+              </span>
+            </div>
+            <span
+              className="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-semibold"
+              style={{
+                backgroundColor: publicHtmlWritable
+                  ? 'color-mix(in srgb, #059669 14%, transparent)'
+                  : 'color-mix(in srgb, #d97706 14%, transparent)',
+                color: publicHtmlWritable ? '#059669' : '#d97706',
+              }}
+            >
+              {publicHtmlWritable ? 'Listo' : 'Revisar'}
+            </span>
+          </div>
+        )}
 
         {checkResult?.changelog && (
           <div
@@ -504,9 +561,14 @@ export function UpdatesSection() {
                 color: 'var(--text-primary)',
               }}
             >
-              <option value="git_pull">Git Pull (rama directa)</option>
-              <option value="release">Release precompilado</option>
+              <option value="git_pull">Git Pull (rama directa — VPS)</option>
+              <option value="release">Release precompilado (cPanel / VPS)</option>
             </select>
+            <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              {config.strategy === 'release'
+                ? 'Descarga fastline-cpanel-update.tar.gz desde GitHub Releases y reinicia automáticamente sin compilar en el servidor.'
+                : 'Ejecuta git fetch/reset y npm run build localmente (solo para VPS con Git).'}
+            </p>
           </div>
           <GlobalInputField
             label={config.hasGithubToken ? 'Nuevo token GitHub (vacío para conservar)' : 'Token de GitHub (opcional)'}
