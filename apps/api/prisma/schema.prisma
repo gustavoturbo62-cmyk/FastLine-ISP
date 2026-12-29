@@ -283,10 +283,15 @@ model Tenant {
   ftthProjects     FtthProject[]
   ftthNodes        FtthNode[]
   ftthCables       FtthCable[]
-  mailAccounts     MailAccount[]
-  mailLabels       MailLabel[]
-  mailMessages     MailMessage[]
-  mailPrefs        MailPreference[]
+  mailAccounts        MailAccount[]
+  mailLabels          MailLabel[]
+  mailMessages        MailMessage[]
+  mailPrefs           MailPreference[]
+  inventoryProducts   InventoryProduct[]
+  inventoryMovements  InventoryMovement[]
+  inventoryCategories InventoryCategory[]
+  inventoryRequests   InventoryRequest[]
+  backupLogs          BackupLog[]
 }
 
 model TenantMember {
@@ -1030,4 +1035,133 @@ model MailMessageLabel {
 
   @@id([messageId, labelId])
   @@index([labelId])
+}
+
+// ============================================================
+// Inventario, Mochila del Técnico y Solicitudes (Multi-Tenant)
+// ============================================================
+
+model InventoryProduct {
+  id                   String              @id @default(cuid())
+  tenantId             String?
+  tenant               Tenant?             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  productType          String              @default("SIMPLE") // SIMPLE | BULK | EPP
+  code                 String
+  skuInfinite          Boolean             @default(false)
+  barcode              String              @default("")
+  name                 String
+  aliases              Json                @default("[]")
+  category             String              @default("General")
+  brand                String              @default("")
+  model                String              @default("")
+  unit                 String              @default("Unidad")
+  stock                Decimal             @default(0) @db.Decimal(12, 2)
+  minStock             Decimal             @default(0) @db.Decimal(12, 2)
+  criticalStock        Decimal             @default(0) @db.Decimal(12, 2)
+  purchasePrice        Decimal             @default(0) @db.Decimal(12, 2)
+  salePrice            Decimal             @default(0) @db.Decimal(12, 2)
+  currency             String              @default("PEN") // PEN | USD | EUR
+  location             String              @default("Almacén Principal")
+  isFixedAsset         Boolean             @default(false)
+  status               String              @default("Activo") // Activo | Bajo stock | Agotado | Inactivo
+  description          String              @default("")
+  bulkConfig           Json                @default("{}")
+  variants             Json                @default("[]")
+  distinctVariantCost  Boolean             @default(false)
+  expiryControlEnabled Boolean             @default(false)
+  expiryConfig         Json                @default("{}")
+  photos               Json                @default("[]")
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  movements            InventoryMovement[]
+  requests             InventoryRequest[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+}
+
+model InventoryMovement {
+  id           String           @id @default(cuid())
+  tenantId     String?
+  tenant       Tenant?          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  productId    String
+  product      InventoryProduct @relation(fields: [productId], references: [id], onDelete: Cascade)
+  // PURCHASE | INSTALLATION | ASSIGNMENT | RETURN | ADJUSTMENT | DAMAGED | OBSERVATION
+  kind         String
+  quantity     Decimal          @default(0) @db.Decimal(12, 2)
+  unitCost     Decimal          @default(0) @db.Decimal(12, 2)
+  totalCost    Decimal          @default(0) @db.Decimal(12, 2)
+  status       String           @default("COMPLETADO") // COMPLETADO | EN_CUSTODIA | DEVUELTO | TRANSFERIDO
+  supplier     String           @default("")
+  invoiceNo    String           @default("")
+  clientName   String           @default("")
+  contractCode String           @default("")
+  address      String           @default("")
+  serialMac    String           @default("")
+  staffName    String           @default("")
+  variantName  String           @default("")
+  notes        String           @default("") @db.Text
+  occurredAt   DateTime         @default(now())
+  createdAt    DateTime         @default(now())
+
+  @@index([tenantId])
+  @@index([productId])
+}
+
+model InventoryCategory {
+  id          String   @id @default(cuid())
+  tenantId    String?
+  tenant      Tenant?  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name        String
+  description String   @default("")
+  color       String   @default("#0070F3")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+}
+
+model InventoryRequest {
+  id           String           @id @default(cuid())
+  tenantId     String?
+  tenant       Tenant?          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  kind         String           // REQUEST_MORE | RETURN_REQUEST
+  status       String           @default("PENDIENTE") // PENDIENTE | APROBADA | RECHAZADA
+  userId       String
+  userName     String
+  productId    String
+  product      InventoryProduct @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productName  String
+  productCode  String
+  productPhoto String?          @db.Text
+  unit         String           @default("Unidad")
+  variantName  String           @default("")
+  serialMac    String           @default("")
+  quantity     Decimal          @default(0) @db.Decimal(12, 2)
+  condition    String?          // BUENO | DANADO | EXTRAVIADO
+  notes        String           @default("") @db.Text
+  evidences    Json             @default("[]")
+  reviewedBy   String?
+  reviewedAt   DateTime?
+  reviewNote   String?          @db.Text
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  @@index([tenantId])
+  @@index([userId])
+  @@index([productId])
+}
+
+model BackupLog {
+  id        String   @id @default(cuid())
+  tenantId  String?
+  tenant    Tenant?  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  filename  String
+  type      String   @default("EXPORT") // EXPORT | RESTORE
+  sizeBytes Int      @default(0)
+  createdBy String   @default("Sistema")
+  createdAt DateTime @default(now())
+
+  @@index([tenantId])
 }

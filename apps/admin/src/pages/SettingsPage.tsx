@@ -37,6 +37,7 @@ import {
   Users,
   Plug,
   RefreshCw,
+  Database,
   Type,
   Check,
   Star,
@@ -62,6 +63,7 @@ import { UsersRolesSection } from '../components/UsersRolesSection.js';
 import { ApiConnectionsSection } from '../components/ApiConnectionsSection.js';
 import { ChatStylesSection } from '../components/ChatStylesSection.js';
 import { UpdatesSection } from '../components/UpdatesSection.js';
+import { BackupsSection } from '../components/BackupsSection.js';
 import { SeoSettingsSection } from '../components/SeoSettingsSection.js';
 
 const TABS = [
@@ -71,6 +73,7 @@ const TABS = [
   { id: 'seo', label: 'SEO', icon: Globe },
   { id: 'users', label: 'Usuarios y Roles', icon: Users },
   { id: 'apis', label: 'Conexiones API', icon: Plug },
+  { id: 'backups', label: 'Backups', icon: Database },
   { id: 'updates', label: 'Actualizaciones', icon: RefreshCw },
 ] as const;
 
@@ -1709,6 +1712,7 @@ export function SettingsPage() {
 
       {/* TAB 5: ACTUALIZACIONES */}
       {activeTab === 'seo' && <SeoSettingsSection />}
+      {activeTab === 'backups' && <BackupsSection />}
       {activeTab === 'updates' && <UpdatesSection />}
 
       {/* Floating Unsaved Changes Pill Bar (Responsive: mobile above dock, desktop bottom-right) */}

@@ -5,6 +5,7 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  Backpack,
   Check,
   ChevronRight,
   ClipboardCheck,
@@ -33,8 +34,9 @@ import { useConfirm } from '../providers/ConfirmModalProvider.js';
 import { useToast } from '../providers/GlobalToastProvider.js';
 import { useSystemConfig } from '../providers/SystemConfigProvider.js';
 import { SignaturePad } from '../components/SignaturePad.js';
+import { BackpackPage } from './BackpackPage.js';
 
-type TechTab = 'home' | 'installations' | 'profile';
+type TechTab = 'home' | 'installations' | 'backpack' | 'profile';
 type StatusFilter = 'ALL' | 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED';
 type ActionableStatus = 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED';
 
@@ -880,6 +882,12 @@ export function TechnicianAppPage() {
             </button>
           </section>
         )}
+
+        {activeTab === 'backpack' && (
+          <section className="space-y-4">
+            <BackpackPage />
+          </section>
+        )}
       </main>
 
       {/* Floating Pill Bottom Nav */}
@@ -898,6 +906,7 @@ export function TechnicianAppPage() {
             [
               { id: 'home', label: 'Inicio', icon: Home },
               { id: 'installations', label: 'Actas', icon: ClipboardCheck },
+              { id: 'backpack', label: 'Mochila', icon: Backpack },
               { id: 'profile', label: 'Perfil', icon: User },
             ] as const
           ).map((tab) => {

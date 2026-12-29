@@ -25,6 +25,10 @@ import { techniciansRouter } from './routes/technicians.js';
 import { receiptsRouter } from './routes/receipts.js';
 import { hrPublicRouter, hrRouter } from './routes/hr.js';
 import { dashboardRouter } from './routes/dashboard.js';
+import { inventoryRouter } from './routes/inventory.js';
+import { inventoryRequestsRouter } from './routes/inventoryRequests.js';
+import { networkRouter } from './routes/network.js';
+import { backupsRouter } from './routes/backups.js';
 
 const APP_VERSION = '0.1.0';
 const startTime = Date.now();
@@ -130,9 +134,13 @@ export function createApp() {
   app.use('/admin/api/v1/public', hrPublicRouter);
   app.use('/admin/api/v1/auth', authRouter);
   app.use('/admin/api/v1/settings', settingsRouter);
-  // Mount messagesRouter BEFORE routers with router.use(requireAuth) on /admin/api/v1
-  // so SSE /messages/events?token=... is not blocked by Bearer-only auth middleware.
+  // Mount messagesRouter, inventoryRouter, and networkRouter BEFORE routers with router.use(requireAuth) on /admin/api/v1
+  // so SSE endpoints (?token=...) and public webhooks are not blocked by Bearer-only auth middleware.
   app.use('/admin/api/v1', messagesRouter);
+  app.use('/admin/api/v1', inventoryRouter);
+  app.use('/admin/api/v1', inventoryRequestsRouter);
+  app.use('/admin/api/v1', networkRouter);
+  app.use('/admin/api/v1', backupsRouter);
   app.use('/admin/api/v1', mailRouter);
   app.use('/admin/api/v1', usersRouter);
   app.use('/admin/api/v1', customersRouter);

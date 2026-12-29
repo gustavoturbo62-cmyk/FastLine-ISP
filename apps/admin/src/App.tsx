@@ -24,6 +24,9 @@ import { PublicDniPortalPage } from './pages/PublicDniPortalPage.js';
 import { HrAttendancePage } from './pages/HrAttendancePage.js';
 import { SettingsPage } from './pages/SettingsPage.js';
 import { MapsPage } from './pages/MapsPage.js';
+import { InventoryPage } from './pages/InventoryPage.js';
+import { BackpackPage } from './pages/BackpackPage.js';
+import { NetworkPage } from './pages/NetworkPage.js';
 import { TechnicianAppPage } from './pages/TechnicianAppPage.js';
 
 function getHomePath(user: { accountType?: string; role?: { slug: string } } | null) {
@@ -158,6 +161,9 @@ function AppRoutes() {
                 <Route path="/customers" element={<CustomersPage />} />
                 <Route path="/services" element={<ServicesPage />} />
                 <Route path="/installations" element={<InstallationsPage />} />
+                <Route path="/inventory" element={<InventoryPage />} />
+                <Route path="/backpack" element={<BackpackPage />} />
+                <Route path="/network" element={<NetworkPage />} />
                 <Route path="/maps" element={<MapsPage />} />
                 <Route path="/messages" element={<MessagesPage />} />
                 <Route path="/mail" element={<MailPage />} />

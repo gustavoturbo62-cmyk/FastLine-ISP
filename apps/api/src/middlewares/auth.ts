@@ -43,3 +43,23 @@ export function requirePermission(permission: string) {
     );
   };
 }
+
+export function requireAnyPermission(...permissions: string[]) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (!req.auth) {
+      return sendError(res, 401, 'UNAUTHORIZED', 'Sesión requerida.');
+    }
+    if (
+      req.auth.roleSlug === 'superadmin' ||
+      permissions.some((p) => req.auth!.permissions.includes(p))
+    ) {
+      return next();
+    }
+    return sendError(
+      res,
+      403,
+      'FORBIDDEN',
+      `No tienes permisos suficientes (${permissions.join(' | ')}) para realizar esta acción.`,
+    );
+  };
+}

@@ -37,12 +37,15 @@ const PERMISSION_MATRIX = [
   { module: 'Clientes', perms: ['customers.read', 'customers.create', 'customers.update', 'customers.delete'] },
   { module: 'Servicios', perms: ['services.read', 'services.create', 'services.update', 'services.delete'] },
   { module: 'Actas de instalación', perms: ['installations.read', 'installations.create', 'installations.update', 'installations.delete'] },
+  { module: 'Inventario', perms: ['inventory.read', 'inventory.create', 'inventory.update', 'inventory.delete', 'inventory.assign'] },
+  { module: 'Mochila', perms: ['backpack.read', 'backpack.read_all'] },
+  { module: 'Red (MikroTik / OLT)', perms: ['network.read', 'network.manage'] },
   { module: 'Mensajes', perms: ['messages.read', 'messages.create', 'messages.update', 'messages.delete'] },
   { module: 'Configuración', perms: ['settings.read', 'settings.write'] },
   { module: 'Usuarios', perms: ['users.read', 'users.create', 'users.update', 'users.delete', 'users.manage'] },
   { module: 'Roles', perms: ['roles.read', 'roles.manage'] },
   { module: 'Tenants / Empresas', perms: ['tenants.read', 'tenants.manage'] },
-  { module: 'Sistema', perms: ['audit.read', 'system.update'] },
+  { module: 'Sistema y Backups', perms: ['audit.read', 'backups.manage', 'system.update'] },
 ] as const;
 
 const TOTAL_PERMS = PERMISSION_MATRIX.reduce((acc, g) => acc + g.perms.length, 0);

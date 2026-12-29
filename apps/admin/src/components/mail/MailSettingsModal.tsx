@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   CheckCircle2,
+  ChevronDown,
   Loader2,
   Plus,
   RefreshCw,
@@ -54,15 +55,15 @@ const EMPTY_FORM = {
   label: '',
   emailAddress: '',
   senderName: '',
-  provider: 'CUSTOM' as 'SMTP_IMAP' | 'GMAIL' | 'OUTLOOK' | 'CUSTOM',
+  provider: 'SMTP_IMAP' as 'SMTP_IMAP' | 'GMAIL' | 'OUTLOOK' | 'CUSTOM',
   isDefault: false,
   isEnabled: true,
   smtpHost: '',
-  smtpPort: 587,
-  smtpSecure: false,
+  smtpPort: 465,
+  smtpSecure: true,
   smtpUser: '',
   smtpPassword: '',
-  imapEnabled: false,
+  imapEnabled: true,
   imapHost: '',
   imapPort: 993,
   imapSecure: true,
@@ -70,6 +71,16 @@ const EMPTY_FORM = {
   imapPassword: '',
   signatureHtml: '',
 };
+
+function getEmailDomain(email: string): string {
+  const parts = email.trim().toLowerCase().split('@');
+  return parts.length === 2 && parts[1].includes('.') ? parts[1] : '';
+}
+
+function getDefaultLabel(email: string): string {
+  const local = email.trim().split('@')[0]?.replace(/[._-]+/g, ' ').trim() || '';
+  return local ? local.charAt(0).toUpperCase() + local.slice(1) : '';
+}
 
 export function MailSettingsModal({
   open,
@@ -85,6 +96,7 @@ export function MailSettingsModal({
   const [tab, setTab] = useState<SettingsTab>('accounts');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
@@ -112,21 +124,60 @@ export function MailSettingsModal({
 
   function applyPreset(provider: keyof typeof PROVIDER_PRESETS) {
     const p = PROVIDER_PRESETS[provider];
+    const domain = getEmailDomain(form.emailAddress);
+    const email = form.emailAddress.trim();
+    const autoHost = provider === 'SMTP_IMAP' ? domain : p.smtpHost;
     setForm((prev) => ({
       ...prev,
       provider,
-      smtpHost: p.smtpHost || prev.smtpHost,
+      smtpHost: autoHost || prev.smtpHost,
       smtpPort: p.smtpPort,
       smtpSecure: p.smtpSecure,
-      imapHost: p.imapHost || prev.imapHost,
+      smtpUser: prev.smtpUser || email,
+      imapEnabled: provider !== 'CUSTOM' ? true : prev.imapEnabled,
+      imapHost: (provider === 'SMTP_IMAP' ? domain : p.imapHost) || prev.imapHost,
       imapPort: p.imapPort,
       imapSecure: p.imapSecure,
+      imapUser: prev.imapUser || email,
     }));
+    if (provider === 'CUSTOM') setShowAdvanced(true);
+  }
+
+  function handleEmailChange(value: string) {
+    const domain = getEmailDomain(value);
+    const suggestedLabel = getDefaultLabel(value);
+    setForm((prev) => {
+      const next = { ...prev, emailAddress: value };
+      const prevDomain = getEmailDomain(prev.emailAddress);
+      const prevSuggestedLabel = getDefaultLabel(prev.emailAddress);
+
+      if (!prev.label || prev.label === prevSuggestedLabel) {
+        next.label = suggestedLabel;
+      }
+      if (!prev.smtpUser || prev.smtpUser === prev.emailAddress) {
+        next.smtpUser = value.trim();
+      }
+      if (!prev.imapUser || prev.imapUser === prev.emailAddress) {
+        next.imapUser = value.trim();
+      }
+
+      if (domain === 'gmail.com' || domain === 'googlemail.com') {
+        Object.assign(next, PROVIDER_PRESETS.GMAIL, { provider: 'GMAIL', imapEnabled: true });
+      } else if (['outlook.com', 'hotmail.com', 'live.com', 'office365.com'].includes(domain)) {
+        Object.assign(next, PROVIDER_PRESETS.OUTLOOK, { provider: 'OUTLOOK', imapEnabled: true });
+      } else if (domain && prev.provider === 'SMTP_IMAP') {
+        if (!prev.smtpHost || prev.smtpHost === prevDomain) next.smtpHost = domain;
+        if (!prev.imapHost || prev.imapHost === prevDomain) next.imapHost = domain;
+        next.imapEnabled = true;
+      }
+      return next;
+    });
   }
 
   function startNew() {
     setEditingId(null);
     setForm({ ...EMPTY_FORM, isDefault: accounts.length === 0 });
+    setShowAdvanced(false);
     setShowForm(true);
   }
 
@@ -152,38 +203,75 @@ export function MailSettingsModal({
       imapPassword: '',
       signatureHtml: acc.signatureHtml ?? '',
     });
+    setShowAdvanced(acc.provider === 'CUSTOM');
     setShowForm(true);
   }
 
   async function saveAccount() {
     setSaving(true);
+    const cleanEmail = form.emailAddress.trim();
+    const domain = getEmailDomain(cleanEmail);
+    const smtpHost = form.smtpHost.trim() || domain;
+    const imapHost = form.imapHost.trim() || smtpHost;
+    const smtpUser = form.smtpUser.trim() || cleanEmail;
+    const imapUser = form.imapUser.trim() || smtpUser;
     const payload = {
       ...form,
-      smtpPort: Number(form.smtpPort) || 587,
+      label: form.label.trim() || getDefaultLabel(cleanEmail) || cleanEmail,
+      emailAddress: cleanEmail,
+      smtpHost,
+      smtpPort: Number(form.smtpPort) || 465,
+      smtpUser,
+      imapHost,
       imapPort: Number(form.imapPort) || 993,
+      imapUser,
       smtpPassword: form.smtpPassword || undefined,
       imapPassword: form.imapPassword || undefined,
     };
 
     const res = editingId
-      ? await apiFetch(`/admin/api/v1/mail/accounts/${editingId}`, {
+      ? await apiFetch<MailAccountItem>(`/admin/api/v1/mail/accounts/${editingId}`, {
           method: 'PATCH',
           body: JSON.stringify(payload),
         })
-      : await apiFetch('/admin/api/v1/mail/accounts', {
+      : await apiFetch<MailAccountItem>('/admin/api/v1/mail/accounts', {
           method: 'POST',
           body: JSON.stringify(payload),
         });
     setSaving(false);
 
     if (res.ok) {
+      const savedId = res.data?.id || editingId;
       showToast({
         variant: 'success',
         title: editingId ? 'Cuenta actualizada' : 'Cuenta agregada',
+        description: savedId ? 'Probando conexión SMTP/IMAP...' : undefined,
       });
       setShowForm(false);
       setEditingId(null);
       onChanged();
+      if (savedId) {
+        setTestingId(savedId);
+        const testRes = await apiFetch<{ ok: boolean; smtp: { ok: boolean; error?: string }; imap: { ok: boolean; error?: string } | null }>(
+          `/admin/api/v1/mail/accounts/${savedId}/test`,
+          { method: 'POST' },
+        );
+        setTestingId(null);
+        if (testRes.ok && testRes.data.ok) {
+          showToast({ variant: 'success', title: 'Conexión exitosa', description: 'Lista para enviar y recibir correos.' });
+        } else {
+          const msg = testRes.ok
+            ? [
+                !testRes.data.smtp.ok ? `SMTP: ${testRes.data.smtp.error}` : null,
+                testRes.data.imap && !testRes.data.imap.ok ? `IMAP: ${testRes.data.imap.error}` : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            : testRes.error?.message;
+          showToast({ variant: 'error', title: 'Revisar conexión', description: msg });
+        }
+        onChanged();
+      }
     } else {
       showToast({
         variant: 'error',
@@ -375,6 +463,11 @@ export function MailSettingsModal({
                           {acc.emailAddress} · SMTP {acc.smtpHost}:{acc.smtpPort}
                           {acc.imapEnabled ? ` · IMAP ${acc.imapHost}` : ''}
                         </div>
+                        {(acc.lastTestError || acc.lastSyncError) && (
+                          <div className="text-[11px] mt-1 leading-snug break-words" style={{ color: 'var(--brand-danger)' }}>
+                            {acc.lastTestError || acc.lastSyncError}
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
@@ -454,135 +547,167 @@ export function MailSettingsModal({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1 min-w-0">
-                  <label className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Etiqueta</label>
-                  <input
-                    type="text"
-                    required
-                    {...NO_AUTOFILL_INPUT_PROPS}
-                    value={form.label}
-                    onChange={(e) => setForm((p) => ({ ...p, label: e.target.value }))}
-                    placeholder="Ej. Soporte Corporativo"
-                    className="ui-input w-full h-10 px-3 rounded-xl border text-sm"
-                    style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
-                  />
-                </div>
-                <div className="space-y-1 min-w-0">
                   <label className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Correo electrónico</label>
                   <input
                     type="email"
                     required
                     {...NO_AUTOFILL_INPUT_PROPS}
                     value={form.emailAddress}
-                    onChange={(e) => setForm((p) => ({ ...p, emailAddress: e.target.value }))}
-                    placeholder="tu@empresa.com"
+                    onChange={(e) => handleEmailChange(e.target.value)}
+                    placeholder="contabilidad@fastline.pe"
                     className="ui-input w-full h-10 px-3 rounded-xl border text-sm"
                     style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
                   />
                 </div>
-              </div>
-
-              <div className="rounded-2xl border p-4 space-y-3" style={{ borderColor: 'var(--border-subtle)' }}>
-                <div className="text-xs font-semibold">Servidor de salida (SMTP)</div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <input
-                    type="text"
-                    required
-                    {...NO_AUTOFILL_INPUT_PROPS}
-                    value={form.smtpHost}
-                    onChange={(e) => setForm((p) => ({ ...p, smtpHost: e.target.value }))}
-                    placeholder="smtp.tu-dominio.com"
-                    className="sm:col-span-2 w-full h-10 px-3 rounded-xl border text-sm"
-                    style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
-                  />
-                  <input
-                    type="number"
-                    required
-                    value={form.smtpPort}
-                    onChange={(e) => setForm((p) => ({ ...p, smtpPort: Number(e.target.value) }))}
-                    placeholder="587"
-                    className="w-full h-10 px-3 rounded-xl border text-sm tabular-nums"
-                    style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
-                  />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <input
-                    type="text"
-                    required
-                    {...NO_AUTOFILL_INPUT_PROPS}
-                    value={form.smtpUser}
-                    onChange={(e) => setForm((p) => ({ ...p, smtpUser: e.target.value }))}
-                    placeholder="Usuario SMTP"
-                    className="w-full h-10 px-3 rounded-xl border text-sm"
-                    style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
-                  />
+                <div className="space-y-1 min-w-0">
+                  <label className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+                    {form.provider === 'GMAIL' ? 'Contraseña de aplicación' : 'Contraseña del correo'}
+                  </label>
                   <input
                     type="password"
                     {...NO_AUTOFILL_SECRET_PROPS}
                     required={!editingId}
                     value={form.smtpPassword}
                     onChange={(e) => setForm((p) => ({ ...p, smtpPassword: e.target.value }))}
-                    placeholder={editingId ? 'Dejar vacío para conservar' : 'Contraseña / App password'}
-                    className="w-full h-10 px-3 rounded-xl border text-sm"
+                    placeholder={editingId ? 'Dejar vacío para conservar' : '••••••••'}
+                    className="ui-input w-full h-10 px-3 rounded-xl border text-sm"
                     style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
                   />
                 </div>
-                <Md3Switch
-                  checked={form.smtpSecure}
-                  onChange={(v) => setForm((p) => ({ ...p, smtpSecure: v }))}
-                  label="SSL/TLS directo (puerto 465)"
+              </div>
+
+              <div className="space-y-1 min-w-0">
+                <label className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Nombre o etiqueta (opcional)</label>
+                <input
+                  type="text"
+                  {...NO_AUTOFILL_INPUT_PROPS}
+                  value={form.label}
+                  onChange={(e) => setForm((p) => ({ ...p, label: e.target.value }))}
+                  placeholder="Ej. Contabilidad"
+                  className="ui-input w-full h-10 px-3 rounded-xl border text-sm"
+                  style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
                 />
               </div>
 
-              <div className="rounded-2xl border p-4 space-y-3" style={{ borderColor: 'var(--border-subtle)' }}>
-                <Md3Switch
-                  checked={form.imapEnabled}
-                  onChange={(v) => setForm((p) => ({ ...p, imapEnabled: v }))}
-                  label="Sincronización de entrada (IMAP)"
-                />
-                {form.imapEnabled && (
-                  <>
+              <div
+                className="rounded-2xl border px-4 py-3 text-xs flex items-center justify-between gap-3 cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
+                onClick={() => setShowAdvanced((v) => !v)}
+              >
+                <div className="min-w-0">
+                  <span className="font-semibold">Servidor detectado automáticamente</span>
+                  <span className="ml-2" style={{ color: 'var(--text-muted)' }}>
+                    {form.smtpHost || getEmailDomain(form.emailAddress) || 'Escribe tu correo'} · SMTP {form.smtpPort}
+                    {form.imapEnabled ? ` · IMAP ${form.imapPort}` : ''}
+                  </span>
+                </div>
+                <span className="inline-flex items-center gap-1 shrink-0 font-medium" style={{ color: 'var(--brand-accent)' }}>
+                  <span>{showAdvanced ? 'Ocultar' : 'Avanzado'}</span>
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showAdvanced ? 'rotate-180' : ''}`} />
+                </span>
+              </div>
+
+              {showAdvanced && (
+                <>
+                  <div className="rounded-2xl border p-4 space-y-3" style={{ borderColor: 'var(--border-subtle)' }}>
+                    <div className="text-xs font-semibold">Servidor de salida (SMTP)</div>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <input
                         type="text"
+                        required
                         {...NO_AUTOFILL_INPUT_PROPS}
-                        value={form.imapHost}
-                        onChange={(e) => setForm((p) => ({ ...p, imapHost: e.target.value }))}
-                        placeholder="imap.tu-dominio.com"
+                        value={form.smtpHost}
+                        onChange={(e) => setForm((p) => ({ ...p, smtpHost: e.target.value }))}
+                        placeholder="fastline.pe"
                         className="sm:col-span-2 w-full h-10 px-3 rounded-xl border text-sm"
                         style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
                       />
                       <input
                         type="number"
-                        value={form.imapPort}
-                        onChange={(e) => setForm((p) => ({ ...p, imapPort: Number(e.target.value) }))}
-                        placeholder="993"
+                        required
+                        value={form.smtpPort}
+                        onChange={(e) => {
+                          const port = Number(e.target.value);
+                          setForm((p) => ({
+                            ...p,
+                            smtpPort: port,
+                            smtpSecure: port === 465 ? true : port === 587 || port === 25 ? false : p.smtpSecure,
+                          }));
+                        }}
+                        placeholder="465"
                         className="w-full h-10 px-3 rounded-xl border text-sm tabular-nums"
                         style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
                       />
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <input
-                        type="text"
-                        {...NO_AUTOFILL_INPUT_PROPS}
-                        value={form.imapUser}
-                        onChange={(e) => setForm((p) => ({ ...p, imapUser: e.target.value }))}
-                        placeholder="Usuario IMAP"
-                        className="w-full h-10 px-3 rounded-xl border text-sm"
-                        style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
-                      />
-                      <input
-                        type="password"
-                        {...NO_AUTOFILL_SECRET_PROPS}
-                        value={form.imapPassword}
-                        onChange={(e) => setForm((p) => ({ ...p, imapPassword: e.target.value }))}
-                        placeholder="Vacío = usa misma clave SMTP"
-                        className="w-full h-10 px-3 rounded-xl border text-sm"
-                        style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
-                      />
-                    </div>
-                  </>
-                )}
-              </div>
+                    <input
+                      type="text"
+                      required
+                      {...NO_AUTOFILL_INPUT_PROPS}
+                      value={form.smtpUser}
+                      onChange={(e) => setForm((p) => ({ ...p, smtpUser: e.target.value }))}
+                      placeholder="Usuario SMTP (por defecto tu correo)"
+                      className="w-full h-10 px-3 rounded-xl border text-sm"
+                      style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
+                    />
+                    <Md3Switch
+                      checked={form.smtpSecure}
+                      onChange={(v) => setForm((p) => ({ ...p, smtpSecure: v }))}
+                      label="SSL/TLS directo (puerto 465)"
+                    />
+                  </div>
+
+                  <div className="rounded-2xl border p-4 space-y-3" style={{ borderColor: 'var(--border-subtle)' }}>
+                    <Md3Switch
+                      checked={form.imapEnabled}
+                      onChange={(v) => setForm((p) => ({ ...p, imapEnabled: v }))}
+                      label="Sincronización de entrada (IMAP)"
+                    />
+                    {form.imapEnabled && (
+                      <>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <input
+                            type="text"
+                            {...NO_AUTOFILL_INPUT_PROPS}
+                            value={form.imapHost}
+                            onChange={(e) => setForm((p) => ({ ...p, imapHost: e.target.value }))}
+                            placeholder="fastline.pe"
+                            className="sm:col-span-2 w-full h-10 px-3 rounded-xl border text-sm"
+                            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
+                          />
+                          <input
+                            type="number"
+                            value={form.imapPort}
+                            onChange={(e) => setForm((p) => ({ ...p, imapPort: Number(e.target.value) }))}
+                            placeholder="993"
+                            className="w-full h-10 px-3 rounded-xl border text-sm tabular-nums"
+                            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
+                          />
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <input
+                            type="text"
+                            {...NO_AUTOFILL_INPUT_PROPS}
+                            value={form.imapUser}
+                            onChange={(e) => setForm((p) => ({ ...p, imapUser: e.target.value }))}
+                            placeholder="Usuario IMAP (por defecto tu correo)"
+                            className="w-full h-10 px-3 rounded-xl border text-sm"
+                            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
+                          />
+                          <input
+                            type="password"
+                            {...NO_AUTOFILL_SECRET_PROPS}
+                            value={form.imapPassword}
+                            onChange={(e) => setForm((p) => ({ ...p, imapPassword: e.target.value }))}
+                            placeholder="Vacío = usa misma clave SMTP"
+                            className="w-full h-10 px-3 rounded-xl border text-sm"
+                            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
+                          />
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </>
+              )}
 
               <div className="space-y-1">
                 <label className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>Firma de esta cuenta</label>
