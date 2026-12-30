@@ -46,7 +46,6 @@ messagesRouter.get('/messages/events', (req, res) => {
   ) {
     return sendError(res, 403, 'FORBIDDEN', 'No tienes permiso para acceder a eventos de mensajes.');
   }
-  res.setHeader('X-Accel-Buffering', 'no');
   registerSseClient(res, {
     tenantId: payload.tenantId ?? null,
     isSuperadmin: payload.roleSlug === 'superadmin',

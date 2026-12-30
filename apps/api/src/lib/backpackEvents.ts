@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express';
+import { env } from '../config/env.js';
 
 const MAX_STREAMS_PER_TENANT = 50;
 const MAX_STREAMS_GLOBAL = 250;
@@ -41,6 +42,10 @@ export function subscribeBackpackStream(
   req: Request,
   res: Response,
 ): boolean {
+  if (env.HOSTING_MODE === 'cpanel') {
+    res.status(204).end();
+    return false;
+  }
   const key = scopeKey(tenantId);
   const existing = tenantStreams.get(key);
   if (totalStreams >= MAX_STREAMS_GLOBAL || (existing && existing.size >= MAX_STREAMS_PER_TENANT)) {

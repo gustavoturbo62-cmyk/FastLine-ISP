@@ -17,7 +17,7 @@ import {
   Terminal,
   Wifi,
 } from 'lucide-react';
-import { apiFetch, getAccessToken } from '../lib/api.js';
+import { apiFetch, getAccessToken, isSseSupported } from '../lib/api.js';
 import { useAuth } from '../providers/AuthProvider.js';
 import { useToast } from '../providers/GlobalToastProvider.js';
 import { GlobalTabs, type GlobalTabItem } from '../components/GlobalTabs.js';
@@ -108,9 +108,10 @@ export function NetworkPage() {
     void loadDevices();
   }, [loadDevices]);
 
-  // SSE stream with backoff and visibility pause (prevents HTTP/1.1 connection exhaustion)
+  // SSE stream on VPS; skipped on cPanel/LiteSpeed HTTP/1.1 to prevent connection exhaustion
   useEffect(() => {
     let closed = false;
+    let sseEnabled = false;
     let es: EventSource | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let attempt = 0;
@@ -137,7 +138,7 @@ export function NetworkPage() {
     };
 
     const connect = () => {
-      if (closed || document.visibilityState === 'hidden') return;
+      if (!sseEnabled || closed || document.visibilityState === 'hidden') return;
       const token = getAccessToken();
       if (!token) return;
       cleanupStream();
@@ -147,8 +148,9 @@ export function NetworkPage() {
       });
       es.addEventListener('network-event', onEv);
       es.onerror = () => {
+        const permanentlyClosed = es?.readyState === EventSource.CLOSED;
         cleanupStream();
-        if (closed || attempt >= 5) return;
+        if (permanentlyClosed || closed || attempt >= 5) return;
         const delay = Math.min(30_000, 3_000 * 2 ** attempt);
         attempt += 1;
         retryTimer = setTimeout(connect, delay);
@@ -163,7 +165,12 @@ export function NetworkPage() {
       }
     };
 
-    connect();
+    void isSseSupported().then((supported) => {
+      if (closed) return;
+      sseEnabled = supported;
+      if (supported) connect();
+    });
+
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       closed = true;

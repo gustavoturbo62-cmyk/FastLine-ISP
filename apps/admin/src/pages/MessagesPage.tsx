@@ -54,7 +54,7 @@ import type {
   MessageItem,
   MessageSummaryStats,
 } from '@fastline/shared';
-import { apiFetch, getAccessToken, setAccessToken } from '../lib/api.js';
+import { apiFetch, getAccessToken, isSseSupported, setAccessToken } from '../lib/api.js';
 import {
   DEFAULT_CHAT_STYLE,
   getChatBubbleStyle,
@@ -449,6 +449,7 @@ export function MessagesPage() {
 
   useEffect(() => {
     let closed = false;
+    let sseEnabled = false;
     let es: EventSource | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let refreshing = false;
@@ -467,7 +468,7 @@ export function MessagesPage() {
     };
 
     const attach = (token: string) => {
-      if (closed || document.visibilityState === 'hidden') return;
+      if (!sseEnabled || closed || document.visibilityState === 'hidden') return;
       closeStream();
       const url = `/admin/api/v1/messages/events?token=${encodeURIComponent(token)}`;
       es = new EventSource(url);
@@ -479,8 +480,9 @@ export function MessagesPage() {
 
       es.onerror = () => {
         if (closed) return;
+        const permanentlyClosed = es?.readyState === EventSource.CLOSED;
         closeStream();
-        if (refreshing || attempt >= 5 || document.visibilityState === 'hidden') return;
+        if (permanentlyClosed || refreshing || attempt >= 5 || document.visibilityState === 'hidden') return;
         refreshing = true;
         const delay = Math.min(30_000, 2_500 * 2 ** attempt);
         attempt += 1;
@@ -582,10 +584,14 @@ export function MessagesPage() {
 
     };
 
-    const initialToken = getAccessToken();
-    if (initialToken) {
-      attach(initialToken);
-    }
+    void isSseSupported().then((supported) => {
+      if (closed) return;
+      sseEnabled = supported;
+      if (supported) {
+        const initialToken = getAccessToken();
+        if (initialToken) attach(initialToken);
+      }
+    });
 
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') {

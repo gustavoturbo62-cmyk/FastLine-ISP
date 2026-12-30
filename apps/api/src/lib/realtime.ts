@@ -1,4 +1,5 @@
 import type { Response } from 'express';
+import { env } from '../config/env.js';
 
 export interface RealtimeEvent {
   type:
@@ -62,6 +63,10 @@ export function registerSseClient(
   res: Response,
   opts: { tenantId: string | null; isSuperadmin: boolean },
 ): string | null {
+  if (env.HOSTING_MODE === 'cpanel') {
+    res.status(204).end();
+    return null;
+  }
   const key = scopeKey(opts.tenantId);
   if (
     clients.size >= MAX_STREAMS_GLOBAL ||

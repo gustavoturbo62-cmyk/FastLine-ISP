@@ -10,6 +10,25 @@ export function getAccessToken(): string | null {
   return memoryAccessToken;
 }
 
+let sseSupportPromise: Promise<boolean> | null = null;
+
+/**
+ * Checks whether the backend supports long-lived SSE streams.
+ * cPanel / LiteSpeed hosting runs over HTTP/1.1 with limited proxy worker slots,
+ * so SSE connections are disabled there to avoid starving normal API requests.
+ */
+export function isSseSupported(): Promise<boolean> {
+  if (!sseSupportPromise) {
+    sseSupportPromise = fetch('/admin/api/health', { credentials: 'include' })
+      .then((res) => res.json())
+      .then((json: { ok?: boolean; data?: { hostingMode?: string } }) => {
+        return json?.data?.hostingMode !== 'cpanel';
+      })
+      .catch(() => false);
+  }
+  return sseSupportPromise;
+}
+
 const DEFAULT_TIMEOUT_MS = 25_000;
 
 export async function apiFetch<T>(

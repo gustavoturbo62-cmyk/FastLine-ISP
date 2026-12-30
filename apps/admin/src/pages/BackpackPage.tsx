@@ -11,7 +11,7 @@ import {
   Send,
   Users,
 } from 'lucide-react';
-import { apiFetch, getAccessToken } from '../lib/api.js';
+import { apiFetch, getAccessToken, isSseSupported } from '../lib/api.js';
 import { useAuth } from '../providers/AuthProvider.js';
 import { useToast } from '../providers/GlobalToastProvider.js';
 import { GlobalInputField } from '../components/GlobalInputField.js';
@@ -86,8 +86,8 @@ export function BackpackPage() {
   const [actionNotes, setActionNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const loadBackpacks = useCallback(async () => {
-    setLoading(true);
+  const loadBackpacks = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await apiFetch<{
         canViewAll: boolean;
@@ -103,7 +103,7 @@ export function BackpackPage() {
           const withItems = res.data.backpacks.find((b) => b.totalItems > 0);
           return withItems?.userId || res.data.backpacks[0]?.userId || '';
         });
-      } else {
+      } else if (!silent) {
         showToast({
           variant: 'error',
           title: 'No se pudo cargar mochilas',
@@ -111,7 +111,7 @@ export function BackpackPage() {
         });
       }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [showToast]);
 
@@ -119,11 +119,13 @@ export function BackpackPage() {
     void loadBackpacks();
   }, [loadBackpacks]);
 
-  // Real-time SSE updates with backoff and visibility pause (prevents HTTP/1.1 connection exhaustion)
+  // Real-time SSE updates on VPS; skipped on cPanel/LiteSpeed HTTP/1.1 to avoid connection exhaustion
   useEffect(() => {
     let closed = false;
+    let sseEnabled = false;
     let es: EventSource | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
     let attempt = 0;
 
     const cleanupStream = () => {
@@ -138,10 +140,10 @@ export function BackpackPage() {
       }
     };
 
-    const onUpdate = () => void loadBackpacks();
+    const onUpdate = () => void loadBackpacks(true);
 
     const connect = () => {
-      if (closed || document.visibilityState === 'hidden') return;
+      if (!sseEnabled || closed || document.visibilityState === 'hidden') return;
       const token = getAccessToken();
       if (!token) return;
       cleanupStream();
@@ -151,8 +153,9 @@ export function BackpackPage() {
       });
       es.addEventListener('backpack-updated', onUpdate);
       es.onerror = () => {
+        const permanentlyClosed = es?.readyState === EventSource.CLOSED;
         cleanupStream();
-        if (closed || attempt >= 5) return;
+        if (permanentlyClosed || closed || attempt >= 5) return;
         const delay = Math.min(30_000, 3_000 * 2 ** attempt);
         attempt += 1;
         retryTimer = setTimeout(connect, delay);
@@ -167,10 +170,22 @@ export function BackpackPage() {
       }
     };
 
-    connect();
+    void isSseSupported().then((supported) => {
+      if (closed) return;
+      sseEnabled = supported;
+      if (supported) {
+        connect();
+      } else {
+        pollTimer = setInterval(() => {
+          if (document.visibilityState !== 'hidden') void loadBackpacks(true);
+        }, 60_000);
+      }
+    });
+
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       closed = true;
+      if (pollTimer) clearInterval(pollTimer);
       document.removeEventListener('visibilitychange', onVisibility);
       cleanupStream();
     };

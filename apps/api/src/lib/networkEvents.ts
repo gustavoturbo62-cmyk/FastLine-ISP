@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express';
+import { env } from '../config/env.js';
 
 export interface NetworkLiveEvent {
   id: string;
@@ -59,6 +60,10 @@ export function subscribeNetworkStream(
   req: Request,
   res: Response,
 ): boolean {
+  if (env.HOSTING_MODE === 'cpanel') {
+    res.status(204).end();
+    return false;
+  }
   const key = scopeKey(tenantId);
   const existing = tenantStreams.get(key);
   if (totalStreams >= MAX_STREAMS_GLOBAL || (existing && existing.size >= MAX_STREAMS_PER_TENANT)) {
