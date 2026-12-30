@@ -22,6 +22,7 @@ import { apiFetch } from '../lib/api.js';
 import { useAuth } from '../providers/AuthProvider.js';
 import { useConfirm } from '../providers/ConfirmModalProvider.js';
 import { useToast } from '../providers/GlobalToastProvider.js';
+import { OnuDiagnosticView } from './OnuDiagnosticView.js';
 
 export interface SmartOltConnectionRef {
   id: string;
@@ -857,12 +858,7 @@ export function SmartOltPanel({
                     <Loader2 className="w-4 h-4 animate-spin" /> Consultando diagnóstico óptico...
                   </div>
                 ) : (
-                  <pre
-                    className="p-3.5 rounded-2xl border text-[11px] font-mono overflow-auto whitespace-pre-wrap"
-                    style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
-                  >
-                    {JSON.stringify(detailData, null, 2)}
-                  </pre>
+                  <OnuDiagnosticView onu={detailOnu} data={detailData} />
                 )}
               </div>
             </div>

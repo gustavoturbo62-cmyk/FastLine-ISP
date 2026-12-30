@@ -4,6 +4,9 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { requireAuth, requirePermission } from '../middlewares/auth.js';
 import { sendError, sendOk } from '../lib/response.js';
+import { decryptSecret } from '../lib/crypto.js';
+import { getSmartOltOnusOverview, performSmartOltOnuAction } from '../lib/smartolt.js';
+import { emitNetworkEvent } from '../lib/networkEvents.js';
 
 export const receiptsRouter = Router();
 receiptsRouter.use(requireAuth);
@@ -280,6 +283,9 @@ receiptsRouter.patch(
 
     const existing = await prisma.receipt.findFirst({
       where: { id, ...(req.auth!.tenantId ? { tenantId: req.auth!.tenantId } : {}) },
+      include: {
+        customer: { select: { fullName: true, documentNumber: true } },
+      },
     });
     if (!existing) {
       return sendError(res, 404, 'NOT_FOUND', 'Recibo no encontrado.');
@@ -293,7 +299,56 @@ receiptsRouter.patch(
       },
     });
 
-    return sendOk(res, updated);
+    // Automatic SmartOLT suspend (OVERDUE) / reactivate (PAID) matched by customer DNI
+    let networkSync: { synced: boolean; action?: string; onu?: string } = { synced: false };
+    const dni = existing.customer?.documentNumber?.trim();
+    if (dni && (parsed.data.status === 'OVERDUE' || parsed.data.status === 'PAID')) {
+      try {
+        const tenantId = req.auth!.tenantId;
+        const conns = await prisma.apiConnection.findMany({
+          where: { isEnabled: true },
+        });
+        const oltConn = conns.find((c) => {
+          const extra = (c.extraConfig ?? null) as Record<string, unknown> | null;
+          const isOlt =
+            String(extra?.networkKind || '').toLowerCase() === 'smartolt' ||
+            c.slug.toLowerCase().includes('smartolt') ||
+            c.name.toLowerCase().includes('smartolt') ||
+            c.baseUrl.toLowerCase().includes('smartolt.com');
+          if (!isOlt) return false;
+          const boundTenant = typeof extra?.tenantId === 'string' ? extra.tenantId.trim() : null;
+          return !boundTenant || !tenantId || boundTenant === tenantId;
+        });
+
+        if (oltConn && oltConn.apiKeyEnc) {
+          const apiKey = decryptSecret(oltConn.apiKeyEnc);
+          const overview = await getSmartOltOnusOverview(oltConn.baseUrl, apiKey);
+          const targetOnu = overview.onus.find((o) => o.dni === dni);
+          if (targetOnu && (targetOnu.externalId || targetOnu.sn)) {
+            const action = parsed.data.status === 'OVERDUE' ? 'disable' : 'enable';
+            await performSmartOltOnuAction(
+              oltConn.baseUrl,
+              apiKey,
+              targetOnu.externalId || targetOnu.sn,
+              action,
+            );
+            networkSync = { synced: true, action, onu: targetOnu.sn };
+            emitNetworkEvent({
+              tenantId,
+              source: 'smartolt',
+              type: action === 'disable' ? 'receipt.auto_suspend' : 'receipt.auto_enable',
+              severity: action === 'disable' ? 'warning' : 'success',
+              title: action === 'disable' ? 'ONU suspendida por recibo vencido' : 'ONU reactivada por pago',
+              details: `${existing.customer.fullName} (DNI ${dni}) · ${targetOnu.sn} · Recibo ${existing.code}`,
+            });
+          }
+        }
+      } catch {
+        // Never block receipt status update if SmartOLT is unreachable
+      }
+    }
+
+    return sendOk(res, { ...updated, networkSync });
   },
 );
 
