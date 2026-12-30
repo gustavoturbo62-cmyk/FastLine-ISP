@@ -383,12 +383,24 @@ ftthRouter.get('/ftth/projects', requireMapPermission('read'), async (req, res) 
   });
 
   if (projects.length === 0) {
+    const tenant = tenantId
+      ? await prisma.tenant.findUnique({
+          where: { id: tenantId },
+          select: { name: true, slug: true },
+        })
+      : null;
+    const defaultName = tenant?.name ? `Red Principal — ${tenant.name}` : 'Red Principal FTTH';
+    const defaultCode = tenant?.slug
+      ? `RED-${tenant.slug.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || '01'}`
+      : 'RED-01';
     const created = await prisma.ftthProject.create({
       data: {
         tenantId,
-        code: 'RED-01',
-        name: 'Red Principal FTTH',
-        description: 'Proyecto principal de planta externa georreferenciada.',
+        code: defaultCode,
+        name: defaultName,
+        description: tenant?.name
+          ? `Mapa principal de planta externa georreferenciada de ${tenant.name}.`
+          : 'Proyecto principal de planta externa georreferenciada.',
         centerLat: -12.0464,
         centerLng: -77.0428,
         defaultZoom: 14,

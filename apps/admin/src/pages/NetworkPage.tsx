@@ -21,6 +21,7 @@ import { apiFetch, getAccessToken } from '../lib/api.js';
 import { useAuth } from '../providers/AuthProvider.js';
 import { useToast } from '../providers/GlobalToastProvider.js';
 import { GlobalTabs, type GlobalTabItem } from '../components/GlobalTabs.js';
+import { NetworkConnectionModal } from '../components/NetworkConnectionModal.js';
 import { GlobalInputField } from '../components/GlobalInputField.js';
 import { MikroTikScriptModal } from '../components/network/MikroTikScriptModal.js';
 
@@ -75,6 +76,7 @@ export function NetworkPage() {
   const [mkTestInfo, setMkTestInfo] = useState<Record<string, any> | null>(null);
   const [pppoeUser, setPppoeUser] = useState('');
   const [scriptOpen, setScriptOpen] = useState(false);
+  const [connModalOpen, setConnModalOpen] = useState(false);
 
   const [selectedOltId, setSelectedOltId] = useState('');
   const [oltBusy, setOltBusy] = useState(false);
@@ -259,7 +261,7 @@ export function NetworkPage() {
           </button>
           <button
             type="button"
-            onClick={() => navigate('/settings')}
+            onClick={() => setConnModalOpen(true)}
             className="h-10 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             style={{
               backgroundColor: 'var(--brand-primary)',
@@ -634,6 +636,15 @@ export function NetworkPage() {
       )}
 
       <MikroTikScriptModal open={scriptOpen} onClose={() => setScriptOpen(false)} />
+      <NetworkConnectionModal
+        open={connModalOpen}
+        initialKind={tab === 'smartolt' ? 'smartolt' : 'mikrotik'}
+        onClose={() => setConnModalOpen(false)}
+        onCreated={(createdKind) => {
+          setTab(createdKind);
+          void loadDevices();
+        }}
+      />
     </div>
   );
 }
