@@ -238,7 +238,30 @@ function triggerAppReload(pushLog: (line: string) => void): boolean {
   return false;
 }
 
+function stripBomFromJsonFiles(pushLog: (line: string) => void) {
+  const candidates = [
+    path.join(REPO_ROOT, 'package.json'),
+    path.join(REPO_ROOT, 'apps', 'api', 'package.json'),
+    path.join(REPO_ROOT, 'apps', 'admin', 'package.json'),
+    path.join(REPO_ROOT, 'apps', 'web', 'package.json'),
+    path.join(REPO_ROOT, 'packages', 'shared', 'package.json'),
+  ];
+  for (const filePath of candidates) {
+    if (!fs.existsSync(filePath)) continue;
+    try {
+      const buf = fs.readFileSync(filePath);
+      if (buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) {
+        fs.writeFileSync(filePath, buf.subarray(3));
+        pushLog(`BOM UTF-8 eliminado automáticamente de ${path.relative(REPO_ROOT, filePath)}.`);
+      }
+    } catch {
+      // ignore non-writable files
+    }
+  }
+}
+
 function runPrismaCommand(args: string[], pushLog: (line: string) => void) {
+  stripBomFromJsonFiles(pushLog);
   const localPrismaBin = path.join(REPO_ROOT, 'node_modules', '.bin', process.platform === 'win32' ? 'prisma.cmd' : 'prisma');
   const schemaPath = path.join(REPO_ROOT, 'apps', 'api', 'prisma', 'schema.prisma');
   const fullArgs = [...args, '--schema', schemaPath];
