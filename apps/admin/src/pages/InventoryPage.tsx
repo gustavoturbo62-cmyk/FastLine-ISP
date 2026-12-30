@@ -1606,11 +1606,11 @@ export function InventoryPage() {
 
       {/* ==================== TAB 3: ASIGNAR / DESASIGNAR ==================== */}
       {tab === 'assign' && (
-        <section className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-4 items-start">
+        <section className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(380px,460px)] xl:grid-cols-[minmax(0,1.05fr)_minmax(440px,1fr)] gap-5 items-start">
           {/* Left Form Card */}
           <form
             onSubmit={handleAssignSubmit}
-            className="rounded-2xl border p-5 space-y-4"
+            className="rounded-[28px] border p-5 space-y-4"
             style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
           >
             {/* 3-way segmented mode switch */}
@@ -1902,63 +1902,149 @@ export function InventoryPage() {
             </div>
           </form>
 
-          {/* Right User Backpack Summary Card */}
+          {/* Right User Backpack POS Card (Material Design 3) */}
           <aside
-            className="rounded-2xl border flex flex-col min-h-[340px]"
-            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+            className="rounded-[28px] border flex flex-col overflow-hidden lg:sticky lg:top-4 min-h-[420px]"
+            style={{
+              borderColor: 'var(--border-subtle)',
+              backgroundColor: 'var(--bg-surface)',
+              boxShadow: 'var(--shadow-sm)',
+            }}
           >
+            {/* POS Header */}
             <div
-              className="p-4 border-b flex items-center gap-3"
-              style={{ borderColor: 'var(--border-subtle)' }}
+              className="p-5 border-b flex items-center justify-between gap-3"
+              style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
             >
+              <div className="flex items-center gap-3 min-w-0">
+                <span
+                  className="w-11 h-11 rounded-2xl inline-flex items-center justify-center text-sm font-bold shrink-0"
+                  style={{
+                    backgroundColor: 'var(--md3-accent-container)',
+                    color: 'var(--brand-accent)',
+                  }}
+                >
+                  {getInitials(selectedUser?.fullName || 'US')}
+                </span>
+                <div className="min-w-0">
+                  <div className="text-sm font-bold truncate">
+                    {selectedUser?.fullName || 'Selecciona un usuario'}
+                  </div>
+                  <div className="text-xs flex items-center gap-1.5" style={{ color: 'var(--text-muted)' }}>
+                    <span className="truncate">Mochila en custodia</span>
+                    <span>·</span>
+                    <span className="font-semibold tabular-nums">
+                      {selectedBackpack?.totalItems ?? 0} ítem(s)
+                    </span>
+                  </div>
+                </div>
+              </div>
               <span
-                className="w-10 h-10 rounded-full inline-flex items-center justify-center text-xs font-bold shrink-0"
+                className="px-3 py-1.5 rounded-full text-xs font-bold tabular-nums shrink-0"
                 style={{
-                  backgroundColor: 'color-mix(in srgb, var(--brand-accent) 14%, transparent)',
+                  backgroundColor: 'var(--md3-accent-container)',
                   color: 'var(--brand-accent)',
                 }}
               >
-                {getInitials(selectedUser?.fullName || 'US')}
+                {formatCurrency(selectedBackpack?.totalValue ?? 0)}
               </span>
-              <div className="min-w-0">
-                <div className="text-xs font-bold truncate">
-                  {selectedUser?.fullName || 'Selecciona un usuario'}
-                </div>
-                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                  {selectedBackpack?.totalItems ?? 0} producto(s) ·{' '}
-                  {formatCurrency(selectedBackpack?.totalValue ?? 0)} en custodia
-                </div>
-              </div>
             </div>
 
-            <div className="flex-1 p-4 space-y-2 max-h-[360px] overflow-y-auto">
+            {/* POS Column Headers */}
+            {selectedBackpack && selectedBackpack.items.length > 0 && (
+              <div
+                className="px-5 py-2.5 border-b grid grid-cols-[minmax(0,1fr)_auto_auto] gap-3 text-[10px] font-semibold uppercase tracking-wider"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  backgroundColor: 'var(--bg-subtle)',
+                  color: 'var(--text-muted)',
+                }}
+              >
+                <span>Producto</span>
+                <span className="text-center w-20">Cantidad</span>
+                <span className="text-right w-24">Subtotal</span>
+              </div>
+            )}
+
+            {/* POS Items List */}
+            <div className="flex-1 p-4 space-y-2.5 max-h-[420px] overflow-y-auto">
               {!selectedBackpack || selectedBackpack.items.length === 0 ? (
-                <div className="h-full min-h-[200px] flex flex-col items-center justify-center text-center space-y-1.5">
-                  <Package className="w-6 h-6" style={{ color: 'var(--text-muted)' }} />
-                  <div className="text-xs font-semibold">Mochila vacía</div>
-                  <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                    Asigna productos desde el panel izquierdo.
+                <div className="h-full min-h-[250px] flex flex-col items-center justify-center text-center space-y-2.5 px-6">
+                  <span
+                    className="w-14 h-14 rounded-3xl inline-flex items-center justify-center"
+                    style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+                  >
+                    <Package className="w-6 h-6" />
+                  </span>
+                  <div className="text-sm font-bold">Mochila vacía</div>
+                  <p className="text-xs max-w-[240px]" style={{ color: 'var(--text-muted)' }}>
+                    Selecciona un producto en el panel izquierdo y presiona asignar para verlo aquí como ticket POS.
                   </p>
                 </div>
               ) : (
                 selectedBackpack.items.map((item) => (
                   <div
                     key={`${item.productId}-${item.serialMac}-${item.variantName}`}
-                    className="rounded-xl border p-2.5 flex items-center justify-between gap-2 text-xs"
-                    style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
+                    className="rounded-2xl border p-3 grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 transition-colors"
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      backgroundColor: 'var(--bg-canvas)',
+                    }}
                   >
-                    <div className="min-w-0">
-                      <div className="font-semibold truncate">{item.name}</div>
-                      <div className="text-[10px] font-mono" style={{ color: 'var(--text-muted)' }}>
-                        {item.code} {item.serialMac ? `· ${item.serialMac}` : ''}
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className="w-9 h-9 rounded-xl inline-flex items-center justify-center shrink-0"
+                        style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+                      >
+                        <Package className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold truncate">{item.name}</div>
+                        <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                          <span
+                            className="text-[10px] font-mono px-1.5 py-0.5 rounded-md"
+                            style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+                          >
+                            {item.code}
+                          </span>
+                          {item.serialMac && (
+                            <span
+                              className="text-[10px] font-mono px-1.5 py-0.5 rounded-md"
+                              style={{ backgroundColor: 'var(--md3-accent-container)', color: 'var(--brand-accent)' }}
+                            >
+                              SN: {item.serialMac}
+                            </span>
+                          )}
+                          {item.variantName && (
+                            <span
+                              className="text-[10px] px-1.5 py-0.5 rounded-md"
+                              style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+                            >
+                              {item.variantName}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
-                    <div className="text-right shrink-0">
-                      <div className="font-bold tabular-nums">
+
+                    <div className="w-20 text-center shrink-0">
+                      <span
+                        className="inline-flex items-center justify-center px-2.5 py-1 rounded-full text-[11px] font-bold tabular-nums"
+                        style={{
+                          backgroundColor: 'var(--md3-accent-container)',
+                          color: 'var(--brand-accent)',
+                        }}
+                      >
                         {item.quantity} {item.unit}
-                      </div>
-                      <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                      </span>
+                    </div>
+
+                    <div className="w-24 text-right shrink-0">
+                      <div className="text-xs font-bold tabular-nums">
                         {formatCurrency(item.totalValue, item.currency)}
+                      </div>
+                      <div className="text-[10px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                        c/u {formatCurrency(item.unitCost, item.currency)}
                       </div>
                     </div>
                   </div>
@@ -1966,12 +2052,32 @@ export function InventoryPage() {
               )}
             </div>
 
+            {/* POS Summary Footer */}
             <div
-              className="px-4 py-3 border-t text-[11px] flex items-center gap-1.5"
-              style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
+              className="p-4 border-t space-y-2.5"
+              style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-subtle)' }}
             >
-              <Users className="w-3.5 h-3.5 shrink-0" />
-              <span>Todo movimiento queda trazado en Historial</span>
+              <div className="flex items-center justify-between text-xs" style={{ color: 'var(--text-muted)' }}>
+                <span>Unidades totales</span>
+                <span className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>
+                  {(selectedBackpack?.items ?? []).reduce((sum, i) => sum + (Number(i.quantity) || 0), 0)}
+                </span>
+              </div>
+              <div
+                className="pt-2 border-t flex items-center justify-between"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <span className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                  Total en custodia
+                </span>
+                <span className="text-lg font-extrabold tabular-nums" style={{ color: 'var(--text-primary)' }}>
+                  {formatCurrency(selectedBackpack?.totalValue ?? 0)}
+                </span>
+              </div>
+              <div className="pt-1 text-[11px] flex items-center gap-1.5" style={{ color: 'var(--text-muted)' }}>
+                <Users className="w-3.5 h-3.5 shrink-0" />
+                <span>Todo movimiento queda trazado en Historial</span>
+              </div>
             </div>
           </aside>
         </section>

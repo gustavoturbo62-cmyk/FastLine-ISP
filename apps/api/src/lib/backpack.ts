@@ -127,37 +127,6 @@ export async function computeBackpacks(
   tenantId: string | null,
   filterUserId?: string,
 ): Promise<BackpackUserSummary[]> {
-  const users = await prisma.user.findMany({
-    where: {
-      ...(filterUserId ? { id: filterUserId } : {}),
-      ...(tenantId
-        ? {
-            OR: [
-              { memberships: { some: { tenantId } } },
-              { role: { slug: 'superadmin' } },
-            ],
-          }
-        : {}),
-    },
-    select: {
-      id: true,
-      fullName: true,
-      email: true,
-      avatarUrl: true,
-      isActive: true,
-      role: { select: { name: true, slug: true } },
-    },
-    orderBy: [{ isActive: 'desc' }, { fullName: 'asc' }],
-  });
-
-  if (users.length === 0) return [];
-
-  const userById = new Map(users.map((u) => [u.id, u]));
-  const userIdByName = new Map<string, string>();
-  for (const u of users) {
-    userIdByName.set(normalizeStr(u.fullName), u.id);
-  }
-
   const movements = await prisma.inventoryMovement.findMany({
     where: {
       ...(tenantId ? { tenantId } : {}),
@@ -193,6 +162,46 @@ export async function computeBackpacks(
     },
     orderBy: [{ occurredAt: 'asc' }, { createdAt: 'asc' }],
   });
+
+  const movementUserIds = Array.from(
+    new Set(
+      movements
+        .map((m) => extractUidFromNotes(m.notes))
+        .filter((uid): uid is string => Boolean(uid)),
+    ),
+  );
+
+  const users = await prisma.user.findMany({
+    where: {
+      ...(filterUserId ? { id: filterUserId } : {}),
+      ...(tenantId
+        ? {
+            OR: [
+              { memberships: { some: { tenantId } } },
+              { role: { slug: 'superadmin' } },
+              ...(movementUserIds.length > 0 ? [{ id: { in: movementUserIds } }] : []),
+            ],
+          }
+        : {}),
+    },
+    select: {
+      id: true,
+      fullName: true,
+      email: true,
+      avatarUrl: true,
+      isActive: true,
+      role: { select: { name: true, slug: true } },
+    },
+    orderBy: [{ isActive: 'desc' }, { fullName: 'asc' }],
+  });
+
+  if (users.length === 0) return [];
+
+  const userById = new Map(users.map((u) => [u.id, u]));
+  const userIdByName = new Map<string, string>();
+  for (const u of users) {
+    userIdByName.set(normalizeStr(u.fullName), u.id);
+  }
 
   const heldByUser = new Map<
     string,
