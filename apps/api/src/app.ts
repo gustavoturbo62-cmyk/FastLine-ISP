@@ -8,6 +8,7 @@ import { env, allowedOrigins } from './config/env.js';
 import { logger } from './lib/logger.js';
 import { prisma } from './lib/prisma.js';
 import { sendError, sendOk } from './lib/response.js';
+import { wrapAppAsyncHandlers } from './lib/asyncErrors.js';
 import { maintenanceMiddleware } from './middlewares/maintenance.js';
 import { publicRouter } from './routes/public.js';
 import { authRouter } from './routes/auth.js';
@@ -172,6 +173,9 @@ export function createApp() {
   app.use('/admin/api/v1', hrRouter);
   app.use('/admin/api/v1/dashboard', dashboardRouter);
 
+  // Forward rejected async route promises to the global error handler (Express 4 fix)
+  wrapAppAsyncHandlers(app);
+
   // 404 handler for unknown API routes
   app.use('/admin/api', (_req, res) => {
     sendError(res, 404, 'NOT_FOUND', 'Endpoint no encontrado.');
@@ -180,17 +184,31 @@ export function createApp() {
   // Global error handler
   app.use(
     (
-      err: Error,
+      err: Error & { code?: string },
       _req: express.Request,
       res: express.Response,
       _next: express.NextFunction,
     ) => {
-      logger.error({ err }, 'Unhandled API error');
+      logger.error({ err, code: err?.code }, 'Unhandled API error');
+      if (res.headersSent) return;
+
+      if (err?.code === 'P2021' || err?.code === 'P2022') {
+        sendError(
+          res,
+          500,
+          'DB_SCHEMA_OUTDATED',
+          'Faltan tablas o columnas en la base de datos. Actualiza con la opción de sincronizar base de datos (Prisma db push).',
+        );
+        return;
+      }
+
       sendError(
         res,
         500,
-        'INTERNAL_ERROR',
-        env.NODE_ENV === 'production' ? 'Error interno del servidor.' : err.message,
+        err?.code || 'INTERNAL_ERROR',
+        env.NODE_ENV === 'production'
+          ? 'Error interno del servidor.'
+          : err.message,
       );
     },
   );
