@@ -27,17 +27,20 @@ function setNativeValueAndDispatch(
   el: HTMLSelectElement | HTMLInputElement,
   nextValue: string,
 ) {
-  const proto =
-    el instanceof HTMLSelectElement
-      ? HTMLSelectElement.prototype
-      : HTMLInputElement.prototype;
+  const isSelect = el instanceof HTMLSelectElement;
+  const proto = isSelect
+    ? HTMLSelectElement.prototype
+    : HTMLInputElement.prototype;
   const descriptor = Object.getOwnPropertyDescriptor(proto, 'value');
   if (descriptor?.set) {
     descriptor.set.call(el, nextValue);
   } else {
     el.value = nextValue;
   }
-  el.dispatchEvent(new Event('input', { bubbles: true }));
+  // For <select>, only dispatch 'change' so React's _valueTracker never swallows onChange
+  if (!isSelect) {
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }
   el.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
