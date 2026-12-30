@@ -247,29 +247,40 @@ export function InventoryPage() {
 
   const loadCore = useCallback(async () => {
     setLoading(true);
-    const params = new URLSearchParams({ pageSize: '200' });
-    if (search.trim()) params.set('q', search.trim());
-    if (categoryFilter !== 'Todos') params.set('category', categoryFilter);
-    if (statusFilter !== 'Todos') params.set('status', statusFilter);
-    if (typeFilter) params.set('productType', typeFilter);
+    try {
+      const params = new URLSearchParams({ pageSize: '200' });
+      if (search.trim()) params.set('q', search.trim());
+      if (categoryFilter !== 'Todos') params.set('category', categoryFilter);
+      if (statusFilter !== 'Todos') params.set('status', statusFilter);
+      if (typeFilter) params.set('productType', typeFilter);
 
-    const [statsRes, prodRes, catRes] = await Promise.all([
-      apiFetch<InventoryStats>('/admin/api/v1/inventory/stats'),
-      apiFetch<{ items: InventoryProductItem[] }>(`/admin/api/v1/inventory/products?${params.toString()}`),
-      apiFetch<{ categories: InventoryCategoryItem[] }>('/admin/api/v1/inventory/categories'),
-    ]);
+      const [statsRes, prodRes, catRes] = await Promise.all([
+        apiFetch<InventoryStats>('/admin/api/v1/inventory/stats'),
+        apiFetch<{ items: InventoryProductItem[] }>(`/admin/api/v1/inventory/products?${params.toString()}`),
+        apiFetch<{ categories: InventoryCategoryItem[] }>('/admin/api/v1/inventory/categories'),
+      ]);
 
-    if (statsRes.ok) setStats(statsRes.data);
-    if (prodRes.ok) {
-      setProducts(prodRes.data.items);
-      if (!historyProduct && prodRes.data.items[0]) {
-        setHistoryProduct(prodRes.data.items[0]);
-        setHistoryQuery(prodRes.data.items[0].code);
+      if (statsRes.ok) setStats(statsRes.data);
+      if (prodRes.ok) {
+        setProducts(prodRes.data.items);
+        setHistoryProduct((prev) => {
+          if (prev) return prev;
+          const first = prodRes.data.items[0] ?? null;
+          if (first) setHistoryQuery((q) => q || first.code);
+          return first;
+        });
+      } else {
+        showToast({
+          variant: 'error',
+          title: 'Error cargando inventario',
+          description: prodRes.error.message,
+        });
       }
+      if (catRes.ok) setCategories(catRes.data.categories);
+    } finally {
+      setLoading(false);
     }
-    if (catRes.ok) setCategories(catRes.data.categories);
-    setLoading(false);
-  }, [search, categoryFilter, statusFilter, typeFilter, historyProduct]);
+  }, [search, categoryFilter, statusFilter, typeFilter, showToast]);
 
   const loadHistory = useCallback(
     async (queryText?: string, targetProduct?: InventoryProductItem | null) => {
@@ -307,28 +318,31 @@ export function InventoryPage() {
     ]);
     if (usersRes.ok && Array.isArray(usersRes.data)) {
       setStaffUsers(usersRes.data);
-      if (!selectedUserId && usersRes.data[0]) {
-        setSelectedUserId(usersRes.data[0].id);
-      }
-      if (!transferToUserId && usersRes.data[1]) {
-        setTransferToUserId(usersRes.data[1].id);
-      }
+      setSelectedUserId((prev) => prev || usersRes.data[0]?.id || '');
+      setTransferToUserId((prev) => prev || usersRes.data[1]?.id || '');
     }
     if (bpRes.ok) {
       setBackpacks(bpRes.data.backpacks || []);
     }
-  }, [selectedUserId, transferToUserId]);
+  }, []);
 
   const loadRequests = useCallback(async () => {
     setRequestsLoading(true);
-    const res = await apiFetch<{ requests: RequestItem[] }>('/admin/api/v1/inventory-requests');
-    if (res.ok) setRequests(res.data.requests);
-    setRequestsLoading(false);
+    try {
+      const res = await apiFetch<{ requests: RequestItem[] }>('/admin/api/v1/inventory-requests');
+      if (res.ok) setRequests(res.data.requests);
+    } finally {
+      setRequestsLoading(false);
+    }
   }, []);
 
   useEffect(() => {
-    void loadCore();
-  }, [loadCore]);
+    const delay = search.trim() ? 300 : 0;
+    const timer = setTimeout(() => {
+      void loadCore();
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [loadCore, search]);
 
   useEffect(() => {
     if (tab === 'history') void loadHistory(historyQuery, historyProduct);

@@ -452,23 +452,38 @@ export function MessagesPage() {
     let es: EventSource | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let refreshing = false;
+    let attempt = 0;
+
+    const closeStream = () => {
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      if (es) {
+        es.close();
+        es = null;
+      }
+      if (!closed) setSseOnline(false);
+    };
 
     const attach = (token: string) => {
-      if (closed) return;
-      es?.close();
+      if (closed || document.visibilityState === 'hidden') return;
+      closeStream();
       const url = `/admin/api/v1/messages/events?token=${encodeURIComponent(token)}`;
       es = new EventSource(url);
 
       es.addEventListener('connected', () => {
+        attempt = 0;
         if (!closed) setSseOnline(true);
       });
 
       es.onerror = () => {
         if (closed) return;
-        setSseOnline(false);
-        es?.close();
-        if (refreshing) return;
+        closeStream();
+        if (refreshing || attempt >= 5 || document.visibilityState === 'hidden') return;
         refreshing = true;
+        const delay = Math.min(30_000, 2_500 * 2 ** attempt);
+        attempt += 1;
         retryTimer = setTimeout(() => {
           void apiFetch<{ accessToken: string }>('/admin/api/v1/auth/refresh', {
             method: 'POST',
@@ -483,7 +498,7 @@ export function MessagesPage() {
             .finally(() => {
               refreshing = false;
             });
-        }, 2500);
+        }, delay);
       };
 
     es.addEventListener('conversation.created', (ev) => {
@@ -572,11 +587,21 @@ export function MessagesPage() {
       attach(initialToken);
     }
 
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        closeStream();
+      } else {
+        attempt = 0;
+        const tok = getAccessToken();
+        if (tok) attach(tok);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
     return () => {
       closed = true;
-      if (retryTimer) clearTimeout(retryTimer);
-      setSseOnline(false);
-      es?.close();
+      document.removeEventListener('visibilitychange', onVisibility);
+      closeStream();
     };
   }, [activeTenantId]);
 

@@ -168,6 +168,96 @@ function parseCoords(raw: Prisma.JsonValue): Array<[number, number]> {
 }
 
 /**
+ * Single-pass multi-source BFS from all POP nodes to compute estimated RX power (dBm)
+ * for every reachable node in O(N + E) instead of running traceToOlt per node in O(N*(N+E)).
+ */
+function computeEstimatedRxMap(
+  nodes: Array<{
+    id: string;
+    type: FtthNodeType;
+    txPowerDbm: number | null;
+    splitters: Array<{ id: string; name: string; type: string }>;
+    splices: Array<{ lossDb: number }>;
+  }>,
+  cables: Array<{
+    lengthMeters: number;
+    attenuationDbPerKm: number;
+    fromNodeId: string | null;
+    toNodeId: string | null;
+  }>,
+): Map<string, number> {
+  const rxMap = new Map<string, number>();
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  const adj = new Map<string, Array<{ nextId: string; cable: (typeof cables)[number] }>>();
+  for (const c of cables) {
+    if (!c.fromNodeId || !c.toNodeId) continue;
+    let fromList = adj.get(c.fromNodeId);
+    if (!fromList) {
+      fromList = [];
+      adj.set(c.fromNodeId, fromList);
+    }
+    fromList.push({ nextId: c.toNodeId, cable: c });
+
+    let toList = adj.get(c.toNodeId);
+    if (!toList) {
+      toList = [];
+      adj.set(c.toNodeId, toList);
+    }
+    toList.push({ nextId: c.fromNodeId, cable: c });
+  }
+
+  const visited = new Set<string>();
+  const queue: string[] = [];
+
+  for (const n of nodes) {
+    if (n.type === 'POP') {
+      visited.add(n.id);
+      rxMap.set(n.id, Math.round((n.txPowerDbm ?? 4.0) * 100) / 100);
+      queue.push(n.id);
+    }
+  }
+
+  let head = 0;
+  while (head < queue.length) {
+    const currId = queue[head++]!;
+    const currDbm = rxMap.get(currId)!;
+    const edges = adj.get(currId);
+    if (!edges) continue;
+
+    for (const edge of edges) {
+      if (visited.has(edge.nextId)) continue;
+      visited.add(edge.nextId);
+
+      const nextNode = nodeMap.get(edge.nextId);
+      if (!nextNode) continue;
+
+      const km = (edge.cable.lengthMeters || 0) / 1000;
+      const cableLoss = Math.round(km * (edge.cable.attenuationDbPerKm ?? 0.35) * 100) / 100;
+
+      let nodeLoss = 0;
+      if (nextNode.splitters.length > 0) {
+        const sp = nextNode.splitters[0]!;
+        const spec = FTTH_SPLITTER_SPECS[sp.type as keyof typeof FTTH_SPLITTER_SPECS];
+        nodeLoss += spec ? spec.lossByOutputDb[0] ?? 0 : 0;
+      }
+      const spliceLoss =
+        nextNode.splices.length > 0
+          ? nextNode.splices[0]!.lossDb
+          : nextNode.type === 'SPLICE_BOX' || nextNode.type === 'NAP' || nextNode.type === 'CTO'
+            ? 0.15
+            : 0;
+      nodeLoss += spliceLoss;
+
+      const nextDbm = Math.round((currDbm - cableLoss - nodeLoss) * 100) / 100;
+      rxMap.set(nextNode.id, nextDbm);
+      queue.push(nextNode.id);
+    }
+  }
+
+  return rxMap;
+}
+
+/**
  * Simple graph tracer: BFS from origin node over cables to nearest upstream POP node.
  * Computes approximate optical loss (fiber attenuation + splice loss + splitter loss).
  */
@@ -545,6 +635,8 @@ ftthRouter.get('/ftth/projects/:id/map', requireMapPermission('read'), async (re
   let reservedPorts = 0;
   let faultNodes = 0;
 
+  const estimatedRxMap = computeEstimatedRxMap(rawNodes, rawCables);
+
   const nodes = rawNodes.map((n) => {
     byType[n.type] += 1;
     if (n.status === 'FAULT') faultNodes += 1;
@@ -554,9 +646,9 @@ ftthRouter.get('/ftth/projects/:id/map', requireMapPermission('read'), async (re
     freePorts += portSummary.free;
     reservedPorts += portSummary.reserved;
 
-    const trace =
+    const estimatedPowerDbm =
       n.type === 'NAP' || n.type === 'CTO' || n.type === 'CLIENT'
-        ? traceToOlt(n.id, rawNodes, rawCables)
+        ? estimatedRxMap.get(n.id) ?? null
         : null;
 
     return {
@@ -582,7 +674,7 @@ ftthRouter.get('/ftth/projects/:id/map', requireMapPermission('read'), async (re
       notes: n.notes,
       ports: n.ports,
       portSummary,
-      estimatedPowerDbm: trace?.estimatedRxDbm ?? null,
+      estimatedPowerDbm,
       createdAt: n.createdAt,
       updatedAt: n.updatedAt,
     };

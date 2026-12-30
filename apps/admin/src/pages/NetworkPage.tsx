@@ -108,11 +108,13 @@ export function NetworkPage() {
     void loadDevices();
   }, [loadDevices]);
 
-  // SSE stream
+  // SSE stream with backoff and visibility pause (prevents HTTP/1.1 connection exhaustion)
   useEffect(() => {
-    const token = getAccessToken();
-    if (!token) return;
-    const es = new EventSource(`/admin/api/v1/network/stream?token=${encodeURIComponent(token)}`);
+    let closed = false;
+    let es: EventSource | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let attempt = 0;
+
     const onEv = (e: MessageEvent) => {
       try {
         const parsed = JSON.parse(e.data) as LiveEvent;
@@ -121,10 +123,52 @@ export function NetworkPage() {
         // ignore
       }
     };
-    es.addEventListener('network-event', onEv);
+
+    const cleanupStream = () => {
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      if (es) {
+        es.removeEventListener('network-event', onEv);
+        es.close();
+        es = null;
+      }
+    };
+
+    const connect = () => {
+      if (closed || document.visibilityState === 'hidden') return;
+      const token = getAccessToken();
+      if (!token) return;
+      cleanupStream();
+      es = new EventSource(`/admin/api/v1/network/stream?token=${encodeURIComponent(token)}`);
+      es.addEventListener('connected', () => {
+        attempt = 0;
+      });
+      es.addEventListener('network-event', onEv);
+      es.onerror = () => {
+        cleanupStream();
+        if (closed || attempt >= 5) return;
+        const delay = Math.min(30_000, 3_000 * 2 ** attempt);
+        attempt += 1;
+        retryTimer = setTimeout(connect, delay);
+      };
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') cleanupStream();
+      else {
+        attempt = 0;
+        connect();
+      }
+    };
+
+    connect();
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      es.removeEventListener('network-event', onEv);
-      es.close();
+      closed = true;
+      document.removeEventListener('visibilitychange', onVisibility);
+      cleanupStream();
     };
   }, []);
 

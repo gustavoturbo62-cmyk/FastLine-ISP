@@ -88,38 +88,91 @@ export function BackpackPage() {
 
   const loadBackpacks = useCallback(async () => {
     setLoading(true);
-    const res = await apiFetch<{
-      canViewAll: boolean;
-      canAssign: boolean;
-      backpacks: BackpackUserSummary[];
-    }>('/admin/api/v1/inventory/backpack');
-    if (res.ok) {
-      setCanViewAll(res.data.canViewAll);
-      setCanAssign(res.data.canAssign);
-      setBackpacks(res.data.backpacks);
-      setSelectedUserId((prev) => {
-        if (prev && res.data.backpacks.some((b) => b.userId === prev)) return prev;
-        const withItems = res.data.backpacks.find((b) => b.totalItems > 0);
-        return withItems?.userId || res.data.backpacks[0]?.userId || '';
-      });
+    try {
+      const res = await apiFetch<{
+        canViewAll: boolean;
+        canAssign: boolean;
+        backpacks: BackpackUserSummary[];
+      }>('/admin/api/v1/inventory/backpack');
+      if (res.ok) {
+        setCanViewAll(res.data.canViewAll);
+        setCanAssign(res.data.canAssign);
+        setBackpacks(res.data.backpacks);
+        setSelectedUserId((prev) => {
+          if (prev && res.data.backpacks.some((b) => b.userId === prev)) return prev;
+          const withItems = res.data.backpacks.find((b) => b.totalItems > 0);
+          return withItems?.userId || res.data.backpacks[0]?.userId || '';
+        });
+      } else {
+        showToast({
+          variant: 'error',
+          title: 'No se pudo cargar mochilas',
+          description: res.error.message,
+        });
+      }
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
-  }, []);
+  }, [showToast]);
 
   useEffect(() => {
     void loadBackpacks();
   }, [loadBackpacks]);
 
-  // Real-time SSE updates
+  // Real-time SSE updates with backoff and visibility pause (prevents HTTP/1.1 connection exhaustion)
   useEffect(() => {
-    const token = getAccessToken();
-    if (!token) return;
-    const es = new EventSource(`/admin/api/v1/inventory/backpack/stream?token=${encodeURIComponent(token)}`);
+    let closed = false;
+    let es: EventSource | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let attempt = 0;
+
+    const cleanupStream = () => {
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      if (es) {
+        es.removeEventListener('backpack-updated', onUpdate);
+        es.close();
+        es = null;
+      }
+    };
+
     const onUpdate = () => void loadBackpacks();
-    es.addEventListener('backpack-updated', onUpdate);
+
+    const connect = () => {
+      if (closed || document.visibilityState === 'hidden') return;
+      const token = getAccessToken();
+      if (!token) return;
+      cleanupStream();
+      es = new EventSource(`/admin/api/v1/inventory/backpack/stream?token=${encodeURIComponent(token)}`);
+      es.addEventListener('connected', () => {
+        attempt = 0;
+      });
+      es.addEventListener('backpack-updated', onUpdate);
+      es.onerror = () => {
+        cleanupStream();
+        if (closed || attempt >= 5) return;
+        const delay = Math.min(30_000, 3_000 * 2 ** attempt);
+        attempt += 1;
+        retryTimer = setTimeout(connect, delay);
+      };
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') cleanupStream();
+      else {
+        attempt = 0;
+        connect();
+      }
+    };
+
+    connect();
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      es.removeEventListener('backpack-updated', onUpdate);
-      es.close();
+      closed = true;
+      document.removeEventListener('visibilitychange', onVisibility);
+      cleanupStream();
     };
   }, [loadBackpacks]);
 

@@ -10,6 +10,8 @@ export function getAccessToken(): string | null {
   return memoryAccessToken;
 }
 
+const DEFAULT_TIMEOUT_MS = 25_000;
+
 export async function apiFetch<T>(
   path: string,
   init: RequestInit = {},
@@ -22,18 +24,39 @@ export async function apiFetch<T>(
     headers.set('Authorization', `Bearer ${memoryAccessToken}`);
   }
 
-  const res = await fetch(path, {
-    ...init,
-    headers,
-    credentials: 'include',
-  });
+  const controller = init.signal ? null : new AbortController();
+  const timeoutId = controller
+    ? setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS)
+    : null;
 
-  const json = (await res.json().catch(() => null)) as ApiResponse<T> | null;
-  if (!json) {
+  try {
+    const res = await fetch(path, {
+      ...init,
+      headers,
+      credentials: 'include',
+      signal: init.signal ?? controller?.signal,
+    });
+
+    const json = (await res.json().catch(() => null)) as ApiResponse<T> | null;
+    if (!json) {
+      return {
+        ok: false,
+        error: { code: 'NETWORK_ERROR', message: `Error HTTP ${res.status}` },
+      };
+    }
+    return json;
+  } catch (err) {
+    const isAbort = err instanceof DOMException && err.name === 'AbortError';
     return {
       ok: false,
-      error: { code: 'NETWORK_ERROR', message: `Error HTTP ${res.status}` },
+      error: {
+        code: isAbort ? 'TIMEOUT' : 'NETWORK_ERROR',
+        message: isAbort
+          ? 'La solicitud tardó demasiado. Intenta nuevamente.'
+          : 'Error de red al conectar con el servidor.',
+      },
     };
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
   }
-  return json;
 }

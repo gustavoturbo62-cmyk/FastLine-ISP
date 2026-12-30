@@ -1,17 +1,59 @@
 import type { Request, Response } from 'express';
 
+const MAX_STREAMS_PER_TENANT = 50;
+const MAX_STREAMS_GLOBAL = 250;
+
 const tenantStreams = new Map<string, Set<Response>>();
+let totalStreams = 0;
 
 function scopeKey(tenantId: string | null | undefined): string {
   return tenantId || '__global__';
 }
 
+function removeClient(key: string, res: Response): void {
+  const set = tenantStreams.get(key);
+  if (!set || !set.delete(res)) return;
+  totalStreams = Math.max(0, totalStreams - 1);
+  if (set.size === 0) tenantStreams.delete(key);
+}
+
+// Single shared heartbeat timer instead of one setInterval per connected client
+const sharedHeartbeat = setInterval(() => {
+  if (totalStreams === 0) return;
+  for (const [key, set] of tenantStreams.entries()) {
+    for (const res of set) {
+      if (res.writableEnded || res.destroyed) {
+        removeClient(key, res);
+        continue;
+      }
+      try {
+        res.write(': ping\n\n');
+      } catch {
+        removeClient(key, res);
+      }
+    }
+  }
+}, 25_000);
+sharedHeartbeat.unref?.();
+
 export function subscribeBackpackStream(
   tenantId: string | null | undefined,
   req: Request,
   res: Response,
-): void {
+): boolean {
   const key = scopeKey(tenantId);
+  const existing = tenantStreams.get(key);
+  if (totalStreams >= MAX_STREAMS_GLOBAL || (existing && existing.size >= MAX_STREAMS_PER_TENANT)) {
+    res.status(429).json({
+      ok: false,
+      error: {
+        code: 'TOO_MANY_STREAMS',
+        message: 'Demasiadas conexiones en tiempo real abiertas. Cierra pestañas inactivas.',
+      },
+    });
+    return false;
+  }
+
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
@@ -20,34 +62,23 @@ export function subscribeBackpackStream(
     res.flushHeaders();
   }
 
-  let clients = tenantStreams.get(key);
+  let clients = existing;
   if (!clients) {
     clients = new Set();
     tenantStreams.set(key, clients);
   }
   clients.add(res);
+  totalStreams += 1;
 
   res.write(`event: connected\ndata: ${JSON.stringify({ ok: true, at: Date.now() })}\n\n`);
 
-  const keepAlive = setInterval(() => {
-    try {
-      res.write(': ping\n\n');
-    } catch {
-      clearInterval(keepAlive);
-    }
-  }, 25000);
-
   const cleanup = () => {
-    clearInterval(keepAlive);
-    const set = tenantStreams.get(key);
-    if (set) {
-      set.delete(res);
-      if (set.size === 0) tenantStreams.delete(key);
-    }
+    removeClient(key, res);
   };
 
-  req.on('close', cleanup);
+  res.on('close', cleanup);
   req.on('aborted', cleanup);
+  return true;
 }
 
 export function emitBackpackUpdate(
@@ -62,10 +93,18 @@ export function emitBackpackUpdate(
   const message = `event: backpack-updated\ndata: ${data}\n\n`;
 
   for (const res of clients) {
+    if (res.writableEnded || res.destroyed) {
+      removeClient(key, res);
+      continue;
+    }
     try {
       res.write(message);
     } catch {
-      clients.delete(res);
+      removeClient(key, res);
     }
   }
+}
+
+export function getBackpackStreamCount(): number {
+  return totalStreams;
 }

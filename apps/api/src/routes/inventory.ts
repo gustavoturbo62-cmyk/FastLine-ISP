@@ -115,7 +115,10 @@ inventoryRouter.get('/inventory/backpack/stream', (req, res) => {
     if (
       auth.accountType === 'customer' ||
       (auth.roleSlug !== 'superadmin' &&
+        !auth.permissions.includes('backpack.read') &&
+        !auth.permissions.includes('backpack.read_all') &&
         !auth.permissions.includes('inventory.read') &&
+        !auth.permissions.includes('inventory.assign') &&
         !auth.permissions.includes('inventory.create') &&
         !auth.permissions.includes('installations.read'))
     ) {

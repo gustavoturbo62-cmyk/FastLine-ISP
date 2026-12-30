@@ -12,13 +12,43 @@ export interface NetworkLiveEvent {
   at: string;
 }
 
+const MAX_STREAMS_PER_TENANT = 50;
+const MAX_STREAMS_GLOBAL = 250;
+const MAX_EVENTS = 50;
+
 const tenantStreams = new Map<string, Set<Response>>();
 const tenantEvents = new Map<string, NetworkLiveEvent[]>();
-const MAX_EVENTS = 50;
+let totalStreams = 0;
 
 function scopeKey(tenantId: string | null | undefined): string {
   return tenantId || '__global__';
 }
+
+function removeClient(key: string, res: Response): void {
+  const set = tenantStreams.get(key);
+  if (!set || !set.delete(res)) return;
+  totalStreams = Math.max(0, totalStreams - 1);
+  if (set.size === 0) tenantStreams.delete(key);
+}
+
+// Single shared heartbeat timer instead of one setInterval per connected client
+const sharedHeartbeat = setInterval(() => {
+  if (totalStreams === 0) return;
+  for (const [key, set] of tenantStreams.entries()) {
+    for (const res of set) {
+      if (res.writableEnded || res.destroyed) {
+        removeClient(key, res);
+        continue;
+      }
+      try {
+        res.write(': ping\n\n');
+      } catch {
+        removeClient(key, res);
+      }
+    }
+  }
+}, 25_000);
+sharedHeartbeat.unref?.();
 
 export function getRecentNetworkEvents(tenantId: string | null | undefined): NetworkLiveEvent[] {
   return tenantEvents.get(scopeKey(tenantId)) || [];
@@ -28,41 +58,42 @@ export function subscribeNetworkStream(
   tenantId: string | null | undefined,
   req: Request,
   res: Response,
-): void {
+): boolean {
   const key = scopeKey(tenantId);
+  const existing = tenantStreams.get(key);
+  if (totalStreams >= MAX_STREAMS_GLOBAL || (existing && existing.size >= MAX_STREAMS_PER_TENANT)) {
+    res.status(429).json({
+      ok: false,
+      error: {
+        code: 'TOO_MANY_STREAMS',
+        message: 'Demasiadas conexiones en tiempo real abiertas. Cierra pestañas inactivas.',
+      },
+    });
+    return false;
+  }
+
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
   res.setHeader('X-Accel-Buffering', 'no');
   if (typeof res.flushHeaders === 'function') res.flushHeaders();
 
-  let set = tenantStreams.get(key);
+  let set = existing;
   if (!set) {
     set = new Set();
     tenantStreams.set(key, set);
   }
   set.add(res);
+  totalStreams += 1;
 
   res.write(`event: connected\ndata: ${JSON.stringify({ ok: true, at: Date.now() })}\n\n`);
 
-  const keepAlive = setInterval(() => {
-    try {
-      res.write(': ping\n\n');
-    } catch {
-      clearInterval(keepAlive);
-    }
-  }, 25000);
-
   const cleanup = () => {
-    clearInterval(keepAlive);
-    const cur = tenantStreams.get(key);
-    if (cur) {
-      cur.delete(res);
-      if (cur.size === 0) tenantStreams.delete(key);
-    }
+    removeClient(key, res);
   };
-  req.on('close', cleanup);
+  res.on('close', cleanup);
   req.on('aborted', cleanup);
+  return true;
 }
 
 export function emitNetworkEvent(event: Omit<NetworkLiveEvent, 'id' | 'at'>): NetworkLiveEvent {
@@ -82,12 +113,20 @@ export function emitNetworkEvent(event: Omit<NetworkLiveEvent, 'id' | 'at'>): Ne
   if (clients && clients.size > 0) {
     const chunk = `event: network-event\ndata: ${JSON.stringify(full)}\n\n`;
     for (const res of clients) {
+      if (res.writableEnded || res.destroyed) {
+        removeClient(key, res);
+        continue;
+      }
       try {
         res.write(chunk);
       } catch {
-        clients.delete(res);
+        removeClient(key, res);
       }
     }
   }
   return full;
+}
+
+export function getNetworkStreamCount(): number {
+  return totalStreams;
 }
