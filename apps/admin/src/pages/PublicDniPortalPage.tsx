@@ -21,6 +21,7 @@ import {
   type ReceiptBranding,
   type ReceiptRecord,
 } from '../components/ReceiptDocumentView.js';
+import { ContractDocumentView } from '../components/ContractDocumentView.js';
 
 export type PublicConsultaMode = 'contract' | 'receipts' | 'installations';
 
@@ -248,146 +249,56 @@ export function PublicDniPortalPage({ mode }: { mode: PublicConsultaMode }) {
 
         {/* CONTRACT VIEW */}
         {mode === 'contract' && (
-          <article className="rounded-3xl border border-zinc-200 bg-white p-5 sm:p-8 space-y-5 shadow-xs print:border-0 print:shadow-none">
-            <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-zinc-200">
-              <div className="space-y-1.5">
-                {data.branding.logoLightUrl || data.branding.logoDarkUrl ? (
-                  <img
-                    src={(data.branding.logoLightUrl || data.branding.logoDarkUrl)!}
-                    alt={data.branding.tradeName}
-                    className="h-9 max-w-[170px] object-contain"
-                  />
-                ) : (
-                  <h2 className="text-lg font-bold" style={{ color: accent }}>
-                    {data.branding.tradeName} — Internet Fijo FTTH
-                  </h2>
-                )}
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                  Contrato de prestación del servicio
-                </div>
-                <div className="text-xs text-zinc-500">{data.branding.legalName}</div>
-              </div>
+          <div className="space-y-4">
+            <div className="print:hidden flex justify-end">
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="print:hidden h-9 px-4 rounded-full text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
+                className="h-9 px-4 rounded-full text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
                 style={{ backgroundColor: accent }}
               >
                 <Printer className="w-3.5 h-3.5" />
-                <span>Imprimir</span>
+                <span>Imprimir / PDF</span>
               </button>
             </div>
-
-            <div className="rounded-2xl bg-zinc-50 border border-zinc-200 p-4 space-y-2 text-xs">
-              <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: accent }}>
-                Datos del abonado
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div>
-                  <span className="text-zinc-500">Nombre:</span>{' '}
-                  <strong>{data.customer.fullName}</strong>
-                </div>
-                <div>
-                  <span className="text-zinc-500">Documento:</span>{' '}
-                  <strong className="font-mono">
-                    {data.customer.documentType}: {data.customer.documentNumber || '—'}
-                  </strong>
-                </div>
-                <div>
-                  <span className="text-zinc-500">Correo:</span>{' '}
-                  <strong>{data.customer.email || '—'}</strong>
-                </div>
-                <div>
-                  <span className="text-zinc-500">Teléfono:</span>{' '}
-                  <strong>{data.customer.phone || '—'}</strong>
-                </div>
-                <div className="sm:col-span-2">
-                  <span className="text-zinc-500">Dirección:</span>{' '}
-                  <strong>
-                    {[data.customer.address, data.customer.zone, data.customer.city]
-                      .filter(Boolean)
-                      .join(' · ') || '—'}
-                  </strong>
-                </div>
-              </div>
-            </div>
-
-            <div className="text-xs text-zinc-700 leading-relaxed">
-              Plan tarifario: <strong>{data.service?.name || 'Internet Fijo FTTH'}</strong> ·
-              Tarifa:{' '}
-              <strong>
-                {data.service
-                  ? formatReceiptMoney(data.service.priceCents, data.service.currency)
-                  : '—'}
-              </strong>{' '}
-              por 30 días · Tecnología: <strong>FTTH</strong> · Descarga:{' '}
-              <strong>Ilimitada</strong>. <strong>Todos los precios incluyen IGV.</strong>
-            </div>
-
-            <div className="overflow-x-auto rounded-2xl border border-zinc-200">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr style={{ backgroundColor: accent, color: '#ffffff' }}>
-                    <th className="py-2 px-3 text-left font-semibold" colSpan={2}>
-                      <span className="inline-flex items-center gap-1">
-                        <ArrowDown className="w-3.5 h-3.5" /> Bajada (Descarga) Mbps
-                      </span>
-                    </th>
-                    <th className="py-2 px-3 text-left font-semibold border-l border-white/20" colSpan={2}>
-                      <span className="inline-flex items-center gap-1">
-                        <ArrowUp className="w-3.5 h-3.5" /> Subida (Carga) Mbps
-                      </span>
-                    </th>
-                  </tr>
-                  <tr className="bg-zinc-100 text-zinc-700 border-b border-zinc-200">
-                    <th className="py-1.5 px-3 text-left font-medium">Máxima</th>
-                    <th className="py-1.5 px-3 text-left font-medium">Mín. garantizada (70%)</th>
-                    <th className="py-1.5 px-3 text-left font-medium border-l border-zinc-200">Máxima</th>
-                    <th className="py-1.5 px-3 text-left font-medium">Mín. garantizada (70%)</th>
-                  </tr>
-                </thead>
-                <tbody className="font-mono font-bold text-sm">
-                  <tr>
-                    <td className="py-2.5 px-3">{downMax ?? '—'}</td>
-                    <td className="py-2.5 px-3">{downMin ?? '—'}</td>
-                    <td className="py-2.5 px-3 border-l border-zinc-200">{upMax ?? '—'}</td>
-                    <td className="py-2.5 px-3">{upMin ?? '—'}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            <div className="pt-6 grid grid-cols-2 gap-6 text-center text-xs">
-              <div>
-                <div className="h-14 flex items-end justify-center">
-                  {latestActa?.technicianSignature ? (
-                    <img
-                      src={latestActa.technicianSignature}
-                      alt="Firma proveedor"
-                      className="h-14 object-contain"
-                    />
-                  ) : null}
-                </div>
-                <div className="border-t border-zinc-400 pt-1.5 font-semibold">
-                  {data.branding.legalName}
-                </div>
-              </div>
-              <div>
-                <div className="h-14 flex items-end justify-center">
-                  {latestActa?.customerSignature ? (
-                    <img
-                      src={latestActa.customerSignature}
-                      alt="Firma abonado"
-                      className="h-14 object-contain"
-                    />
-                  ) : null}
-                </div>
-                <div className="border-t border-zinc-400 pt-1.5 font-semibold">
-                  {data.customer.fullName}
-                </div>
-              </div>
-            </div>
-          </article>
+            <ContractDocumentView
+              id="public-dni-contract-doc"
+              branding={{
+                tradeName: data.branding.tradeName,
+                legalName: data.branding.legalName,
+                supportEmail: data.branding.supportEmail,
+                logoLightUrl: data.branding.logoLightUrl || data.branding.logoDarkUrl,
+                accentColor: accent,
+              }}
+              customer={{
+                code: data.customer.code,
+                fullName: data.customer.fullName,
+                documentType: data.customer.documentType,
+                documentNumber: data.customer.documentNumber,
+                email: data.customer.email,
+                phone: data.customer.phone,
+                address: data.customer.address,
+                city: data.customer.city,
+                zone: data.customer.zone,
+              }}
+              service={
+                data.service
+                  ? {
+                      name: data.service.name,
+                      priceCents: data.service.priceCents,
+                      currency: data.service.currency,
+                      downloadMbps: data.service.downloadMbps,
+                      uploadMbps: data.service.uploadMbps,
+                    }
+                  : null
+              }
+              meta={{
+                signedAt: latestActa?.installedAt,
+                customerSignature: latestActa?.customerSignature,
+                companySignature: latestActa?.technicianSignature,
+              }}
+            />
+          </div>
         )}
 
         {/* RECEIPTS VIEW */}

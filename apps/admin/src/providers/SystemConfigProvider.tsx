@@ -83,6 +83,26 @@ function applyAppearanceToDom(a: SystemAppearanceConfig, isDark: boolean) {
   root.style.setProperty('--brand-danger', isDark ? a.darkDangerColor : a.lightDangerColor);
   root.style.setProperty('--radius-base', a.borderRadius || '0.5rem');
 
+  // Expose active customization presets globally on <html> so CSS can style every native control
+  root.dataset.inputStyle = a.inputStyle || 'OUTLINED_CLEAN';
+  root.dataset.tableStyle = a.tableStyle || 'MINIMAL_CLEAN';
+  root.dataset.toastStyle = a.toastStyle || 'MINIMAL';
+  root.dataset.modalStyle = a.modalStyle || 'CLEAN';
+  root.dataset.contentModalStyle = a.contentModalStyle || 'CENTERED_CLEAN';
+  root.dataset.offCanvasStyle = a.offCanvasStyle || 'SLIDE_CLEAN';
+  try {
+    root.dataset.checkboxStyle =
+      localStorage.getItem('fastline.checkbox_style') || 'ROUNDED_CLASSIC';
+  } catch {
+    root.dataset.checkboxStyle = 'ROUNDED_CLASSIC';
+  }
+  try {
+    root.dataset.badgeStyle =
+      localStorage.getItem('fastline.badge_style') || 'SOFT_PILL';
+  } catch {
+    root.dataset.badgeStyle = 'SOFT_PILL';
+  }
+
   const scaleMap: Record<string, string> = {
     compact: '87.5%',
     normal: '93.75%',

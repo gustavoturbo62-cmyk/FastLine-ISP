@@ -23,6 +23,7 @@ import { useAuth } from '../providers/AuthProvider.js';
 import { useSystemConfig } from '../providers/SystemConfigProvider.js';
 import { InstallationDocumentView } from './InstallationDocumentView.js';
 import { CustomerReceiptsSection } from './CustomerReceiptsSection.js';
+import { ContractDocumentView } from './ContractDocumentView.js';
 
 interface ContractClause {
   id: string;
@@ -517,112 +518,48 @@ export function CustomerDocumentsSection({ customer }: { customer: CustomerItem 
               </div>
 
               <div className="flex-1 overflow-y-auto p-3 sm:p-6">
-                <div
+                <ContractDocumentView
                   id="customer-contract-doc"
-                  className="bg-white text-zinc-900 rounded-3xl border border-zinc-200 overflow-hidden shadow-sm"
-                >
-                  <div className="h-2 w-full" style={{ backgroundColor: accent }} />
-                  <div className="p-6 sm:p-9 space-y-6">
-                    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 pb-5 border-b border-zinc-200">
-                      <div className="flex items-start gap-3.5">
-                        {logoSrc ? (
-                          <img
-                            src={logoSrc}
-                            alt={tenantBranding.tradeName}
-                            className="h-11 max-w-[160px] w-auto object-contain"
-                          />
-                        ) : (
-                          <div
-                            className="w-11 h-11 rounded-2xl flex items-center justify-center font-bold text-white"
-                            style={{ backgroundColor: accent }}
-                          >
-                            {tenantBranding.tradeName.slice(0, 2).toUpperCase()}
-                          </div>
-                        )}
-                        <div>
-                          <div className="text-base font-bold">{tenantBranding.tradeName}</div>
-                          <div className="text-xs text-zinc-500">{tenantBranding.legalName}</div>
-                        </div>
-                      </div>
-                      <div className="sm:text-right">
-                        <div className="text-[10px] uppercase tracking-widest text-zinc-400 font-semibold">
-                          {contractTemplate.code} · {viewContract.code ?? 'ACTA'}
-                        </div>
-                        <div className="text-xs text-zinc-600 mt-1">
-                          {contractTemplate.city}, {formatDate(viewContract.installedAt)}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div>
-                      <h3 className="text-xl font-bold tracking-tight">{contractTemplate.title}</h3>
-                      <p className="text-xs text-zinc-500 mt-0.5">{contractTemplate.subtitle}</p>
-                    </div>
-
-                    <div className="space-y-4">
-                      {contractTemplate.clauses.map((c, idx) => (
-                        <div key={c.id} className="space-y-1">
-                          <h4 className="text-xs font-bold uppercase tracking-wide flex items-center gap-2">
-                            <span
-                              className="w-5 h-5 rounded-full text-[10px] text-white inline-flex items-center justify-center shrink-0"
-                              style={{ backgroundColor: accent }}
-                            >
-                              {idx + 1}
-                            </span>
-                            <span>{c.title}</span>
-                          </h4>
-                          <p className="text-[12.5px] leading-relaxed text-zinc-600 pl-7 whitespace-pre-wrap">
-                            {interpolateContract(c.body, viewContract)}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-6">
-                      <div className="text-center">
-                        {viewContract.technicianSignature ? (
-                          <img
-                            src={viewContract.technicianSignature}
-                            alt="Firma empresa"
-                            className="h-20 mx-auto object-contain"
-                          />
-                        ) : (
-                          <div className="h-20" />
-                        )}
-                        <div className="border-t border-zinc-400 pt-2 mt-1">
-                          <div className="text-xs font-semibold">{tenantBranding.legalName}</div>
-                          <div className="text-[11px] text-zinc-500">El Proveedor</div>
-                        </div>
-                      </div>
-
-                      <div className="text-center">
-                        {viewContract.customerSignature ? (
-                          <img
-                            src={viewContract.customerSignature}
-                            alt="Firma cliente"
-                            className="h-20 mx-auto object-contain"
-                          />
-                        ) : (
-                          <div className="h-20" />
-                        )}
-                        <div className="border-t border-zinc-400 pt-2 mt-1">
-                          <div className="text-xs font-semibold">{customer.fullName}</div>
-                          <div className="text-[11px] text-zinc-500">
-                            El Titular · Doc: {customer.documentNumber ?? '—'}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="pt-4 border-t border-zinc-200 flex items-center justify-between text-[10px] text-zinc-400">
-                      <span className="inline-flex items-center gap-1">
-                        <ShieldCheck className="w-3.5 h-3.5" style={{ color: accent }} />
-                        Documento vinculado al acta {viewContract.code ?? viewContract.id}
-                      </span>
-                      <span className="font-mono">{contractTemplate.code}</span>
-                    </div>
-                  </div>
-                </div>
+                  branding={{
+                    tradeName: tenantBranding.tradeName,
+                    legalName: tenantBranding.legalName,
+                    address: contractTemplate.city,
+                    supportEmail: tenantBranding.supportEmail,
+                    website: typeof window !== 'undefined' ? window.location.host : 'fastline.pe',
+                    logoLightUrl: logoSrc,
+                    accentColor: accent,
+                  }}
+                  customer={{
+                    code: customer.code,
+                    fullName: customer.fullName,
+                    documentType: customer.documentType,
+                    documentNumber: customer.documentNumber,
+                    email: customer.email,
+                    phone: customer.phone,
+                    address: viewContract.address || customer.address,
+                    city: viewContract.city || customer.city,
+                    zone: viewContract.zone || customer.zone,
+                  }}
+                  service={
+                    customer.service
+                      ? {
+                          name: customer.service.name,
+                          priceCents: customer.service.priceCents,
+                          currency: customer.service.currency,
+                          downloadMbps: customer.service.downloadMbps,
+                          uploadMbps: customer.service.uploadMbps,
+                        }
+                      : null
+                  }
+                  meta={{
+                    title: contractTemplate.title,
+                    versionLabel: `Contrato tipo versión: 1.0 · ${contractTemplate.code}`,
+                    installationFee: contractTemplate.installationFee,
+                    signedAt: viewContract.installedAt,
+                    customerSignature: viewContract.customerSignature,
+                    companySignature: viewContract.technicianSignature,
+                  }}
+                />
               </div>
             </div>
           </div>,

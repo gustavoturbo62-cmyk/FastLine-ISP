@@ -667,37 +667,6 @@ export function CustomersPage() {
     [canDelete, canUpdate],
   );
 
-  const summaryCards = [
-    {
-      label: 'Total clientes',
-      value: stats.total,
-      meta: `${stats.business} empresariales`,
-      icon: Users,
-      tone: 'accent' as const,
-    },
-    {
-      label: 'Activos',
-      value: stats.active,
-      meta: stats.total > 0 ? `${Math.round((stats.active / stats.total) * 100)}% del total` : 'Sin registros',
-      icon: CheckCircle2,
-      tone: 'accent' as const,
-    },
-    {
-      label: 'Suspendidos',
-      value: stats.suspended,
-      meta: 'Requieren seguimiento',
-      icon: PauseCircle,
-      tone: 'danger' as const,
-    },
-    {
-      label: 'Pendientes',
-      value: stats.pending,
-      meta: 'Por activar o instalar',
-      icon: Clock,
-      tone: 'neutral' as const,
-    },
-  ];
-
   const modalFormId = 'customer-modal-form';
   const selectedFormService = useMemo(
     () => services.find((s) => s.id === form.serviceId) ?? null,
@@ -706,59 +675,6 @@ export function CustomersPage() {
 
   return (
     <div className="space-y-6 pb-24 md:pb-6 min-w-0">
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 min-w-0">
-        {summaryCards.map((card) => (
-          <div
-            key={card.label}
-            className="p-4 sm:p-5 rounded-3xl border flex flex-col gap-3 min-w-0 overflow-hidden"
-            style={{
-              borderColor: 'var(--border-subtle)',
-              backgroundColor: 'var(--bg-surface)',
-              boxShadow: 'var(--md3-elevation-1)',
-            }}
-          >
-            <div className="flex items-center justify-between gap-2 min-w-0">
-              <span
-                className="text-xs font-medium truncate"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                {card.label}
-              </span>
-              <span
-                className="w-9 h-9 rounded-2xl flex items-center justify-center shrink-0"
-                style={{
-                  backgroundColor:
-                    card.tone === 'danger'
-                      ? 'var(--md3-danger-container)'
-                      : card.tone === 'accent'
-                        ? 'var(--md3-accent-container)'
-                        : 'var(--bg-subtle)',
-                  color:
-                    card.tone === 'danger'
-                      ? 'var(--brand-danger)'
-                      : card.tone === 'accent'
-                        ? 'var(--brand-accent)'
-                        : 'var(--text-primary)',
-                }}
-              >
-                <card.icon className="w-4 h-4" />
-              </span>
-            </div>
-            <div className="min-w-0">
-              <div className="text-2xl font-semibold tracking-tight tabular-nums">
-                {card.value}
-              </div>
-              <div
-                className="mt-1 text-[11px] truncate"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                {card.meta}
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
 
       {/* Filter Tabs + Primary Action */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">

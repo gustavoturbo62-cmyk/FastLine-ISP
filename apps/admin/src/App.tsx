@@ -7,6 +7,7 @@ import { GlobalToastProvider } from './providers/GlobalToastProvider.js';
 import { ConfirmModalProvider } from './providers/ConfirmModalProvider.js';
 import { AdminShell } from './components/AdminShell.js';
 import { AttendanceGate } from './components/AttendanceGate.js';
+import { Md3ControlOverlay } from './components/Md3ControlOverlay.js';
 
 const LoginPage = lazy(() => import('./pages/LoginPage.js').then((m) => ({ default: m.LoginPage })));
 const CustomerPortalPage = lazy(() =>
@@ -242,6 +243,7 @@ export function App() {
           <ConfirmModalProvider>
             <AuthProvider>
               <AppRoutes />
+              <Md3ControlOverlay />
             </AuthProvider>
           </ConfirmModalProvider>
         </GlobalToastProvider>

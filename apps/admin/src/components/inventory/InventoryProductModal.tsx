@@ -1,10 +1,28 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Globe, ImagePlus, Loader2, Plus, Save, Trash2, Wand2, X } from 'lucide-react';
+import { useEffect, useState, type ChangeEvent, type ClipboardEvent, type FormEvent } from 'react';
+import {
+  Barcode,
+  Box,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Hourglass,
+  ImagePlus,
+  Infinity as InfinityIcon,
+  Loader2,
+  PanelRightClose,
+  PanelRightOpen,
+  Plus,
+  RefreshCw,
+  Scale,
+  ScanLine,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { apiFetch } from '../../lib/api.js';
 import { useToast } from '../../providers/GlobalToastProvider.js';
 import { GlobalContentModal } from '../GlobalContentModal.js';
-import { GlobalInputField } from '../GlobalInputField.js';
-import { GlobalNumberField } from '../GlobalNumberField.js';
 import { Md3Switch } from '../Md3Switch.js';
 import type { InventoryCategoryItem } from './InventoryCategoriesDrawer.js';
 
@@ -63,19 +81,35 @@ interface Props {
 
 const UNITS = ['Unidad', 'Metro', 'Caja', 'Rollo', 'Par', 'Kit', 'Paquete', 'Litro', 'Kilogramo'];
 
+function randomSku() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  return `SKU-${out}`;
+}
+
 export function InventoryProductModal({ open, product, categories, onClose, onSaved }: Props) {
   const { showToast } = useToast();
   const isEdit = Boolean(product);
 
   const [productType, setProductType] = useState<'SIMPLE' | 'BULK' | 'EPP'>('SIMPLE');
   const [code, setCode] = useState('');
+  const [skuInfinite, setSkuInfinite] = useState(false);
   const [barcode, setBarcode] = useState('');
+  const [barcodeList, setBarcodeList] = useState<string[]>([]);
+  const [barcodeDrawerOpen, setBarcodeDrawerOpen] = useState(false);
+  const [barcodeScanInput, setBarcodeScanInput] = useState('');
+
   const [name, setName] = useState('');
+  const [aliases, setAliases] = useState<string[]>([]);
+  const [aliasesOpen, setAliasesOpen] = useState(false);
+  const [aliasInput, setAliasInput] = useState('');
+
   const [category, setCategory] = useState('General');
   const [brand, setBrand] = useState('');
   const [model, setModel] = useState('');
   const [unit, setUnit] = useState('Unidad');
-  const [stock, setStock] = useState<number>(0);
+  const [stock, setStock] = useState<number>(1);
   const [minStock, setMinStock] = useState<number>(5);
   const [criticalStock, setCriticalStock] = useState<number>(2);
   const [purchasePrice, setPurchasePrice] = useState<number>(0);
@@ -103,15 +137,18 @@ export function InventoryProductModal({ open, product, categories, onClose, onSa
     if (product) {
       setProductType(product.productType || 'SIMPLE');
       setCode(product.code || '');
+      setSkuInfinite(Boolean(product.skuInfinite));
       setBarcode(product.barcode || '');
+      setBarcodeList(product.barcode ? product.barcode.split(',').map((s) => s.trim()).filter(Boolean) : []);
       setName(product.name || '');
+      setAliases(Array.isArray(product.aliases) ? product.aliases : []);
       setCategory(product.category || 'General');
       setBrand(product.brand || '');
       setModel(product.model || '');
       setUnit(product.unit || 'Unidad');
       setStock(product.stock ?? 0);
-      setMinStock(product.minStock ?? 0);
-      setCriticalStock(product.criticalStock ?? 0);
+      setMinStock(product.minStock ?? 5);
+      setCriticalStock(product.criticalStock ?? 2);
       setPurchasePrice(product.purchasePrice ?? 0);
       setSalePrice(product.salePrice ?? 0);
       setCurrency(product.currency || 'PEN');
@@ -128,22 +165,24 @@ export function InventoryProductModal({ open, product, categories, onClose, onSa
       setInspectionDays(product.expiryConfig?.inspectionDays ?? 30);
       setPhotos(Array.isArray(product.photos) ? product.photos : []);
     } else {
-      const rand = Math.floor(1000 + Math.random() * 9000);
       setProductType('SIMPLE');
-      setCode(`INV-${rand}`);
-      setBarcode(`775${rand}${Math.floor(100 + Math.random() * 900)}`);
+      setCode(randomSku());
+      setSkuInfinite(false);
+      setBarcode('');
+      setBarcodeList([]);
       setName('');
+      setAliases([]);
       setCategory(categories[0]?.name || 'General');
       setBrand('');
       setModel('');
       setUnit('Unidad');
-      setStock(0);
+      setStock(1);
       setMinStock(5);
       setCriticalStock(2);
       setPurchasePrice(0);
       setSalePrice(0);
       setCurrency('PEN');
-      setLocation('Almacén Principal');
+      setLocation('');
       setIsFixedAsset(false);
       setStatus('Activo');
       setDescription('');
@@ -156,6 +195,9 @@ export function InventoryProductModal({ open, product, categories, onClose, onSa
       setInspectionDays(30);
       setPhotos([]);
     }
+    setAliasesOpen(false);
+    setAliasInput('');
+    setBarcodeScanInput('');
     setScrapeUrl('');
   }, [open, product, categories]);
 
@@ -181,10 +223,12 @@ export function InventoryProductModal({ open, product, categories, onClose, onSa
         if (res.data.description) setDescription(res.data.description);
         if (res.data.brand) setBrand(res.data.brand);
         if (res.data.model) setModel(res.data.model);
-        if (res.data.sku && !isEdit) setCode(res.data.sku.toUpperCase());
-        if (typeof res.data.price === 'number') setPurchasePrice(res.data.price);
+        if (res.data.sku) setCode(res.data.sku);
+        if (typeof res.data.price === 'number' && res.data.price > 0) {
+          setPurchasePrice(res.data.price);
+        }
         if (res.data.currency) setCurrency(res.data.currency);
-        if (Array.isArray(res.data.images) && res.data.images.length > 0) {
+        if (res.data.images && res.data.images.length > 0) {
           setPhotos((prev) => Array.from(new Set([...prev, ...res.data.images!])).slice(0, 6));
         }
         showToast({ variant: 'success', title: 'Datos importados desde la URL' });
@@ -196,360 +240,620 @@ export function InventoryProductModal({ open, product, categories, onClose, onSa
     }
   }
 
-  function handlePhotoUpload(e: ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(e.target.files || []).slice(0, 4);
+  function handleFileUpload(e: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []).slice(0, 6 - photos.length);
     for (const file of files) {
-      if (!file.type.startsWith('image/') || file.size > 1.5 * 1024 * 1024) continue;
+      if (!file.type.startsWith('image/')) continue;
       const reader = new FileReader();
       reader.onload = () => {
-        const dataUrl = String(reader.result || '');
-        if (dataUrl) setPhotos((prev) => [...prev, dataUrl].slice(0, 6));
+        if (typeof reader.result === 'string') {
+          setPhotos((prev) => [...prev, reader.result as string].slice(0, 6));
+        }
       };
       reader.readAsDataURL(file);
     }
     e.target.value = '';
   }
 
-  function addVariant() {
-    setVariants((prev) => [
-      ...prev,
-      { id: `var_${Date.now()}_${prev.length}`, name: '', sku: '', qty: 0, cost: null },
-    ]);
+  function handlePasteImage(e: ClipboardEvent<HTMLFormElement>) {
+    const items = Array.from(e.clipboardData?.items ?? []);
+    for (const item of items) {
+      if (item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (!file) continue;
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === 'string') {
+            setPhotos((prev) => [...prev, reader.result as string].slice(0, 6));
+            showToast({ variant: 'success', title: 'Imagen pegada en fotos del producto' });
+          }
+        };
+        reader.readAsDataURL(file);
+      }
+    }
+  }
+
+  function addScannedBarcodes() {
+    const raw = barcodeScanInput.trim();
+    if (!raw) return;
+    const entries = raw
+      .split(/[\n,;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (entries.length === 0) return;
+    const next = Array.from(new Set([...barcodeList, ...entries]));
+    setBarcodeList(next);
+    setBarcode(next[0] ?? '');
+    setBarcodeScanInput('');
+  }
+
+  function addAlias() {
+    const val = aliasInput.trim();
+    if (!val) return;
+    if (!aliases.includes(val)) setAliases((prev) => [...prev, val]);
+    setAliasInput('');
   }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (!name.trim()) {
+      showToast({ variant: 'error', title: 'Ingresa el nombre del producto' });
+      return;
+    }
+    if (!code.trim()) {
+      showToast({ variant: 'error', title: 'Ingresa el SKU principal' });
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
         productType,
-        code: code.trim().toUpperCase(),
-        barcode: barcode.trim(),
+        code: code.trim(),
+        skuInfinite,
+        barcode: barcodeList.length > 0 ? barcodeList.join(', ') : barcode.trim(),
         name: name.trim(),
+        aliases,
         category,
         brand: brand.trim(),
         model: model.trim(),
         unit,
-        stock: Number(stock) || 0,
-        minStock: Number(minStock) || 0,
-        criticalStock: Number(criticalStock) || 0,
-        purchasePrice: Number(purchasePrice) || 0,
-        salePrice: Number(salePrice) || 0,
+        stock,
+        minStock,
+        criticalStock,
+        purchasePrice,
+        salePrice,
         currency,
         location: location.trim() || 'Almacén Principal',
         isFixedAsset,
         status,
         description: description.trim(),
-        variants: productType === 'EPP' ? variants : [],
+        variants,
         expiryControlEnabled,
         expiryConfig: expiryControlEnabled
           ? {
               mode: expiryMode,
               expiryDate,
-              lifespanValue: Number(lifespanValue) || 12,
+              lifespanValue,
               lifespanUnit,
-              inspectionDays: Number(inspectionDays) || 30,
-              requiresInspection: true,
+              inspectionDays,
             }
           : {},
         photos,
       };
 
-      const res = isEdit
-        ? await apiFetch(`/admin/api/v1/inventory/products/${product!.id}`, {
-            method: 'PATCH',
-            body: JSON.stringify(payload),
-          })
-        : await apiFetch('/admin/api/v1/inventory/products', {
-            method: 'POST',
-            body: JSON.stringify(payload),
-          });
-
-      if (res.ok) {
-        showToast({
-          variant: 'success',
-          title: isEdit ? 'Producto actualizado' : 'Producto registrado en inventario',
-        });
-        onSaved();
-        onClose();
-      } else {
-        showToast({ variant: 'error', title: 'Error al guardar', description: res.error.message });
+      const url = isEdit
+        ? `/admin/api/v1/inventory/products/${product!.id}`
+        : '/admin/api/v1/inventory/products';
+      const method = isEdit ? 'PATCH' : 'POST';
+      const res = await apiFetch(url, { method, body: JSON.stringify(payload) });
+      if (!res.ok) {
+        showToast({ variant: 'error', title: 'No se pudo guardar', description: res.error.message });
+        return;
       }
+      showToast({
+        variant: 'success',
+        title: isEdit ? 'Producto actualizado' : 'Producto registrado',
+      });
+      onSaved();
     } finally {
       setSaving(false);
     }
   }
 
+  const currencySymbol = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : 'S/';
+  const targetSlots = Math.max(1, Math.min(20, Math.round(stock) || 1));
+
   return (
     <GlobalContentModal
       open={open}
       onClose={onClose}
-      title={isEdit ? `Editar producto · ${product?.code}` : 'Nuevo producto de inventario'}
-    >
-      <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
-        {/* Tipo de producto */}
-        <div className="grid grid-cols-3 gap-2">
-          {(
-            [
-              { id: 'SIMPLE', label: 'Equipo / Simple', desc: 'ONTs, routers, herramientas' },
-              { id: 'BULK', label: 'Granel / Metros', desc: 'Cable drop, fibra, UTP' },
-              { id: 'EPP', label: 'EPP / Tallas', desc: 'Cascos, botas, arnés' },
-            ] as const
-          ).map((t) => {
-            const active = productType === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setProductType(t.id)}
-                className="p-3 rounded-2xl border text-left transition-all cursor-pointer min-w-0"
-                style={{
-                  borderColor: active ? 'var(--brand-accent)' : 'var(--border-subtle)',
-                  backgroundColor: active ? 'var(--md3-accent-container)' : 'var(--bg-canvas)',
-                }}
-              >
-                <div className="text-xs font-semibold truncate">{t.label}</div>
-                <div className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                  {t.desc}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Importar desde URL */}
-        <div
-          className="rounded-2xl border p-3 flex flex-col sm:flex-row items-stretch sm:items-end gap-2"
-          style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
-        >
-          <div className="flex-1 min-w-0">
-            <GlobalInputField
-              label="Autocompletar desde URL de proveedor (opcional)"
-              value={scrapeUrl}
-              onChange={setScrapeUrl}
-              placeholder="https://tienda.com/producto-ont-huawei"
-              leadingIcon={<Globe className="w-3.5 h-3.5" />}
-            />
-          </div>
+      title={isEdit ? `Editar producto · ${product?.code}` : 'Registrar Nuevo Producto'}
+      maxWidthClass={barcodeDrawerOpen ? 'max-w-[min(90vw,1340px)]' : 'max-w-[min(90vw,1060px)]'}
+      footer={
+        <div className="flex items-center justify-end gap-2.5">
           <button
             type="button"
-            disabled={scraping || !scrapeUrl.trim()}
-            onClick={() => void handleScrapeUrl()}
-            className="h-10 px-4 rounded-full border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-50"
+            onClick={onClose}
+            className="h-10 px-5 rounded-xl border text-xs font-semibold cursor-pointer"
             style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
           >
-            {scraping ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wand2 className="w-3.5 h-3.5" />}
-            Importar
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            form="inventory-product-form"
+            disabled={saving}
+            className="h-10 px-5 rounded-xl text-xs font-semibold inline-flex items-center gap-2 cursor-pointer shadow-xs disabled:opacity-50"
+            style={{
+              backgroundColor: 'var(--brand-primary)',
+              color: 'var(--brand-primary-foreground)',
+            }}
+          >
+            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+            <span>{saving ? 'Guardando...' : isEdit ? 'Guardar cambios' : 'Guardar Producto'}</span>
           </button>
         </div>
-
-        {/* Datos principales */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <GlobalInputField
-            label="Código SKU *"
-            value={code}
-            onChange={(v) => setCode(v.toUpperCase())}
-            required
-          />
-          <GlobalInputField
-            label="Código de barras"
-            value={barcode}
-            onChange={setBarcode}
-            placeholder="EAN / Code128"
-          />
-          <div className="min-w-0">
-            <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-muted)' }}>
-              Categoría
-            </label>
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="ui-select w-full h-10 px-3 rounded-xl border text-sm"
-              style={{
-                borderColor: 'var(--border-subtle)',
-                backgroundColor: 'var(--bg-surface)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              {categories.map((c) => (
-                <option key={c.id} value={c.name}>
-                  {c.name}
-                </option>
-              ))}
-              {!categories.some((c) => c.name === category) && <option value={category}>{category}</option>}
-            </select>
+      }
+    >
+      <form
+        id="inventory-product-form"
+        onSubmit={handleSubmit}
+        onPaste={handlePasteImage}
+        className={`grid grid-cols-1 gap-5 ${
+          barcodeDrawerOpen
+            ? 'lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.9fr)_340px]'
+            : 'lg:grid-cols-[minmax(0,1.35fr)_minmax(0,0.95fr)]'
+        }`}
+      >
+        {/* ==================== COLUMNA IZQUIERDA (PRINCIPAL) ==================== */}
+        <div className="space-y-4">
+          {/* Tipo de Producto */}
+          <div>
+            <div className="text-xs font-semibold mb-2">
+              Tipo de Producto <span className="text-red-500">*</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {(
+                [
+                  {
+                    id: 'SIMPLE',
+                    label: 'Simple',
+                    desc: 'Routers, ONUs, switches unitarios',
+                    icon: Box,
+                    color: '#2563eb',
+                  },
+                  {
+                    id: 'BULK',
+                    label: 'A Granel',
+                    desc: 'Unidades, metros, kg, litros, rollos',
+                    icon: Scale,
+                    color: '#4f46e5',
+                  },
+                  {
+                    id: 'EPP',
+                    label: 'EPP / Seg.',
+                    desc: 'Variantes y costo diferenciado',
+                    icon: ShieldCheck,
+                    color: '#ea580c',
+                  },
+                ] as const
+              ).map((t) => {
+                const active = productType === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setProductType(t.id)}
+                    className="rounded-2xl border p-3 text-left transition-all cursor-pointer"
+                    style={{
+                      borderColor: active ? t.color : 'var(--border-subtle)',
+                      backgroundColor: active
+                        ? `color-mix(in srgb, ${t.color} 8%, var(--bg-surface))`
+                        : 'var(--bg-canvas)',
+                    }}
+                  >
+                    <div className="flex items-center gap-1.5 text-xs font-bold">
+                      <t.icon className="w-3.5 h-3.5 shrink-0" style={{ color: t.color }} />
+                      <span>{t.label}</span>
+                    </div>
+                    <div className="text-[11px] mt-1 leading-snug" style={{ color: 'var(--text-muted)' }}>
+                      {t.desc}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="sm:col-span-2 min-w-0">
-            <GlobalInputField
-              label="Nombre del producto *"
-              value={name}
-              onChange={setName}
-              placeholder="Ej. ONT Huawei HG8145V5 Dual Band"
-              required
-            />
-          </div>
-          <div className="min-w-0">
-            <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-muted)' }}>
-              Unidad
-            </label>
-            <select
-              value={unit}
-              onChange={(e) => setUnit(e.target.value)}
-              className="ui-select w-full h-10 px-3 rounded-xl border text-sm"
-              style={{
-                borderColor: 'var(--border-subtle)',
-                backgroundColor: 'var(--bg-surface)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              {UNITS.map((u) => (
-                <option key={u} value={u}>
-                  {u}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
+          {/* Nombre del Producto + Categoría */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="inv-prod-name" className="block text-xs font-semibold mb-1.5">
+                Nombre del Producto <span className="text-red-500">*</span>
+              </label>
+              <input
+                id="inv-prod-name"
+                required
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Ej: Router Wi-Fi 6 AX1800 Gigabit"
+                className="w-full h-10 px-3.5 rounded-xl border text-xs outline-none"
+                style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+              />
+            </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <GlobalInputField
-            label="Marca"
-            value={brand}
-            onChange={setBrand}
-            placeholder="Huawei, ZTE, MikroTik..."
-          />
-          <GlobalInputField
-            label="Modelo"
-            value={model}
-            onChange={setModel}
-            placeholder="HG8145V5"
-          />
-          <GlobalInputField
-            label="Ubicación en almacén"
-            value={location}
-            onChange={setLocation}
-            placeholder="Estante A-2"
-          />
-        </div>
-
-        {/* Stock y precios */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-          <GlobalNumberField
-            label="Stock actual"
-            value={stock}
-            onChange={setStock}
-            min={0}
-            step={productType === 'BULK' ? 0.5 : 1}
-          />
-          <GlobalNumberField label="Stock mínimo" value={minStock} onChange={setMinStock} min={0} />
-          <GlobalNumberField label="Stock crítico" value={criticalStock} onChange={setCriticalStock} min={0} />
-          <GlobalNumberField
-            label="Precio compra"
-            value={purchasePrice}
-            onChange={setPurchasePrice}
-            min={0}
-            step={0.01}
-          />
-          <GlobalNumberField
-            label="Precio venta"
-            value={salePrice}
-            onChange={setSalePrice}
-            min={0}
-            step={0.01}
-          />
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
-          <div className="min-w-0">
-            <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-muted)' }}>
-              Moneda
-            </label>
-            <select
-              value={currency}
-              onChange={(e) => setCurrency(e.target.value as 'PEN' | 'USD' | 'EUR')}
-              className="ui-select w-full h-10 px-3 rounded-xl border text-sm"
-              style={{
-                borderColor: 'var(--border-subtle)',
-                backgroundColor: 'var(--bg-surface)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              <option value="PEN">PEN (S/)</option>
-              <option value="USD">USD ($)</option>
-              <option value="EUR">EUR (€)</option>
-            </select>
+            <div>
+              <label htmlFor="inv-prod-cat" className="block text-xs font-semibold mb-1.5">
+                Categoría <span className="text-red-500">*</span>
+              </label>
+              <select
+                id="inv-prod-cat"
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl border text-xs"
+                style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+              >
+                <option value="General">General</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.name}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
-          <div className="min-w-0">
-            <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-muted)' }}>
-              Estado
-            </label>
-            <select
-              value={status}
-              onChange={(e) => setStatus(e.target.value as any)}
-              className="ui-select w-full h-10 px-3 rounded-xl border text-sm"
-              style={{
-                borderColor: 'var(--border-subtle)',
-                backgroundColor: 'var(--bg-surface)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              <option value="Activo">Activo</option>
-              <option value="Bajo stock">Bajo stock</option>
-              <option value="Agotado">Agotado</option>
-              <option value="Inactivo">Inactivo</option>
-            </select>
-          </div>
-          <div className="pt-4">
-            <Md3Switch label="Es activo fijo" checked={isFixedAsset} onChange={setIsFixedAsset} />
-          </div>
-        </div>
 
-        {/* Variantes EPP */}
-        {productType === 'EPP' && (
+          {/* Nombres Alternativos (Sinónimos / Alias) */}
           <div
-            className="rounded-2xl border p-3.5 space-y-2.5"
+            className="rounded-2xl border p-3.5"
             style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
           >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold">Variantes / Tallas EPP</span>
-              <button
-                type="button"
-                onClick={addVariant}
-                className="h-8 px-3 rounded-full border text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
-                style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Agregar talla
-              </button>
-            </div>
-            {variants.map((v, idx) => (
-              <div key={v.id} className="grid grid-cols-12 gap-2 items-center">
-                <div className="col-span-5">
+            <button
+              type="button"
+              onClick={() => setAliasesOpen((v) => !v)}
+              className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+            >
+              <div>
+                <div className="text-xs font-semibold">Nombres Alternativos (Sinónimos / Alias)</div>
+                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  Facilita encontrar el producto en búsquedas rápidas del catálogo.
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium shrink-0" style={{ color: 'var(--text-muted)' }}>
+                <span
+                  className="px-2 py-0.5 rounded-full border text-[10px]"
+                  style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+                >
+                  {aliases.length} alias
+                </span>
+                {aliasesOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </span>
+            </button>
+
+            {aliasesOpen && (
+              <div className="mt-3 pt-3 border-t space-y-2.5" style={{ borderColor: 'var(--border-subtle)' }}>
+                <div className="flex gap-2">
                   <input
+                    type="text"
+                    value={aliasInput}
+                    onChange={(e) => setAliasInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        addAlias();
+                      }
+                    }}
+                    placeholder="Ej: ONT Huawei, módem fibra..."
+                    className="flex-1 h-9 px-3 rounded-xl border text-xs outline-none"
+                    style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={addAlias}
+                    className="h-9 px-3.5 rounded-xl border text-xs font-semibold cursor-pointer"
+                    style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+                  >
+                    Agregar
+                  </button>
+                </div>
+                {aliases.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {aliases.map((a) => (
+                      <span
+                        key={a}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] border"
+                        style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+                      >
+                        {a}
+                        <button
+                          type="button"
+                          onClick={() => setAliases((prev) => prev.filter((x) => x !== a))}
+                          className="opacity-60 hover:opacity-100 cursor-pointer"
+                          aria-label={`Quitar alias ${a}`}
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* SKU Principal + Costo Base + Precio Venta */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <div className="flex items-center justify-between gap-1 mb-1.5">
+                <label htmlFor="inv-prod-sku" className="text-xs font-semibold">
+                  SKU Principal
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setSkuInfinite((v) => !v)}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border cursor-pointer"
+                  style={{
+                    borderColor: skuInfinite ? 'var(--brand-accent)' : 'var(--border-subtle)',
+                    backgroundColor: skuInfinite ? 'var(--md3-accent-container)' : 'var(--bg-canvas)',
+                    color: skuInfinite ? 'var(--brand-accent)' : 'var(--text-muted)',
+                  }}
+                >
+                  <InfinityIcon className="w-3 h-3" />
+                  <span>SKU Infinito</span>
+                </button>
+              </div>
+              <div className="relative">
+                <input
+                  id="inv-prod-sku"
+                  required
+                  type="text"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  className="w-full h-10 pl-3 pr-9 rounded-xl border text-xs font-mono font-semibold outline-none"
+                  style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+                />
+                <button
+                  type="button"
+                  aria-label="Generar SKU aleatorio"
+                  title="Regenerar SKU"
+                  onClick={() => setCode(randomSku())}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg inline-flex items-center justify-center hover:bg-[var(--bg-subtle)] cursor-pointer"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="inv-prod-cost" className="block text-xs font-semibold mb-1.5">
+                Costo Base ({currencySymbol}) <span className="text-red-500">*</span>
+              </label>
+              <input
+                id="inv-prod-cost"
+                type="number"
+                step="0.01"
+                min={0}
+                value={purchasePrice}
+                onChange={(e) => setPurchasePrice(Number(e.target.value) || 0)}
+                className="w-full h-10 px-3.5 rounded-xl border text-xs tabular-nums outline-none"
+                style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="inv-prod-price" className="block text-xs font-semibold mb-1.5">
+                Precio Venta ({currencySymbol})
+              </label>
+              <input
+                id="inv-prod-price"
+                type="number"
+                step="0.01"
+                min={0}
+                value={salePrice}
+                onChange={(e) => setSalePrice(Number(e.target.value) || 0)}
+                className="w-full h-10 px-3.5 rounded-xl border text-xs tabular-nums outline-none"
+                style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+              />
+            </div>
+          </div>
+
+          {/* Stock Inicial + Stock Mínimo + Stock Crítico */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label htmlFor="inv-prod-stock" className="block text-xs font-semibold mb-1.5">
+                Stock Inicial <span className="text-red-500">*</span>
+              </label>
+              <input
+                id="inv-prod-stock"
+                type="number"
+                step={productType === 'BULK' ? '0.01' : '1'}
+                min={0}
+                value={stock}
+                onChange={(e) => setStock(Number(e.target.value) || 0)}
+                className="w-full h-10 px-3.5 rounded-xl border text-xs tabular-nums outline-none"
+                style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="inv-prod-min" className="block text-xs font-semibold mb-1.5">
+                Stock Mínimo <span className="text-red-500">*</span>
+              </label>
+              <input
+                id="inv-prod-min"
+                type="number"
+                step="1"
+                min={0}
+                value={minStock}
+                onChange={(e) => setMinStock(Number(e.target.value) || 0)}
+                className="w-full h-10 px-3.5 rounded-xl border text-xs tabular-nums outline-none"
+                style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="inv-prod-crit" className="block text-xs font-semibold mb-1.5">
+                Stock Crítico <span className="text-red-500">*</span>
+              </label>
+              <input
+                id="inv-prod-crit"
+                type="number"
+                step="1"
+                min={0}
+                value={criticalStock}
+                onChange={(e) => setCriticalStock(Number(e.target.value) || 0)}
+                className="w-full h-10 px-3.5 rounded-xl border text-xs tabular-nums outline-none"
+                style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+              />
+            </div>
+          </div>
+
+          {/* Unidad + Activo fijo */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="inv-prod-unit" className="block text-xs font-semibold mb-1.5">
+                Unidad de medida
+              </label>
+              <select
+                id="inv-prod-unit"
+                value={unit}
+                onChange={(e) => setUnit(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl border text-xs"
+                style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+              >
+                {UNITS.map((u) => (
+                  <option key={u} value={u}>
+                    {u}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div
+              className="rounded-xl border px-3.5 py-2 flex items-center justify-between gap-2"
+              style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
+            >
+              <div>
+                <div className="text-xs font-semibold">Es activo fijo</div>
+                <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                  Aparece en la pestaña Activos fijos
+                </div>
+              </div>
+              <Md3Switch checked={isFixedAsset} onChange={setIsFixedAsset} label="" />
+            </div>
+          </div>
+
+          {/* Control de Caducidad / Vida Útil */}
+          <div
+            className="rounded-2xl border p-3.5 space-y-3"
+            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <Hourglass className="w-4 h-4 mt-0.5 shrink-0" style={{ color: 'var(--text-muted)' }} />
+                <div>
+                  <div className="text-xs font-semibold">Control de Caducidad / Vida Útil</div>
+                  <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                    Para insumos perecibles, herramientas o EPP con tiempo de uso y recambio
+                  </div>
+                </div>
+              </div>
+              <Md3Switch
+                checked={expiryControlEnabled}
+                onChange={setExpiryControlEnabled}
+                label=""
+              />
+            </div>
+
+            {expiryControlEnabled && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                <div>
+                  <label className="block text-[11px] font-medium mb-1">Modo</label>
+                  <select
+                    value={expiryMode}
+                    onChange={(e) => setExpiryMode(e.target.value as 'expiry' | 'lifespan' | 'both')}
+                    className="w-full h-9 px-2.5 rounded-xl border text-xs"
+                    style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+                  >
+                    <option value="lifespan">Vida útil</option>
+                    <option value="expiry">Fecha vencimiento</option>
+                    <option value="both">Ambos</option>
+                  </select>
+                </div>
+                {(expiryMode === 'lifespan' || expiryMode === 'both') && (
+                  <div>
+                    <label className="block text-[11px] font-medium mb-1">Duración (meses)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={lifespanValue}
+                      onChange={(e) => setLifespanValue(Number(e.target.value) || 1)}
+                      className="w-full h-9 px-2.5 rounded-xl border text-xs"
+                      style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+                    />
+                  </div>
+                )}
+                {(expiryMode === 'expiry' || expiryMode === 'both') && (
+                  <div>
+                    <label className="block text-[11px] font-medium mb-1">Fecha vencimiento</label>
+                    <input
+                      type="date"
+                      value={expiryDate}
+                      onChange={(e) => setExpiryDate(e.target.value)}
+                      className="w-full h-9 px-2.5 rounded-xl border text-xs"
+                      style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Variantes EPP */}
+          {productType === 'EPP' && (
+            <div
+              className="rounded-2xl border p-3.5 space-y-2.5"
+              style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold">Variantes / Tallas EPP</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setVariants((prev) => [
+                      ...prev,
+                      { id: `v_${Date.now()}`, name: 'Talla M', sku: `${code}-M`, qty: 1, cost: purchasePrice },
+                    ])
+                  }
+                  className="h-7 px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+                >
+                  <Plus className="w-3 h-3" /> Variante
+                </button>
+              </div>
+              {variants.map((v, idx) => (
+                <div key={v.id} className="grid grid-cols-[1fr_100px_70px_32px] gap-2 items-center">
+                  <input
+                    type="text"
                     value={v.name}
                     onChange={(e) =>
                       setVariants((prev) => prev.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)))
                     }
-                    placeholder="Talla (M, L, 42...)"
-                    className="w-full h-9 px-3 rounded-xl border text-xs"
-                    style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+                    placeholder="Talla / Variante"
+                    className="h-8 px-2.5 rounded-lg border text-xs"
+                    style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
                   />
-                </div>
-                <div className="col-span-4">
                   <input
+                    type="text"
                     value={v.sku}
                     onChange={(e) =>
                       setVariants((prev) => prev.map((x, i) => (i === idx ? { ...x, sku: e.target.value } : x)))
                     }
-                    placeholder="SKU variante"
-                    className="w-full h-9 px-3 rounded-xl border text-xs"
-                    style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+                    placeholder="SKU"
+                    className="h-8 px-2 rounded-lg border text-xs font-mono"
+                    style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
                   />
-                </div>
-                <div className="col-span-2">
                   <input
                     type="number"
                     min={0}
@@ -559,113 +863,17 @@ export function InventoryProductModal({ open, product, categories, onClose, onSa
                         prev.map((x, i) => (i === idx ? { ...x, qty: Number(e.target.value) || 0 } : x)),
                       )
                     }
-                    className="w-full h-9 px-2 rounded-xl border text-xs tabular-nums"
-                    style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+                    className="h-8 px-2 rounded-lg border text-xs text-center"
+                    style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
                   />
-                </div>
-                <div className="col-span-1 flex justify-end">
                   <button
                     type="button"
                     onClick={() => setVariants((prev) => prev.filter((_, i) => i !== idx))}
-                    className="w-8 h-8 rounded-full inline-flex items-center justify-center cursor-pointer"
+                    className="w-8 h-8 rounded-lg inline-flex items-center justify-center cursor-pointer"
                     style={{ color: 'var(--brand-danger)' }}
+                    aria-label="Quitar variante"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Control de vencimiento / vida útil */}
-        <div
-          className="rounded-2xl border p-3.5 space-y-3"
-          style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
-        >
-          <Md3Switch
-            label="Control de vencimiento / vida útil"
-            description="Genera alertas automáticas en la mochila del técnico"
-            checked={expiryControlEnabled}
-            onChange={setExpiryControlEnabled}
-          />
-          {expiryControlEnabled && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-muted)' }}>
-                  Modo
-                </label>
-                <select
-                  value={expiryMode}
-                  onChange={(e) => setExpiryMode(e.target.value as any)}
-                  className="ui-select w-full h-10 px-3 rounded-xl border text-xs"
-                  style={{
-                    borderColor: 'var(--border-subtle)',
-                    backgroundColor: 'var(--bg-surface)',
-                    color: 'var(--text-primary)',
-                  }}
-                >
-                  <option value="lifespan">Vida útil desde entrega</option>
-                  <option value="expiry">Fecha fija de vencimiento</option>
-                  <option value="both">Ambos</option>
-                </select>
-              </div>
-              {(expiryMode === 'lifespan' || expiryMode === 'both') && (
-                <GlobalNumberField
-                  label="Vida útil (meses)"
-                  value={lifespanValue}
-                  onChange={setLifespanValue}
-                  min={1}
-                />
-              )}
-              {(expiryMode === 'expiry' || expiryMode === 'both') && (
-                <GlobalInputField
-                  label="Fecha vencimiento"
-                  type="date"
-                  value={expiryDate}
-                  onChange={setExpiryDate}
-                />
-              )}
-              <GlobalNumberField
-                label="Inspección cada (días)"
-                value={inspectionDays}
-                onChange={setInspectionDays}
-                min={0}
-              />
-            </div>
-          )}
-        </div>
-
-        {/* Fotos */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
-              Fotos del producto ({photos.length}/6)
-            </span>
-            <label
-              className="h-8 px-3 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
-              style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
-            >
-              <ImagePlus className="w-3.5 h-3.5" />
-              Subir foto
-              <input type="file" accept="image/*" multiple className="hidden" onChange={handlePhotoUpload} />
-            </label>
-          </div>
-          {photos.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {photos.map((src, i) => (
-                <div
-                  key={i}
-                  className="relative w-16 h-16 rounded-xl overflow-hidden border"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                >
-                  <img src={src} alt="" className="w-full h-full object-cover" />
-                  <button
-                    type="button"
-                    onClick={() => setPhotos((prev) => prev.filter((_, idx) => idx !== i))}
-                    className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-black/70 text-white flex items-center justify-center cursor-pointer"
-                  >
-                    <X className="w-3 h-3" />
                   </button>
                 </div>
               ))}
@@ -673,45 +881,318 @@ export function InventoryProductModal({ open, product, categories, onClose, onSa
           )}
         </div>
 
-        <div>
-          <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-muted)' }}>
-            Descripción / notas técnicas
-          </label>
-          <textarea
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            rows={2}
-            className="w-full p-3 rounded-xl border text-sm outline-none focus:border-[var(--brand-accent)]"
-            style={{
-              borderColor: 'var(--border-subtle)',
-              backgroundColor: 'var(--bg-surface)',
-              color: 'var(--text-primary)',
-            }}
-          />
+        {/* ==================== COLUMNA DERECHA (UBICACIÓN, FOTOS, FICHA, MARCA) ==================== */}
+        <div className="space-y-4">
+          {/* Ubicación en Almacén + botón toggle panel Códigos de Barras */}
+          <div>
+            <label htmlFor="inv-prod-loc" className="block text-xs font-semibold mb-1.5">
+              Ubicación en Almacén
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                id="inv-prod-loc"
+                type="text"
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+                placeholder="Ej: Estante A-02 / Nivel 3"
+                className="flex-1 h-10 px-3.5 rounded-xl border text-xs outline-none"
+                style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+              />
+              <button
+                type="button"
+                onClick={() => setBarcodeDrawerOpen((v) => !v)}
+                title="Asignar códigos de barras / seriales"
+                className="h-10 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                style={{
+                  borderColor: barcodeDrawerOpen ? 'var(--brand-accent)' : 'var(--border-subtle)',
+                  backgroundColor: barcodeDrawerOpen ? 'var(--md3-accent-container)' : 'var(--bg-canvas)',
+                  color: barcodeDrawerOpen ? 'var(--brand-accent)' : 'var(--text-primary)',
+                }}
+              >
+                <Barcode className="w-4 h-4" />
+                <span className="tabular-nums">
+                  {barcodeList.length}/{targetSlots}
+                </span>
+                {barcodeDrawerOpen ? (
+                  <PanelRightClose className="w-3.5 h-3.5" />
+                ) : (
+                  <PanelRightOpen className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* Fotos del Producto */}
+          <div
+            className="rounded-2xl border p-3.5 space-y-3"
+            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="text-xs font-semibold">Fotos del Producto</div>
+                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  La primera foto será la portada principal (★)
+                </div>
+              </div>
+              <span className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                {photos.length} fotos
+              </span>
+            </div>
+
+            <label
+              className="w-full h-10 rounded-xl border border-dashed flex items-center justify-center gap-2 text-xs font-semibold cursor-pointer hover:opacity-85 transition-opacity"
+              style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--bg-surface)' }}
+            >
+              <ImagePlus className="w-4 h-4" />
+              <span>Subir Imágenes Locales</span>
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={handleFileUpload}
+                className="sr-only"
+              />
+            </label>
+
+            <div className="flex gap-2">
+              <input
+                type="url"
+                value={scrapeUrl}
+                onChange={(e) => setScrapeUrl(e.target.value)}
+                placeholder="URL imagen o web del producto..."
+                className="flex-1 h-9 px-3 rounded-xl border text-xs outline-none"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+              />
+              <button
+                type="button"
+                disabled={scraping || !scrapeUrl.trim()}
+                onClick={() => void handleScrapeUrl()}
+                className="h-9 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 shrink-0"
+                style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+              >
+                {scraping ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                <span>Importar</span>
+              </button>
+            </div>
+
+            <p className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
+              Pega un link de tienda o una imagen copiada con <strong>Ctrl + V</strong>.
+            </p>
+
+            {photos.length === 0 ? (
+              <p className="text-[11px] italic" style={{ color: 'var(--text-muted)' }}>
+                No se han subido fotos todavía.
+              </p>
+            ) : (
+              <div className="grid grid-cols-3 gap-2">
+                {photos.map((url, idx) => (
+                  <div
+                    key={`${url.slice(0, 24)}-${idx}`}
+                    className="relative aspect-square rounded-xl overflow-hidden border group"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <img src={url} alt={`Foto ${idx + 1}`} className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => setPhotos((prev) => prev.filter((_, i) => i !== idx))}
+                      aria-label="Eliminar foto"
+                      className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 text-white inline-flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Descripción / Ficha Técnica */}
+          <div>
+            <label htmlFor="inv-prod-desc" className="block text-xs font-semibold mb-1.5">
+              Descripción / Ficha Técnica
+            </label>
+            <textarea
+              id="inv-prod-desc"
+              rows={3}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Detalles de puertos, homologaciones, especificaciones o notas de uso..."
+              className="w-full p-3 rounded-xl border text-xs outline-none resize-y"
+              style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+            />
+          </div>
+
+          {/* Marca, Modelo, Moneda, Estado */}
+          <div
+            className="rounded-2xl border p-3.5 grid grid-cols-2 gap-3"
+            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
+          >
+            <div>
+              <label htmlFor="inv-prod-brand" className="block text-[11px] font-semibold mb-1">
+                Marca
+              </label>
+              <input
+                id="inv-prod-brand"
+                type="text"
+                value={brand}
+                onChange={(e) => setBrand(e.target.value)}
+                placeholder="Ej: Huawei"
+                className="w-full h-9 px-3 rounded-xl border text-xs outline-none"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="inv-prod-model" className="block text-[11px] font-semibold mb-1">
+                Modelo
+              </label>
+              <input
+                id="inv-prod-model"
+                type="text"
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                placeholder="Ej: HG8145V5"
+                className="w-full h-9 px-3 rounded-xl border text-xs outline-none"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="inv-prod-curr" className="block text-[11px] font-semibold mb-1">
+                Moneda
+              </label>
+              <select
+                id="inv-prod-curr"
+                value={currency}
+                onChange={(e) => setCurrency(e.target.value as 'PEN' | 'USD' | 'EUR')}
+                className="w-full h-9 px-2.5 rounded-xl border text-xs"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+              >
+                <option value="PEN">PEN (S/)</option>
+                <option value="USD">USD ($)</option>
+                <option value="EUR">EUR (€)</option>
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="inv-prod-status" className="block text-[11px] font-semibold mb-1">
+                Estado
+              </label>
+              <select
+                id="inv-prod-status"
+                value={status}
+                onChange={(e) =>
+                  setStatus(e.target.value as 'Activo' | 'Bajo stock' | 'Agotado' | 'Inactivo')
+                }
+                className="w-full h-9 px-2.5 rounded-xl border text-xs"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+              >
+                <option value="Activo">Activo</option>
+                <option value="Bajo stock">Bajo stock</option>
+                <option value="Agotado">Agotado</option>
+                <option value="Inactivo">Inactivo</option>
+              </select>
+            </div>
+          </div>
         </div>
 
-        <div className="flex justify-end gap-2 pt-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-10 px-5 rounded-full border text-xs font-semibold cursor-pointer"
-            style={{ borderColor: 'var(--border-subtle)' }}
+        {/* ==================== 3RA COLUMNA OPCIONAL: CÓDIGOS DE BARRAS ==================== */}
+        {barcodeDrawerOpen && (
+          <aside
+            className="rounded-2xl border p-3.5 flex flex-col gap-3"
+            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
           >
-            Cancelar
-          </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className="h-10 px-5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer active:scale-[0.98]"
-            style={{
-              backgroundColor: 'var(--brand-primary)',
-              color: 'var(--brand-primary-foreground)',
-            }}
-          >
-            <Save className="w-3.5 h-3.5" />
-            {saving ? 'Guardando...' : isEdit ? 'Guardar cambios' : 'Crear producto'}
-          </button>
-        </div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span
+                  className="w-7 h-7 rounded-lg inline-flex items-center justify-center"
+                  style={{ backgroundColor: 'var(--md3-accent-container)', color: 'var(--brand-accent)' }}
+                >
+                  <Barcode className="w-4 h-4" />
+                </span>
+                <div>
+                  <div className="text-xs font-bold">Códigos de Barras</div>
+                  <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                    {barcodeList.length} de {targetSlots} asignados
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBarcodeDrawerOpen(false)}
+                aria-label="Cerrar panel de códigos"
+                className="p-1 opacity-60 hover:opacity-100 cursor-pointer"
+              >
+                <PanelRightClose className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-medium inline-flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
+                <ScanLine className="w-3.5 h-3.5" />
+                <span>Escaneo masivo (Enter o pegar lista)</span>
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={barcodeScanInput}
+                  onChange={(e) => setBarcodeScanInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addScannedBarcodes();
+                    }
+                  }}
+                  placeholder="Escanea aquí..."
+                  className="flex-1 min-w-0 h-9 px-2.5 rounded-xl border text-xs font-mono outline-none"
+                  style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+                />
+                <button
+                  type="button"
+                  onClick={addScannedBarcodes}
+                  className="h-9 px-3 rounded-xl text-xs font-semibold text-white cursor-pointer shrink-0"
+                  style={{ backgroundColor: '#ea580c' }}
+                >
+                  Agregar
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 max-h-[340px] overflow-y-auto">
+              {Array.from({ length: Math.max(targetSlots, barcodeList.length) }).map((_, idx) => {
+                const val = barcodeList[idx] ?? '';
+                return (
+                  <div
+                    key={idx}
+                    className="rounded-xl border px-2.5 py-2 flex items-center justify-between gap-2 text-xs"
+                    style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+                  >
+                    <span className="font-mono text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                      #{idx + 1}
+                    </span>
+                    <span className="flex-1 font-mono text-[11px] truncate">
+                      {val || <span style={{ color: 'var(--text-muted)' }}>Sin código / serial</span>}
+                    </span>
+                    {val && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = barcodeList.filter((_, i) => i !== idx);
+                          setBarcodeList(next);
+                          setBarcode(next[0] ?? '');
+                        }}
+                        aria-label={`Quitar código #${idx + 1}`}
+                        className="opacity-60 hover:opacity-100 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </aside>
+        )}
       </form>
     </GlobalContentModal>
   );

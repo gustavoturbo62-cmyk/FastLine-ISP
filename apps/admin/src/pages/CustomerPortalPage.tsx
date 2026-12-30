@@ -29,6 +29,7 @@ import { apiFetch } from '../lib/api.js';
 import { useAuth } from '../providers/AuthProvider.js';
 import { useConfirm } from '../providers/ConfirmModalProvider.js';
 import { useSystemConfig } from '../providers/SystemConfigProvider.js';
+import { ContractDocumentView } from '../components/ContractDocumentView.js';
 import {
   ReceiptDocumentView,
   formatReceiptDate,
@@ -726,153 +727,55 @@ export function CustomerPortalPage() {
           </section>
         ) : activeTab === 'contract' ? (
           <section className="space-y-4">
-            <article
-              className="rounded-[1.75rem] border bg-white text-zinc-900 p-5 sm:p-7 space-y-5 shadow-sm"
-              style={{ borderColor: '#e4e4e7' }}
-            >
-              <header className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-zinc-200">
-                <div className="space-y-1.5">
-                  {branding.logoLightUrl || branding.logoDarkUrl ? (
-                    <img
-                      src={(branding.logoLightUrl || branding.logoDarkUrl)!}
-                      alt={branding.tradeName}
-                      className="h-8 max-w-[160px] object-contain"
-                    />
-                  ) : (
-                    <h2 className="text-base font-bold" style={{ color: branding.accentColor }}>
-                      {branding.tradeName} — Internet Fijo FTTH
-                    </h2>
-                  )}
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                    Contrato de prestación del servicio
-                  </div>
-                  <div className="text-[11px] text-zinc-500">{branding.legalName}</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="print:hidden h-9 px-3.5 rounded-full text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
-                  style={{ backgroundColor: branding.accentColor }}
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>Imprimir</span>
-                </button>
-              </header>
-
-              <div className="rounded-2xl bg-zinc-50 border border-zinc-200 p-4 space-y-2 text-xs">
-                <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: branding.accentColor }}>
-                  Datos del abonado
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div>
-                    <span className="text-zinc-500">Nombre / Razón social:</span>{' '}
-                    <strong>{data.fullName}</strong>
-                  </div>
-                  <div>
-                    <span className="text-zinc-500">Documento:</span>{' '}
-                    <strong className="font-mono">
-                      {data.documentType}: {data.documentNumber || '—'}
-                    </strong>
-                  </div>
-                  <div>
-                    <span className="text-zinc-500">Correo:</span>{' '}
-                    <strong>{data.email || '—'}</strong>
-                  </div>
-                  <div>
-                    <span className="text-zinc-500">Teléfono:</span>{' '}
-                    <strong>{data.phone || '—'}</strong>
-                  </div>
-                  <div className="sm:col-span-2">
-                    <span className="text-zinc-500">Dirección de instalación:</span>{' '}
-                    <strong>
-                      {[data.address, data.zone, data.city].filter(Boolean).join(' · ') || '—'}
-                    </strong>
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-2 text-xs">
-                <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: branding.accentColor }}>
-                  Servicio contratado
-                </div>
-                <p className="text-zinc-700 leading-relaxed">
-                  Plan tarifario: <strong>{data.service?.name || 'Internet Fijo FTTH'}</strong> ·
-                  Tarifa:{' '}
-                  <strong>
-                    {data.service
-                      ? formatReceiptMoney(data.service.priceCents, data.service.currency)
-                      : '—'}
-                  </strong>{' '}
-                  por 30 días · Tecnología: <strong>FTTH</strong> · Descarga:{' '}
-                  <strong>Ilimitada</strong>. <strong>Todos los precios incluyen IGV.</strong>
-                </p>
-              </div>
-
-              <div className="overflow-x-auto rounded-2xl border border-zinc-200">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr style={{ backgroundColor: branding.accentColor, color: '#ffffff' }}>
-                      <th className="py-2 px-3 text-left font-semibold" colSpan={2}>
-                        <span className="inline-flex items-center gap-1">
-                          <ArrowDown className="w-3.5 h-3.5" /> Bajada (Descarga) Mbps
-                        </span>
-                      </th>
-                      <th className="py-2 px-3 text-left font-semibold border-l border-white/20" colSpan={2}>
-                        <span className="inline-flex items-center gap-1">
-                          <ArrowUp className="w-3.5 h-3.5" /> Subida (Carga) Mbps
-                        </span>
-                      </th>
-                    </tr>
-                    <tr className="bg-zinc-100 text-zinc-700 border-b border-zinc-200">
-                      <th className="py-1.5 px-3 text-left font-medium">Máxima</th>
-                      <th className="py-1.5 px-3 text-left font-medium">Mín. garantizada (70%)</th>
-                      <th className="py-1.5 px-3 text-left font-medium border-l border-zinc-200">Máxima</th>
-                      <th className="py-1.5 px-3 text-left font-medium">Mín. garantizada (70%)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr className="font-mono font-bold text-sm">
-                      <td className="py-2.5 px-3">{downMax ?? '—'}</td>
-                      <td className="py-2.5 px-3">{downMin ?? '—'}</td>
-                      <td className="py-2.5 px-3 border-l border-zinc-200">{upMax ?? '—'}</td>
-                      <td className="py-2.5 px-3">{upMin ?? '—'}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="pt-6 grid grid-cols-2 gap-6 text-center text-xs">
-                <div>
-                  <div className="h-14 flex items-end justify-center">
-                    {latestActa?.technicianSignature ? (
-                      <img
-                        src={latestActa.technicianSignature}
-                        alt="Firma empresa"
-                        className="h-14 object-contain"
-                      />
-                    ) : null}
-                  </div>
-                  <div className="border-t border-zinc-400 pt-1.5 font-semibold">
-                    {branding.legalName}
-                  </div>
-                </div>
-                <div>
-                  <div className="h-14 flex items-end justify-center">
-                    {latestActa?.customerSignature ? (
-                      <img
-                        src={latestActa.customerSignature}
-                        alt="Firma abonado"
-                        className="h-14 object-contain"
-                      />
-                    ) : null}
-                  </div>
-                  <div className="border-t border-zinc-400 pt-1.5 font-semibold">
-                    {data.fullName}
-                  </div>
-                  <div className="text-[10px] text-zinc-500">Abonado</div>
-                </div>
-              </div>
-            </article>
+            <div className="print:hidden flex justify-end">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="h-9 px-4 rounded-full text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
+                style={{ backgroundColor: branding.accentColor }}
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Imprimir / PDF</span>
+              </button>
+            </div>
+            <ContractDocumentView
+              id="customer-portal-contract-doc"
+              branding={{
+                tradeName: branding.tradeName,
+                legalName: branding.legalName,
+                supportEmail: branding.supportEmail,
+                website: typeof window !== 'undefined' ? window.location.host : 'fastline.pe',
+                logoLightUrl: branding.logoLightUrl || branding.logoDarkUrl,
+                accentColor: branding.accentColor,
+              }}
+              customer={{
+                code: data.code,
+                fullName: data.fullName,
+                documentType: data.documentType,
+                documentNumber: data.documentNumber,
+                email: data.email,
+                phone: data.phone,
+                address: data.address,
+                city: data.city,
+                zone: data.zone,
+              }}
+              service={
+                data.service
+                  ? {
+                      name: data.service.name,
+                      priceCents: data.service.priceCents,
+                      currency: data.service.currency,
+                      downloadMbps: data.service.downloadMbps,
+                      uploadMbps: data.service.uploadMbps,
+                    }
+                  : null
+              }
+              meta={{
+                signedAt: latestActa?.installedAt,
+                customerSignature: latestActa?.customerSignature,
+                companySignature: latestActa?.technicianSignature,
+              }}
+            />
           </section>
         ) : activeTab === 'installations' ? (
           <section className="space-y-3">

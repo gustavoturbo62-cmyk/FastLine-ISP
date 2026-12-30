@@ -861,3 +861,108 @@ settingsRouter.put('/seo', requirePermission('settings.write'), async (req, res)
   });
   return sendOk(res, parsed.data);
 });
+
+// ============================================================
+// Google Maps Platform API (Key storage + Reverse Geocoding Proxy)
+// ============================================================
+async function resolveGoogleMapsApiKey(): Promise<string | null> {
+  const envKey = process.env.GOOGLE_MAPS_API_KEY?.trim();
+  if (envKey) return envKey;
+  const conn = await prisma.apiConnection.findFirst({
+    where: { slug: 'google-maps', isEnabled: true },
+    select: { apiKeyEnc: true },
+  });
+  if (!conn?.apiKeyEnc) return null;
+  try {
+    return decryptSecret(conn.apiKeyEnc).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+settingsRouter.get('/google-maps/config', async (_req, res) => {
+  const apiKey = await resolveGoogleMapsApiKey();
+  return sendOk(res, {
+    configured: Boolean(apiKey),
+    apiKey: apiKey ?? null,
+    source: process.env.GOOGLE_MAPS_API_KEY?.trim() ? 'env' : apiKey ? 'db' : null,
+  });
+});
+
+settingsRouter.put('/google-maps/config', requirePermission('settings.write'), async (req, res) => {
+  const schema = z.object({ apiKey: z.string().trim().min(10, 'API Key de Google Maps inválida').max(200) });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    return sendError(res, 400, 'VALIDATION_ERROR', parsed.error.issues[0]?.message ?? 'API Key inválida.');
+  }
+
+  const existing = await prisma.apiConnection.findFirst({
+    where: { slug: 'google-maps' },
+    select: { id: true },
+  });
+  const enc = encryptSecret(parsed.data.apiKey);
+
+  if (existing) {
+    await prisma.apiConnection.update({
+      where: { id: existing.id },
+      data: { apiKeyEnc: enc, isEnabled: true },
+    });
+  } else {
+    await prisma.apiConnection.create({
+      data: {
+        slug: 'google-maps',
+        name: 'Google Maps Platform',
+        type: 'CUSTOM',
+        baseUrl: 'https://maps.googleapis.com',
+        apiKeyEnc: enc,
+        isEnabled: true,
+      },
+    });
+  }
+
+  return sendOk(res, { configured: true });
+});
+
+// Server-side Geocoding REST API proxy (avoids browser CORS & deprecated JS Geocoder class)
+settingsRouter.get('/google-maps/reverse', async (req, res) => {
+  const lat = Number(req.query.lat);
+  const lng = Number(req.query.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    return sendError(res, 400, 'INVALID_COORDS', 'Coordenadas inválidas.');
+  }
+  const apiKey = await resolveGoogleMapsApiKey();
+  if (!apiKey) {
+    return sendError(res, 400, 'GOOGLE_MAPS_NOT_CONFIGURED', 'Google Maps API Key no configurada.');
+  }
+  try {
+    const url = `https://maps.googleapis.com/maps/api/geocode/json?latlng=${encodeURIComponent(`${lat},${lng}`)}&language=es&key=${encodeURIComponent(apiKey)}`;
+    const response = await fetch(url);
+    const data = (await response.json()) as {
+      status?: string;
+      results?: Array<{
+        formatted_address?: string;
+        address_components?: Array<{ long_name: string; types: string[] }>;
+      }>;
+    };
+    const top = data.results?.[0];
+    if (!top) {
+      return sendOk(res, { address: '', city: '', zone: '', formattedAddress: '' });
+    }
+    const comps = top.address_components ?? [];
+    const pick = (types: string[]) =>
+      comps.find((c) => types.some((t) => c.types.includes(t)))?.long_name ?? '';
+    const route = pick(['route']);
+    const streetNum = pick(['street_number']);
+    const street = [route, streetNum].filter(Boolean).join(' ').trim();
+    const zone = pick(['sublocality_level_1', 'sublocality', 'neighborhood', 'administrative_area_level_3']);
+    const city = pick(['locality', 'administrative_area_level_2', 'administrative_area_level_1']);
+    return sendOk(res, {
+      address: street || top.formatted_address?.split(',').slice(0, 2).join(', ').trim() || '',
+      city,
+      zone,
+      formattedAddress: top.formatted_address ?? '',
+    });
+  } catch {
+    return sendError(res, 502, 'GEOCODE_ERROR', 'No se pudo consultar Google Geocoding API.');
+  }
+});

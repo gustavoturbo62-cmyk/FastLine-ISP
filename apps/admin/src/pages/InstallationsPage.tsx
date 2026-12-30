@@ -435,21 +435,25 @@ export function InstallationsPage() {
   ];
 
   return (
-    <div className="space-y-6 pb-20 md:pb-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Actas de Instalación</h1>
-          <p className="text-sm mt-0.5" style={{ color: 'var(--text-muted)' }}>
-            Registra órdenes ejecutadas, equipos, materiales, verificación técnica y firmas digitales.
-          </p>
+    <div className="space-y-5 pb-20 md:pb-6">
+      <h1 className="sr-only">Actas de Instalación</h1>
+
+      {/* Filter Tabs + Nueva acta */}
+      <div className="flex items-center justify-between gap-3 min-w-0">
+        <div className="min-w-0 flex-1">
+          <GlobalTabs
+            tabs={tabs}
+            activeTab={statusFilter}
+            onChange={setStatusFilter}
+            ariaLabel="Filtrar actas por estado"
+          />
         </div>
 
         {canCreate && (
           <button
             type="button"
             onClick={() => navigate('/installations/new')}
-            className="h-10 px-4 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-opacity hover:opacity-90 shrink-0"
+            className="h-10 px-4 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-opacity hover:opacity-90 shrink-0 whitespace-nowrap"
             style={{
               backgroundColor: 'var(--brand-primary)',
               color: 'var(--brand-primary-foreground)',
@@ -460,49 +464,6 @@ export function InstallationsPage() {
           </button>
         )}
       </div>
-
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {[
-          { label: 'Total de actas', value: stats.total, icon: ClipboardCheck },
-          { label: 'Borradores', value: stats.draft, icon: Pencil },
-          { label: 'Programadas', value: stats.scheduled, icon: Clock },
-          { label: 'Instaladas', value: stats.installed, icon: CheckCircle2 },
-        ].map((kpi) => (
-          <div
-            key={kpi.label}
-            className="rounded-2xl border p-4 flex items-center justify-between gap-3"
-            style={{
-              borderColor: 'var(--border-subtle)',
-              backgroundColor: 'var(--bg-surface)',
-            }}
-          >
-            <div className="min-w-0">
-              <div className="text-[11px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>
-                {kpi.label}
-              </div>
-              <div className="text-2xl font-semibold tracking-tight mt-0.5">{kpi.value}</div>
-            </div>
-            <div
-              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-              style={{
-                backgroundColor: 'var(--bg-canvas)',
-                color: 'var(--brand-accent)',
-              }}
-            >
-              <kpi.icon className="w-4 h-4" />
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Filter Tabs */}
-      <GlobalTabs
-        tabs={tabs}
-        activeTab={statusFilter}
-        onChange={setStatusFilter}
-        ariaLabel="Filtrar actas por estado"
-      />
 
       {/* Table */}
       <GlobalDataTable

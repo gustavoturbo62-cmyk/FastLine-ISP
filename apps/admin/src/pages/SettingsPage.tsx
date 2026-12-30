@@ -42,6 +42,7 @@ import {
   Check,
   Star,
   Globe,
+  FileSignature,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api.js';
 import { useSystemConfig } from '../providers/SystemConfigProvider.js';
@@ -65,10 +66,12 @@ import { ChatStylesSection } from '../components/ChatStylesSection.js';
 import { UpdatesSection } from '../components/UpdatesSection.js';
 import { BackupsSection } from '../components/BackupsSection.js';
 import { SeoSettingsSection } from '../components/SeoSettingsSection.js';
+import { BuildersSettingsSection } from '../components/BuildersSettingsSection.js';
 
 const TABS = [
   { id: 'company', label: 'Empresa', icon: Building2 },
   { id: 'appearance', label: 'Personalización', icon: Palette },
+  { id: 'builders', label: 'Constructores', icon: FileSignature },
   { id: 'chat_styles', label: 'Estilos de chat', icon: MessageSquare },
   { id: 'seo', label: 'SEO', icon: Globe },
   { id: 'users', label: 'Usuarios y Roles', icon: Users },
@@ -360,6 +363,48 @@ export function SettingsPage() {
   const [previewText, setPreviewText] = useState<string>('Fibra Hogar 300 Mbps');
   const [contentModalOpen, setContentModalOpen] = useState(false);
   const [offCanvasOpen, setOffCanvasOpen] = useState(false);
+  const [checkboxStyle, setCheckboxStyle] = useState<string>(() => {
+    try {
+      return localStorage.getItem('fastline.checkbox_style') || 'ROUNDED_CLASSIC';
+    } catch {
+      return 'ROUNDED_CLASSIC';
+    }
+  });
+  function handleSelectCheckboxStyle(style: string) {
+    setCheckboxStyle(style);
+    try {
+      localStorage.setItem('fastline.checkbox_style', style);
+    } catch {
+      // ignore storage errors
+    }
+    document.documentElement.dataset.checkboxStyle = style;
+    showToast({
+      title: 'Estilo de checkbox actualizado',
+      description: `Se aplicó "${style}" de forma global.`,
+      variant: 'success',
+    });
+  }
+  const [badgeStyle, setBadgeStyle] = useState<string>(() => {
+    try {
+      return localStorage.getItem('fastline.badge_style') || 'SOFT_PILL';
+    } catch {
+      return 'SOFT_PILL';
+    }
+  });
+  function handleSelectBadgeStyle(style: string) {
+    setBadgeStyle(style);
+    try {
+      localStorage.setItem('fastline.badge_style', style);
+    } catch {
+      // ignore storage errors
+    }
+    document.documentElement.dataset.badgeStyle = style;
+    showToast({
+      title: 'Estilo de badge actualizado',
+      description: `Se aplicó "${style}" de forma global.`,
+      variant: 'success',
+    });
+  }
   const appearanceDirty = JSON.stringify(draft) !== JSON.stringify(savedAppearance);
   useEffect(() => setDraft(appearance), [appearance]);
 
@@ -1605,6 +1650,192 @@ export function SettingsPage() {
             </div>
           </div>
 
+          {/* 6 Checkbox Styles */}
+          <div
+            className="rounded-xl border p-5 space-y-4"
+            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold">Estilos de Checkbox</h3>
+                <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                  Se aplica de forma global a todas las casillas de verificación del panel.
+                </p>
+              </div>
+              <span
+                className="text-[10px] font-mono px-2 py-1 rounded-md border"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  backgroundColor: 'var(--bg-canvas)',
+                  color: 'var(--text-muted)',
+                }}
+              >
+                {checkboxStyle}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+              {[
+                { id: 'ROUNDED_CLASSIC', name: 'Rounded Classic', desc: 'Bordes suaves y relleno sólido' },
+                { id: 'CIRCLE_CHECK', name: 'Circle Check', desc: 'Circular estilo Material 3' },
+                { id: 'SHARP_SQUARE', name: 'Sharp Square', desc: 'Cuadrado técnico y limpio' },
+                { id: 'TONAL_SOFT', name: 'Tonal Soft', desc: 'Fondo tonal sin borde fuerte' },
+                { id: 'OUTLINED_BOLD', name: 'Outlined Bold', desc: 'Contorno marcado y check en acento' },
+                { id: 'MINIMAL_CHECK', name: 'Minimal Check', desc: 'Alto contraste monocromático' },
+              ].map((opt) => {
+                const active = checkboxStyle === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleSelectCheckboxStyle(opt.id)}
+                    data-checkbox-preview={opt.id}
+                    className="rounded-xl border p-3.5 text-left transition-all cursor-pointer flex flex-col gap-3"
+                    style={{
+                      borderColor: active ? 'var(--brand-accent)' : 'var(--border-subtle)',
+                      backgroundColor: active
+                        ? 'color-mix(in srgb, var(--brand-accent) 6%, var(--bg-surface))'
+                        : 'var(--bg-canvas)',
+                    }}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold">{opt.name}</div>
+                        <div className="text-[10px] font-mono mt-0.5 truncate" style={{ color: 'var(--text-muted)' }}>
+                          {opt.id}
+                        </div>
+                      </div>
+                      {active && (
+                        <span
+                          className="inline-flex items-center justify-center w-5 h-5 rounded-full shrink-0"
+                          style={{
+                            backgroundColor: 'var(--brand-accent)',
+                            color: '#FFFFFF',
+                          }}
+                        >
+                          <Check className="w-3 h-3" />
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-4 pt-1 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                      <label className="inline-flex items-center gap-1.5 text-[11px] pointer-events-none">
+                        <input type="checkbox" checked readOnly />
+                        <span>Activo</span>
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 text-[11px] pointer-events-none" style={{ color: 'var(--text-muted)' }}>
+                        <input type="checkbox" checked={false} readOnly />
+                        <span>Inactivo</span>
+                      </label>
+                    </div>
+                    <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      {opt.desc}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 6 Badge Styles */}
+          <div
+            className="rounded-xl border p-5 space-y-4"
+            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold">Estilos de Badge</h3>
+                <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                  Se aplica de forma global a todas las etiquetas y estados del panel.
+                </p>
+              </div>
+              <span
+                className="text-[10px] font-mono px-2 py-1 rounded-md border"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  backgroundColor: 'var(--bg-canvas)',
+                  color: 'var(--text-muted)',
+                }}
+              >
+                {badgeStyle}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+              {[
+                { id: 'SOFT_PILL', name: 'Soft Pill', desc: 'Cápsula tonal suave (Material 3)' },
+                { id: 'OUTLINED_CRISP', name: 'Outlined Crisp', desc: 'Contorno definido sobre fondo limpio' },
+                { id: 'SOLID_BOLD', name: 'Solid Bold', desc: 'Relleno sólido de alto contraste' },
+                { id: 'SUBTLE_RECT', name: 'Subtle Rect', desc: 'Rectangular compacto con borde sutil' },
+                { id: 'DOT_INDICATOR', name: 'Dot Indicator', desc: 'Punto de estado sobre superficie neutra' },
+                { id: 'MINIMAL_TAG', name: 'Minimal Tag', desc: 'Etiqueta micro en mayúsculas' },
+              ].map((opt) => {
+                const active = badgeStyle === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleSelectBadgeStyle(opt.id)}
+                    data-badge-preview={opt.id}
+                    className="rounded-xl border p-3.5 text-left transition-all cursor-pointer flex flex-col gap-3"
+                    style={{
+                      borderColor: active ? 'var(--brand-accent)' : 'var(--border-subtle)',
+                      backgroundColor: active
+                        ? 'color-mix(in srgb, var(--brand-accent) 6%, var(--bg-surface))'
+                        : 'var(--bg-canvas)',
+                    }}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold">{opt.name}</div>
+                        <div className="text-[10px] font-mono mt-0.5 truncate" style={{ color: 'var(--text-muted)' }}>
+                          {opt.id}
+                        </div>
+                      </div>
+                      {active && (
+                        <span
+                          className="inline-flex items-center justify-center w-5 h-5 rounded-full shrink-0"
+                          style={{
+                            backgroundColor: 'var(--brand-accent)',
+                            color: '#FFFFFF',
+                          }}
+                        >
+                          <Check className="w-3 h-3" />
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      className="flex flex-wrap items-center gap-2 pt-2 border-t"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      <span
+                        className="fl-badge"
+                        data-badge-tone="success"
+                        style={{ backgroundColor: 'rgba(16, 185, 129, 0.14)', color: '#059669' }}
+                      >
+                        Activo
+                      </span>
+                      <span
+                        className="fl-badge"
+                        data-badge-tone="warning"
+                        style={{ backgroundColor: 'rgba(245, 158, 11, 0.15)', color: '#d97706' }}
+                      >
+                        Pendiente
+                      </span>
+                      <span
+                        className="fl-badge"
+                        data-badge-tone="danger"
+                        style={{ backgroundColor: 'rgba(239, 68, 68, 0.14)', color: '#dc2626' }}
+                      >
+                        Vencido
+                      </span>
+                    </div>
+                    <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      {opt.desc}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <GlobalContentModal
             open={contentModalOpen}
             onClose={() => setContentModalOpen(false)}
@@ -1700,6 +1931,9 @@ export function SettingsPage() {
           </GlobalOffCanvas>
         </div>
       )}
+
+      {/* TAB: CONSTRUCTORES (Contratos y Recibos) */}
+      {activeTab === 'builders' && <BuildersSettingsSection />}
 
       {/* TAB: ESTILOS DE CHAT */}
       {activeTab === 'chat_styles' && <ChatStylesSection />}

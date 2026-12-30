@@ -443,87 +443,6 @@ export function ServicesPage() {
 
   return (
     <div className="space-y-6 pb-24 md:pb-6 min-w-0">
-      {/* Section Switcher: Catálogo vs Constructor de Contrato */}
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div
-          className="inline-flex items-center gap-1 p-1 rounded-full border"
-          style={{
-            borderColor: 'var(--border-subtle)',
-            backgroundColor: 'var(--bg-surface)',
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => setActiveSection('services')}
-            className="h-9 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-all"
-            style={{
-              backgroundColor:
-                activeSection === 'services' ? 'var(--md3-accent-container)' : 'transparent',
-              color: activeSection === 'services' ? 'var(--brand-accent)' : 'var(--text-muted)',
-            }}
-          >
-            <Package className="w-3.5 h-3.5" />
-            <span>Servicios</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveSection('contracts')}
-            className="h-9 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-all"
-            style={{
-              backgroundColor:
-                activeSection === 'contracts' ? 'var(--md3-accent-container)' : 'transparent',
-              color: activeSection === 'contracts' ? 'var(--brand-accent)' : 'var(--text-muted)',
-            }}
-          >
-            <FileSignature className="w-3.5 h-3.5" />
-            <span>Constructor de contrato</span>
-          </button>
-        </div>
-      </div>
-
-      {activeSection === 'contracts' ? (
-        <ContractBuilderSection services={services} />
-      ) : (
-        <>
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 min-w-0">
-        {summaryCards.map((card) => (
-          <div
-            key={card.label}
-            className="p-4 sm:p-5 rounded-3xl border flex flex-col gap-3 min-w-0 overflow-hidden"
-            style={{
-              borderColor: 'var(--border-subtle)',
-              backgroundColor: 'var(--bg-surface)',
-              boxShadow: 'var(--md3-elevation-1)',
-            }}
-          >
-            <div className="flex items-center justify-between gap-2 min-w-0">
-              <span className="text-xs font-medium truncate" style={{ color: 'var(--text-muted)' }}>
-                {card.label}
-              </span>
-              <span
-                className="w-9 h-9 rounded-2xl flex items-center justify-center shrink-0"
-                style={{
-                  backgroundColor:
-                    card.tone === 'accent' ? 'var(--md3-accent-container)' : 'var(--bg-subtle)',
-                  color: card.tone === 'accent' ? 'var(--brand-accent)' : 'var(--text-primary)',
-                }}
-              >
-                <card.icon className="w-4 h-4" />
-              </span>
-            </div>
-            <div className="min-w-0">
-              <div className="text-2xl font-semibold tracking-tight tabular-nums truncate">
-                {card.value}
-              </div>
-              <div className="mt-1 text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
-                {card.meta}
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-
       {/* Category Tabs + Primary Action */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
         <div className="min-w-0 flex-1">
@@ -1267,8 +1186,6 @@ export function ServicesPage() {
           />
         </form>
       </GlobalOffCanvas>
-        </>
-      )}
     </div>
   );
 }

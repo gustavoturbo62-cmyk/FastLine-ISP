@@ -19,6 +19,10 @@ async function gracefulShutdown(signal: string) {
   if (shuttingDown) return;
   shuttingDown = true;
   logger.info({ signal }, 'Shutting down FASTLINE API gracefully...');
+
+  // Close active Keep-Alive / SSE connections immediately so port 3001 is freed right away
+  // (prevents EADDRINUSE race conditions during tsx watch reloads and fast restarts).
+  server.closeAllConnections?.();
   server.close(async () => {
     try {
       await prisma.$disconnect();
@@ -28,8 +32,11 @@ async function gracefulShutdown(signal: string) {
       process.exit(0);
     }
   });
-  setTimeout(() => process.exit(1), 10_000).unref();
+  setTimeout(() => process.exit(0), env.NODE_ENV === 'production' ? 5_000 : 1_000).unref();
 }
 
 process.on('SIGTERM', () => void gracefulShutdown('SIGTERM'));
 process.on('SIGINT', () => void gracefulShutdown('SIGINT'));
+process.on('unhandledRejection', (err) => {
+  logger.error({ err }, 'Unhandled promise rejection in FASTLINE API');
+});

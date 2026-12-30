@@ -320,16 +320,16 @@ export function GlobalDataTable<T extends { id: string }>({
         )}
       </div>
 
-      {/* Mobile / Tablet responsive cards — automatically collapsible when there's lots of info */}
-      <div className="md:hidden px-4 pb-3 space-y-2.5">
+      {/* Mobile / Tablet responsive collapsible cards with clear visual hierarchy */}
+      <div className="md:hidden px-3.5 pb-3 space-y-2.5">
         {loading ? (
           <div className="space-y-2.5">
             <div
-              className="h-24 rounded-2xl animate-pulse"
+              className="h-20 rounded-2xl animate-pulse"
               style={{ backgroundColor: 'var(--bg-subtle)' }}
             />
             <div
-              className="h-24 rounded-2xl animate-pulse"
+              className="h-20 rounded-2xl animate-pulse"
               style={{ backgroundColor: 'var(--bg-subtle)' }}
             />
           </div>
@@ -340,58 +340,81 @@ export function GlobalDataTable<T extends { id: string }>({
         ) : (
           paged.map((row) => {
             const primaryCol = columns[0];
-            const otherCols = columns.slice(1);
-
-            const hasLongContent = otherCols.some((c) => getRawCellText(row, c).length > 56);
-            const alwaysCollapsible = mobileLayout === 'collapsible-rows';
-            const shouldCollapse =
-              otherCols.length > 0 &&
-              (alwaysCollapsible ||
-                (mobileAutoCollapse &&
-                  (columns.length > mobileVisibleFields || hasLongContent)));
-
-            const previewLimit = alwaysCollapsible ? 0 : Math.max(0, mobileVisibleFields - 1);
-            const visibleCols = shouldCollapse ? otherCols.slice(0, previewLimit) : otherCols;
-            const hiddenCols = shouldCollapse ? otherCols.slice(previewLimit) : [];
+            const restCols = columns.slice(1);
+            const actionsCol = restCols.find((c) => c.key === 'actions' || c.key === 'acciones');
+            const detailCols = restCols.filter((c) => c !== actionsCol);
+            const statusCol = detailCols.find((c) =>
+              /status|estado/i.test(`${c.key} ${c.label}`),
+            );
+            const collapsibleCols = detailCols.filter((c) => c !== statusCol);
+            const hasCollapsible = collapsibleCols.length > 0 || Boolean(actionsCol);
             const isOpen = Boolean(expandedIds[row.id]);
+            const previewMetaCol = !statusCol ? collapsibleCols[0] : undefined;
+            const bodyCols = previewMetaCol ? collapsibleCols.slice(1) : collapsibleCols;
+
+            // Keep unused props referenced cleanly without lint warnings
+            void mobileVisibleFields;
+            void mobileAutoCollapse;
+            void mobileLayout;
 
             return (
               <article
                 key={row.id}
-                className="rounded-2xl border transition-colors overflow-hidden"
+                className="rounded-2xl border transition-all overflow-hidden"
                 style={{
                   backgroundColor: 'var(--bg-canvas)',
                   borderColor: isOpen ? 'var(--border-strong)' : 'var(--border-subtle)',
+                  boxShadow: isOpen ? 'var(--md3-elevation-1)' : 'none',
                 }}
               >
-                {shouldCollapse ? (
-                  <button
-                    type="button"
-                    onClick={() => toggleRowExpand(row.id)}
-                    aria-expanded={isOpen}
-                    className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-[var(--bg-subtle)] transition-colors"
-                  >
-                    <div className="min-w-0 flex-1">
-                      {primaryCol && (
-                        <>
-                          <div
-                            className="text-[10px] font-medium uppercase tracking-wider leading-none mb-1"
+                <button
+                  type="button"
+                  onClick={() => hasCollapsible && toggleRowExpand(row.id)}
+                  aria-expanded={isOpen}
+                  className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-[var(--bg-subtle)] transition-colors"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    {primaryCol && (
+                      <>
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className="text-[10px] font-semibold uppercase tracking-wider leading-none truncate"
                             style={{ color: 'var(--text-muted)' }}
                           >
                             {primaryCol.label}
-                          </div>
-                          <div className="text-sm font-semibold break-words leading-snug">
-                            {renderCell(row, primaryCol)}
-                          </div>
-                        </>
-                      )}
-                    </div>
+                          </span>
+                          {statusCol && (
+                            <span className="shrink-0 text-[11px]">
+                              {renderCell(row, statusCol)}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-sm font-semibold break-words leading-snug">
+                          {renderCell(row, primaryCol)}
+                        </div>
+                      </>
+                    )}
+                    {previewMetaCol && (
+                      <div
+                        className="text-[11px] truncate pt-0.5 flex items-center gap-1.5"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        <span className="uppercase tracking-wider text-[10px] opacity-80">
+                          {previewMetaCol.label}:
+                        </span>
+                        <span className="truncate font-medium" style={{ color: 'var(--text-primary)' }}>
+                          {renderCell(row, previewMetaCol)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                  {hasCollapsible && (
                     <span
                       className="w-7 h-7 rounded-full border inline-flex items-center justify-center shrink-0 transition-colors"
                       style={{
-                        borderColor: 'var(--border-subtle)',
+                        borderColor: isOpen ? 'var(--brand-accent)' : 'var(--border-subtle)',
                         backgroundColor: 'var(--bg-surface)',
-                        color: 'var(--text-muted)',
+                        color: isOpen ? 'var(--brand-accent)' : 'var(--text-muted)',
                       }}
                     >
                       {isOpen ? (
@@ -400,102 +423,47 @@ export function GlobalDataTable<T extends { id: string }>({
                         <ChevronDown className="w-3.5 h-3.5" />
                       )}
                     </span>
-                  </button>
-                ) : (
-                  primaryCol && (
-                    <div
-                      className="px-3.5 pt-3 pb-2.5 border-b"
-                      style={{ borderColor: 'var(--border-subtle)' }}
-                    >
-                      <div
-                        className="text-[10px] font-medium uppercase tracking-wider leading-none mb-1"
-                        style={{ color: 'var(--text-muted)' }}
-                      >
-                        {primaryCol.label}
-                      </div>
-                      <div className="text-sm font-semibold break-words leading-snug">
-                        {renderCell(row, primaryCol)}
-                      </div>
-                    </div>
-                  )
-                )}
+                  )}
+                </button>
 
-                {visibleCols.length > 0 && (
+                {isOpen && (bodyCols.length > 0 || actionsCol) && (
                   <div
-                    className={`px-3.5 py-2.5 space-y-2 ${shouldCollapse ? 'border-t' : ''}`}
-                    style={{ borderColor: 'var(--border-subtle)' }}
-                  >
-                    {visibleCols.map((col) => (
-                      <div
-                        key={col.key}
-                        className="flex items-start justify-between gap-3 text-xs"
-                      >
-                        <span
-                          className="font-medium shrink-0"
-                          style={{ color: 'var(--text-muted)' }}
-                        >
-                          {col.label}
-                        </span>
-                        <span className="text-right break-words min-w-0 font-medium">
-                          {renderCell(row, col)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {shouldCollapse && hiddenCols.length > 0 && isOpen && (
-                  <div
-                    className="px-3.5 py-2.5 space-y-2 border-t"
+                    className="border-t"
                     style={{
                       borderColor: 'var(--border-subtle)',
                       backgroundColor: 'var(--bg-surface)',
                     }}
                   >
-                    {hiddenCols.map((col) => (
-                      <div
-                        key={col.key}
-                        className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-0.5 sm:gap-3 text-xs"
-                      >
-                        <span
-                          className="text-[11px] font-medium shrink-0"
-                          style={{ color: 'var(--text-muted)' }}
-                        >
-                          {col.label}
-                        </span>
-                        <span className="sm:text-right break-words min-w-0">
-                          {renderCell(row, col)}
-                        </span>
+                    {bodyCols.length > 0 && (
+                      <div className="px-3.5 py-3 grid grid-cols-2 gap-x-3 gap-y-2.5">
+                        {bodyCols.map((col) => (
+                          <div key={col.key} className="min-w-0">
+                            <div
+                              className="text-[10px] font-semibold uppercase tracking-wider leading-tight mb-0.5"
+                              style={{ color: 'var(--text-muted)' }}
+                            >
+                              {col.label}
+                            </div>
+                            <div className="text-xs font-medium break-words leading-snug">
+                              {renderCell(row, col)}
+                            </div>
+                          </div>
+                        ))}
                       </div>
-                    ))}
-                  </div>
-                )}
-
-                {shouldCollapse && hiddenCols.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => toggleRowExpand(row.id)}
-                    className="w-full px-3.5 py-2 border-t flex items-center justify-center gap-1.5 text-[11px] font-medium cursor-pointer hover:bg-[var(--bg-subtle)] transition-colors"
-                    style={{
-                      borderColor: 'var(--border-subtle)',
-                      color: isOpen ? 'var(--text-muted)' : 'var(--brand-accent)',
-                    }}
-                  >
-                    {isOpen ? (
-                      <>
-                        <span>Ocultar detalles</span>
-                        <ChevronUp className="w-3.5 h-3.5" />
-                      </>
-                    ) : (
-                      <>
-                        <span>
-                          Ver {hiddenCols.length}{' '}
-                          {hiddenCols.length === 1 ? 'campo más' : 'campos más'}
-                        </span>
-                        <ChevronDown className="w-3.5 h-3.5" />
-                      </>
                     )}
-                  </button>
+
+                    {actionsCol && (
+                      <div
+                        className="px-3.5 py-2.5 border-t flex items-center justify-end gap-2"
+                        style={{
+                          borderColor: 'var(--border-subtle)',
+                          backgroundColor: 'var(--bg-canvas)',
+                        }}
+                      >
+                        {renderCell(row, actionsCol)}
+                      </div>
+                    )}
+                  </div>
                 )}
               </article>
             );

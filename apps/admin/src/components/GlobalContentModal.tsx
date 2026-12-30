@@ -12,6 +12,7 @@ interface GlobalContentModalProps {
   footer?: ReactNode;
   styleOverride?: ContentModalStyle;
   positionOverride?: ModalPosition;
+  maxWidthClass?: string;
 }
 
 const DESKTOP_POS_CLASSES: Record<ModalPosition, string> = {
@@ -38,6 +39,7 @@ export function GlobalContentModal({
   footer,
   styleOverride,
   positionOverride,
+  maxWidthClass = 'max-w-lg',
 }: GlobalContentModalProps) {
   const { appearance } = useSystemConfig();
   const activeStyle = styleOverride ?? appearance.contentModalStyle;
@@ -72,7 +74,7 @@ export function GlobalContentModal({
         aria-modal="true"
         aria-label={title}
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-lg overflow-hidden border shadow-2xl animate-md3-dialog ${
+        className={`w-full ${maxWidthClass} overflow-hidden border shadow-2xl animate-md3-dialog transition-[max-width] duration-200 ${
           isSheet
             ? 'rounded-t-3xl sm:rounded-2xl'
             : isFramed
@@ -112,7 +114,7 @@ export function GlobalContentModal({
           </button>
         </div>
 
-        <div className="p-5 max-h-[70vh] overflow-y-auto">{children}</div>
+        <div className="p-5 max-h-[78vh] overflow-y-auto">{children}</div>
 
         {footer && (
           <div

@@ -81,6 +81,347 @@ textarea {
   font-family: inherit;
 }
 
+/* =====================================================================
+   Global Material Design 3 Dropdowns (<select>) & Input Personalization
+   Applies the tenant's active `data-input-style`, `--brand-accent`,
+   `--bg-surface`, `--bg-subtle`, and `--radius-base` globally.
+   ===================================================================== */
+select:not([multiple]) {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: calc(var(--radius-base) + 0.35rem);
+  padding-right: 2.25rem !important;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2352525b' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.7rem center;
+  background-size: 1rem 1rem;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    background-color 160ms ease;
+}
+
+.dark select:not([multiple]) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+select:not([multiple]):hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background-color: color-mix(in srgb, var(--brand-accent) 4%, var(--bg-surface));
+}
+
+select:not([multiple]):focus,
+select:not([multiple]):focus-visible {
+  outline: none;
+  border-color: var(--brand-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-accent) 18%, transparent);
+}
+
+select:not([multiple]):disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+select option,
+select optgroup {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+/* Prevent native browser calendar icon click from triggering the OS date popup */
+input[type='date']::-webkit-calendar-picker-indicator {
+  pointer-events: none;
+  opacity: 0.7;
+}
+.dark input[type='date']::-webkit-calendar-picker-indicator {
+  filter: invert(1);
+}
+
+/* =====================================================================
+   Global Checkbox Styles (6 Presets from Configuración -> Personalización)
+   Controlled via <html data-checkbox-style="..."> or scoped wrapper
+   [data-checkbox-preview="..."] for live previews.
+   ===================================================================== */
+input[type='checkbox']:not(.sr-only) {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 1.125rem;
+  height: 1.125rem;
+  min-width: 1.125rem;
+  min-height: 1.125rem;
+  margin: 0;
+  flex-shrink: 0;
+  cursor: pointer;
+  display: inline-grid;
+  place-content: center;
+  vertical-align: middle;
+  background-color: var(--bg-surface);
+  border: 1.5px solid var(--border-strong);
+  border-radius: 0.35rem;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 0.72rem 0.72rem;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    transform 100ms ease;
+}
+
+input[type='checkbox']:not(.sr-only):hover:not(:disabled) {
+  border-color: var(--brand-accent);
+}
+
+input[type='checkbox']:not(.sr-only):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-accent) 22%, transparent);
+}
+
+input[type='checkbox']:not(.sr-only):disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+input[type='checkbox']:not(.sr-only):checked {
+  background-color: var(--brand-accent);
+  border-color: var(--brand-accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ffffff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.2 8.4l3.1 3.1 6.5-6.6'/%3E%3C/svg%3E");
+}
+
+/* 1. ROUNDED_CLASSIC (default) */
+html[data-checkbox-style='ROUNDED_CLASSIC'] input[type='checkbox']:not(.sr-only),
+[data-checkbox-preview='ROUNDED_CLASSIC'] input[type='checkbox']:not(.sr-only) {
+  border-radius: 0.375rem;
+}
+
+/* 2. CIRCLE_CHECK */
+html[data-checkbox-style='CIRCLE_CHECK'] input[type='checkbox']:not(.sr-only),
+[data-checkbox-preview='CIRCLE_CHECK'] input[type='checkbox']:not(.sr-only) {
+  border-radius: 9999px;
+}
+
+/* 3. SHARP_SQUARE */
+html[data-checkbox-style='SHARP_SQUARE'] input[type='checkbox']:not(.sr-only),
+[data-checkbox-preview='SHARP_SQUARE'] input[type='checkbox']:not(.sr-only) {
+  border-radius: 0.125rem;
+}
+
+/* 4. TONAL_SOFT */
+html[data-checkbox-style='TONAL_SOFT'] input[type='checkbox']:not(.sr-only),
+[data-checkbox-preview='TONAL_SOFT'] input[type='checkbox']:not(.sr-only) {
+  border-radius: 0.45rem;
+  border-color: transparent;
+  background-color: var(--bg-subtle);
+}
+html[data-checkbox-style='TONAL_SOFT'] input[type='checkbox']:not(.sr-only):checked,
+[data-checkbox-preview='TONAL_SOFT'] input[type='checkbox']:not(.sr-only):checked {
+  background-color: color-mix(in srgb, var(--brand-accent) 18%, var(--bg-surface));
+  border-color: color-mix(in srgb, var(--brand-accent) 35%, transparent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%230070f3' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.2 8.4l3.1 3.1 6.5-6.6'/%3E%3C/svg%3E");
+}
+.dark html[data-checkbox-style='TONAL_SOFT'] input[type='checkbox']:not(.sr-only):checked,
+.dark [data-checkbox-preview='TONAL_SOFT'] input[type='checkbox']:not(.sr-only):checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2360a5fa' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.2 8.4l3.1 3.1 6.5-6.6'/%3E%3C/svg%3E");
+}
+
+/* 5. OUTLINED_BOLD */
+html[data-checkbox-style='OUTLINED_BOLD'] input[type='checkbox']:not(.sr-only),
+[data-checkbox-preview='OUTLINED_BOLD'] input[type='checkbox']:not(.sr-only) {
+  border-width: 2.25px;
+  border-radius: 0.35rem;
+  border-color: var(--text-muted);
+}
+html[data-checkbox-style='OUTLINED_BOLD'] input[type='checkbox']:not(.sr-only):checked,
+[data-checkbox-preview='OUTLINED_BOLD'] input[type='checkbox']:not(.sr-only):checked {
+  background-color: var(--bg-surface);
+  border-color: var(--brand-accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%230070f3' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.2 8.4l3.1 3.1 6.5-6.6'/%3E%3C/svg%3E");
+}
+.dark html[data-checkbox-style='OUTLINED_BOLD'] input[type='checkbox']:not(.sr-only):checked,
+.dark [data-checkbox-preview='OUTLINED_BOLD'] input[type='checkbox']:not(.sr-only):checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2360a5fa' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.2 8.4l3.1 3.1 6.5-6.6'/%3E%3C/svg%3E");
+}
+
+/* 6. MINIMAL_CHECK */
+html[data-checkbox-style='MINIMAL_CHECK'] input[type='checkbox']:not(.sr-only),
+[data-checkbox-preview='MINIMAL_CHECK'] input[type='checkbox']:not(.sr-only) {
+  border-radius: 0.3rem;
+  border-color: var(--border-subtle);
+  background-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+html[data-checkbox-style='MINIMAL_CHECK'] input[type='checkbox']:not(.sr-only):checked,
+[data-checkbox-preview='MINIMAL_CHECK'] input[type='checkbox']:not(.sr-only):checked {
+  background-color: var(--brand-primary);
+  border-color: var(--brand-primary);
+  box-shadow: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ffffff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.2 8.4l3.1 3.1 6.5-6.6'/%3E%3C/svg%3E");
+}
+.dark html[data-checkbox-style='MINIMAL_CHECK'] input[type='checkbox']:not(.sr-only):checked,
+.dark [data-checkbox-preview='MINIMAL_CHECK'] input[type='checkbox']:not(.sr-only):checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2309090b' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.2 8.4l3.1 3.1 6.5-6.6'/%3E%3C/svg%3E");
+}
+
+/* =====================================================================
+   Global Badge Styles (6 Presets from Configuración -> Personalización)
+   Controlled via <html data-badge-style="..."> or scoped preview wrapper
+   [data-badge-preview="..."]. Targets .fl-badge, [data-badge], and
+   common pill status badges across modules inside <main>.
+   ===================================================================== */
+:is(.fl-badge, [data-badge]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1;
+  padding: 0.3rem 0.6rem;
+  white-space: nowrap;
+  transition:
+    border-radius 140ms ease,
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+/* Scope selector helper: matches explicit badges + compact status spans in <main> */
+/* 1. SOFT_PILL (default) */
+html[data-badge-style='SOFT_PILL'] :is(.fl-badge, [data-badge], main span.inline-flex.rounded-full[class*='px-2'][class*='py-0.5']),
+[data-badge-preview='SOFT_PILL'] :is(.fl-badge, [data-badge]) {
+  border-radius: 9999px;
+}
+
+/* 2. OUTLINED_CRISP */
+html[data-badge-style='OUTLINED_CRISP'] :is(.fl-badge, [data-badge], main span.inline-flex.rounded-full[class*='px-2'][class*='py-0.5']),
+[data-badge-preview='OUTLINED_CRISP'] :is(.fl-badge, [data-badge]) {
+  border-radius: 9999px;
+  background-color: transparent !important;
+  border: 1.5px solid currentColor !important;
+}
+
+/* 3. SOLID_BOLD */
+html[data-badge-style='SOLID_BOLD'] :is(.fl-badge, [data-badge], main span.inline-flex.rounded-full[class*='px-2'][class*='py-0.5']),
+[data-badge-preview='SOLID_BOLD'] :is(.fl-badge, [data-badge]) {
+  border-radius: 0.5rem;
+  border-color: transparent !important;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+html[data-badge-style='SOLID_BOLD'] [data-badge-tone='success'],
+[data-badge-preview='SOLID_BOLD'] [data-badge-tone='success'] {
+  background-color: #059669 !important;
+  color: #ffffff !important;
+}
+html[data-badge-style='SOLID_BOLD'] [data-badge-tone='warning'],
+[data-badge-preview='SOLID_BOLD'] [data-badge-tone='warning'] {
+  background-color: #d97706 !important;
+  color: #ffffff !important;
+}
+html[data-badge-style='SOLID_BOLD'] [data-badge-tone='danger'],
+[data-badge-preview='SOLID_BOLD'] [data-badge-tone='danger'] {
+  background-color: #dc2626 !important;
+  color: #ffffff !important;
+}
+html[data-badge-style='SOLID_BOLD'] [data-badge-tone='accent'],
+[data-badge-preview='SOLID_BOLD'] [data-badge-tone='accent'] {
+  background-color: var(--brand-accent) !important;
+  color: #ffffff !important;
+}
+html[data-badge-style='SOLID_BOLD'] main span.inline-flex.rounded-full[class*='px-2'][class*='py-0.5'] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 25%, transparent);
+}
+
+/* 4. SUBTLE_RECT */
+html[data-badge-style='SUBTLE_RECT'] :is(.fl-badge, [data-badge], main span.inline-flex.rounded-full[class*='px-2'][class*='py-0.5']),
+[data-badge-preview='SUBTLE_RECT'] :is(.fl-badge, [data-badge]) {
+  border-radius: 0.35rem !important;
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent) !important;
+}
+
+/* 5. DOT_INDICATOR */
+html[data-badge-style='DOT_INDICATOR'] :is(.fl-badge, [data-badge], main span.inline-flex.rounded-full[class*='px-2'][class*='py-0.5']),
+[data-badge-preview='DOT_INDICATOR'] :is(.fl-badge, [data-badge]) {
+  border-radius: 9999px;
+  border: 1px solid var(--border-subtle) !important;
+  background-color: var(--bg-surface) !important;
+}
+html[data-badge-style='DOT_INDICATOR'] :is(.fl-badge, [data-badge], main span.inline-flex.rounded-full[class*='px-2'][class*='py-0.5'])::before,
+[data-badge-preview='DOT_INDICATOR'] :is(.fl-badge, [data-badge])::before {
+  content: '';
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 9999px;
+  background-color: currentColor;
+  flex-shrink: 0;
+}
+
+/* 6. MINIMAL_TAG */
+html[data-badge-style='MINIMAL_TAG'] :is(.fl-badge, [data-badge], main span.inline-flex.rounded-full[class*='px-2'][class*='py-0.5']),
+[data-badge-preview='MINIMAL_TAG'] :is(.fl-badge, [data-badge]) {
+  border-radius: 0.25rem !important;
+  border-color: transparent !important;
+  text-transform: uppercase;
+  font-size: 0.625rem !important;
+  letter-spacing: 0.055em;
+  font-weight: 700;
+}
+
+/* Sync global input / select / textarea style with Configuración -> Personalización */
+html[data-input-style='PILL_SOFT'] select:not([multiple]),
+html[data-input-style='PILL_SOFT'] input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']) {
+  border-radius: 9999px;
+  background-color: var(--bg-subtle);
+  border-color: transparent;
+}
+
+html[data-input-style='FILLED_TONAL'] select:not([multiple]),
+html[data-input-style='FILLED_TONAL'] input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']),
+html[data-input-style='FILLED_TONAL'] textarea {
+  background-color: var(--bg-subtle);
+  border-color: transparent;
+  border-bottom: 2px solid var(--border-strong);
+  border-bottom-left-radius: 0.25rem;
+  border-bottom-right-radius: 0.25rem;
+}
+
+html[data-input-style='UNDERLINE_MINIMAL'] select:not([multiple]),
+html[data-input-style='UNDERLINE_MINIMAL'] input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']),
+html[data-input-style='UNDERLINE_MINIMAL'] textarea {
+  background-color: transparent;
+  border-top: 0;
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 1.5px solid var(--border-strong);
+  border-radius: 0;
+}
+
+html[data-input-style='SHADOW_CARD'] select:not([multiple]),
+html[data-input-style='SHADOW_CARD'] input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']),
+html[data-input-style='SHADOW_CARD'] textarea {
+  background-color: var(--bg-surface);
+  border-color: var(--border-subtle);
+  box-shadow: var(--md3-elevation-1);
+}
+
+html[data-input-style='OUTLINED_CLEAN'] select:not([multiple]) {
+  background-color: var(--bg-surface);
+  border-color: var(--border-subtle);
+  border-radius: calc(var(--radius-base) + 0.35rem);
+}
+
+html[data-input-style='PILL_SOFT'] select:not([multiple]):focus,
+html[data-input-style='FILLED_TONAL'] select:not([multiple]):focus,
+html[data-input-style='SHADOW_CARD'] select:not([multiple]):focus {
+  border-color: var(--brand-accent);
+  background-color: var(--bg-surface);
+}
+
 code,
 kbd,
 pre,
