@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
-import { requireAuth, requirePermission } from '../middlewares/auth.js';
+import { requireStaffAuth, requirePermission } from '../middlewares/auth.js';
 import { sendError, sendOk } from '../lib/response.js';
 import { decryptSecret, encryptSecret } from '../lib/crypto.js';
 import { buildOtpAuthUri, generateTotpSecret, verifyTotpToken } from '../lib/totp.js';
@@ -192,7 +192,35 @@ const paymentSchema = z.object({
 });
 
 export const hrRouter = Router();
-hrRouter.use(requireAuth);
+hrRouter.use(requireStaffAuth);
+
+const usedTotpSteps = new Map<string, number>();
+function markAndCheckTotpReplay(key: string, code: string): boolean {
+  const step = Math.floor(Date.now() / 30_000);
+  const composite = `${key}:${code}`;
+  const prev = usedTotpSteps.get(composite);
+  if (prev !== undefined && Math.abs(step - prev) <= 2) {
+    return false;
+  }
+  usedTotpSteps.set(composite, step);
+  if (usedTotpSteps.size > 500) {
+    for (const [k, s] of usedTotpSteps.entries()) {
+      if (step - s > 4) usedTotpSteps.delete(k);
+    }
+  }
+  return true;
+}
+
+async function assertHrUserInTenant(req: Express.Request, userId: string): Promise<boolean> {
+  if (req.auth?.roleSlug === 'superadmin') return true;
+  const tenantId = req.auth?.tenantId;
+  if (!tenantId) return false;
+  const membership = await prisma.tenantMember.findFirst({
+    where: { userId, tenantId },
+    select: { id: true },
+  });
+  return Boolean(membership);
+}
 
 hrRouter.get('/hr/staff', requirePermission('users.manage'), async (req, res) => {
   const tenantId = req.auth!.tenantId;
@@ -258,6 +286,9 @@ hrRouter.put('/hr/staff/:userId', requirePermission('users.manage'), async (req,
     return sendError(res, 400, 'VALIDATION_ERROR', 'Datos laborales inválidos.');
   }
 
+  const inTenant = await assertHrUserInTenant(req, userId);
+  if (!inTenant) return sendError(res, 404, 'NOT_FOUND', 'Usuario no encontrado en tu empresa.');
+
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: { id: true, fullName: true },
@@ -287,6 +318,9 @@ hrRouter.post('/hr/staff/:userId/payments', requirePermission('users.manage'), a
   if (!parsed.success) {
     return sendError(res, 400, 'VALIDATION_ERROR', 'Datos de pago inválidos.');
   }
+
+  const inTenant = await assertHrUserInTenant(req, userId);
+  if (!inTenant) return sendError(res, 404, 'NOT_FOUND', 'Usuario no encontrado en tu empresa.');
 
   const tenantId = req.auth!.tenantId;
   const store = await loadHrStore(tenantId);
@@ -600,6 +634,9 @@ hrRouter.post('/hr/attendance/unlock-totp', async (req, res) => {
     try {
       const secret = decryptSecret(c.totpSecretEnc);
       if (verifyTotpToken(secret, parsed.data.code, 1)) {
+        if (!markAndCheckTotpReplay(c.fullName, parsed.data.code)) {
+          return sendError(res, 401, 'TOTP_REPLAY', 'Este código TOTP ya fue utilizado. Espera el siguiente código.');
+        }
         matchedBy = `Google Authenticator (${c.fullName})`;
         break;
       }
@@ -643,6 +680,7 @@ hrRouter.post('/hr/attendance/records/:id/unlock', async (req, res) => {
 });
 
 hrRouter.get('/hr/attendance/records', async (req, res) => {
+  const canViewAll = isPrivilegedManager(req.auth!.roleSlug, req.auth!.permissions);
   const tenantId = req.auth!.tenantId;
   const store = await loadAttendanceStore(tenantId);
   const { dateKey: todayKey } = getLocalDateAndMinutes(new Date(), store.config.timezone);
@@ -673,6 +711,7 @@ hrRouter.get('/hr/attendance/records', async (req, res) => {
   }
 
   const filtered = store.records.filter((r) => {
+    if (!canViewAll && r.userId !== req.auth!.sub) return false;
     if (r.dateKey < minKey || r.dateKey > maxKey) return false;
     if (statusQ !== 'ALL' && r.status !== statusQ) return false;
     if (searchQ) {
@@ -790,16 +829,24 @@ hrPublicRouter.get('/staff/:token', async (req, res) => {
 
       return sendOk(res, {
         companyName: tenant?.name ?? 'FASTLINE',
-        user: user ?? {
-          id: match.userId,
-          fullName: match.fullName || 'Colaborador',
+        user: {
+          id: user?.id ?? match.userId,
+          fullName: user?.fullName ?? match.fullName ?? 'Colaborador',
           email: '',
-          avatarUrl: null,
-          isActive: true,
-          role: { name: match.position, slug: 'staff' },
+          avatarUrl: user?.avatarUrl ?? null,
+          isActive: user?.isActive ?? true,
+          role: user?.role ?? { name: match.position, slug: 'staff' },
         },
-        profile: match,
-        payments,
+        profile: {
+          userId: match.userId,
+          area: match.area,
+          position: match.position,
+          workModality: match.workModality,
+          shiftLabel: match.shiftLabel,
+          workDays: match.workDays,
+          accountStatus: match.accountStatus,
+        },
+        payments: [],
       });
     }
   }

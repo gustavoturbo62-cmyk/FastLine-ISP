@@ -259,29 +259,33 @@ updatesRouter.use((_req, res, next) => {
   next();
 });
 
-// Status endpoint remains accessible during maintenance mode
+// Status endpoint remains accessible during maintenance mode (minimal non-sensitive payload)
 updatesRouter.get('/status', async (_req, res) => {
-  const installed = await getInstalledVersionInfo();
-  const publicHtmlDir = resolvePublicHtmlDir();
   return sendOk(res, {
     updating: fs.existsSync(LOCK_FILE_PATH),
     maintenance: fs.existsSync(MAINTENANCE_FLAG_PATH),
-    currentVersion: installed.version,
-    currentSha: installed.sha,
     hostingMode: env.HOSTING_MODE,
-    publicHtmlDir,
-    publicHtmlWritable: isDirWritable(publicHtmlDir),
   });
 });
 
-updatesRouter.use(requireAuth, requirePermission('system.update'));
+updatesRouter.use(requireAuth, requirePermission('system.update'), (req, res, next) => {
+  if (req.auth?.roleSlug !== 'superadmin') {
+    return sendError(res, 403, 'FORBIDDEN', 'Solo el Superadmin puede gestionar actualizaciones del sistema.');
+  }
+  return next();
+});
 
 const updateConfigSchema = z.object({
-  repoUrl: z.string().trim(),
+  repoUrl: z
+    .string()
+    .trim()
+    .refine((v) => v === '' || /^https:\/\/github\.com\/[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+(\.git)?\/?$/.test(v), {
+      message: 'Solo se permiten repositorios HTTPS de GitHub válidos.',
+    }),
   branch: z
     .string()
     .trim()
-    .regex(/^[a-zA-Z0-9._/-]+$/, 'Nombre de rama inválido')
+    .regex(/^[a-zA-Z0-9][a-zA-Z0-9._/-]*$/, 'Nombre de rama inválido')
     .default('main'),
   strategy: z.enum(['git_pull', 'release']).default(env.HOSTING_MODE === 'cpanel' ? 'release' : 'git_pull'),
   githubToken: z.string().optional(),

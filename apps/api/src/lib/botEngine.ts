@@ -94,7 +94,26 @@ interface SessionState {
 }
 
 const SESSION_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+const MAX_BOT_SESSIONS = 5_000;
 const sessions = new Map<string, SessionState>();
+
+const sessionSweepTimer = setInterval(() => {
+  const now = Date.now();
+  for (const [key, state] of sessions.entries()) {
+    if (now - state.updatedAt > SESSION_TTL_MS) {
+      sessions.delete(key);
+    }
+  }
+  if (sessions.size > MAX_BOT_SESSIONS) {
+    const overflow = sessions.size - MAX_BOT_SESSIONS;
+    let removed = 0;
+    for (const key of sessions.keys()) {
+      sessions.delete(key);
+      if (++removed >= overflow) break;
+    }
+  }
+}, 15 * 60 * 1000);
+sessionSweepTimer.unref?.();
 
 function normalizeText(raw: string): string {
   return raw

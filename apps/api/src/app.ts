@@ -62,13 +62,23 @@ export function createApp() {
   app.use(cookieParser());
   app.use(
     express.json({
-      limit: '20mb',
+      limit: '15mb',
       verify: (req, _res, buf) => {
-        (req as express.Request & { rawBody?: string }).rawBody = buf.toString('utf8');
+        if (req.url && req.url.includes('/webhooks/')) {
+          (req as express.Request & { rawBody?: string }).rawBody = buf.toString('utf8');
+        }
       },
     }),
   );
-  app.use(pinoHttp({ logger }));
+  app.use(
+    pinoHttp({
+      logger,
+      redact: {
+        paths: ['req.headers.authorization', 'req.headers.cookie'],
+        censor: '[REDACTED]',
+      },
+    }),
+  );
   app.use('/admin/api', maintenanceMiddleware);
 
   const apiLimiter = rateLimit({
@@ -87,7 +97,7 @@ export function createApp() {
 
   const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: 40,
+    max: 20,
     standardHeaders: true,
     legacyHeaders: false,
     message: {
@@ -103,7 +113,14 @@ export function createApp() {
   app.use('/admin/api/v1/auth/login', authLimiter);
   app.use('/admin/api/v1/auth/login-pin', authLimiter);
   app.use('/admin/api/v1/auth/login-customer', authLimiter);
+  app.use('/admin/api/v1/auth/refresh', authLimiter);
+  app.use('/admin/api/v1/auth/forgot-password', authLimiter);
+  app.use('/admin/api/v1/hr/attendance/unlock-totp', authLimiter);
   app.use('/admin/api/v1/public/consulta', authLimiter);
+  app.use('/admin/api/v1/public/receipts', authLimiter);
+  app.use('/admin/api/v1/public/installations', authLimiter);
+  app.use('/admin/api/v1/public/staff', authLimiter);
+  app.use('/admin/api/v1/public/coverage/check', authLimiter);
   app.use('/admin/api/v1/public/leads', authLimiter);
   app.use('/admin/api/v1/public/claims', authLimiter);
   app.use('/admin/api/v1/public/faults', authLimiter);

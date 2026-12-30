@@ -1,9 +1,32 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
-import { requireAuth, requireAnyPermission } from '../middlewares/auth.js';
+import { requireStaffAuth, requireAnyPermission } from '../middlewares/auth.js';
 import { sendError, sendOk } from '../lib/response.js';
 
 export const backupsRouter = Router();
+
+const restoreBackupSchema = z.object({
+  filename: z.string().trim().max(180).optional(),
+  payload: z.object({
+    tenant: z
+      .object({
+        name: z.string().trim().min(1).max(120).optional(),
+        brandingOverride: z.record(z.unknown()).optional(),
+      })
+      .optional(),
+    inventoryCategories: z
+      .array(
+        z.object({
+          name: z.string().trim().min(1).max(120),
+          description: z.string().max(400).optional(),
+          color: z.string().max(24).optional(),
+        }),
+      )
+      .max(200)
+      .optional(),
+  }),
+});
 
 function tenantScope(tenantId: string | null | undefined) {
   return tenantId ? { tenantId } : {};
@@ -11,7 +34,7 @@ function tenantScope(tenantId: string | null | undefined) {
 
 backupsRouter.get(
   '/backups',
-  requireAuth,
+  requireStaffAuth,
   requireAnyPermission('backups.manage', 'system.update', 'settings.write'),
   async (req, res) => {
     const tenantId = req.auth!.tenantId;
@@ -26,15 +49,18 @@ backupsRouter.get(
 
 backupsRouter.post(
   '/backups/export',
-  requireAuth,
+  requireStaffAuth,
   requireAnyPermission('backups.manage', 'system.update', 'settings.write'),
   async (req, res) => {
     const tenantId = req.auth!.tenantId;
+    const isSuper = req.auth!.roleSlug === 'superadmin';
     const [tenant, company, appearance, roles, services, categories, products] = await Promise.all([
       tenantId ? prisma.tenant.findUnique({ where: { id: tenantId } }) : Promise.resolve(null),
-      prisma.companySettings.findUnique({ where: { id: 'default' } }),
-      prisma.systemAppearance.findUnique({ where: { id: 'default' } }),
-      prisma.role.findMany({ select: { slug: true, name: true, description: true, permissions: true, isSystem: true } }),
+      isSuper ? prisma.companySettings.findUnique({ where: { id: 'default' } }) : Promise.resolve(null),
+      isSuper ? prisma.systemAppearance.findUnique({ where: { id: 'default' } }) : Promise.resolve(null),
+      isSuper
+        ? prisma.role.findMany({ select: { slug: true, name: true, description: true, permissions: true, isSystem: true } })
+        : Promise.resolve([]),
       prisma.service.findMany({ where: tenantScope(tenantId) }),
       prisma.inventoryCategory.findMany({ where: tenantScope(tenantId) }),
       prisma.inventoryProduct.findMany({ where: tenantScope(tenantId) }),
@@ -84,22 +110,27 @@ backupsRouter.post(
 
 backupsRouter.post(
   '/backups/restore',
-  requireAuth,
+  requireStaffAuth,
   requireAnyPermission('backups.manage', 'system.update', 'settings.write'),
   async (req, res) => {
     const tenantId = req.auth!.tenantId;
-    const { filename, payload } = req.body as { filename?: string; payload?: any };
-
-    if (!payload || typeof payload !== 'object') {
+    const parsed = restoreBackupSchema.safeParse(req.body);
+    if (!parsed.success) {
       return sendError(res, 400, 'INVALID_BACKUP', 'Archivo de backup inválido.');
     }
+    const { filename, payload } = parsed.data;
 
     if (tenantId && payload.tenant?.name) {
+      let safeBrandingOverride: Record<string, unknown> | undefined;
+      if (payload.tenant.brandingOverride) {
+        const { isPrimary: _stripPrimary, ...restOverride } = payload.tenant.brandingOverride;
+        safeBrandingOverride = restOverride;
+      }
       await prisma.tenant.update({
         where: { id: tenantId },
         data: {
-          name: String(payload.tenant.name),
-          ...(payload.tenant.brandingOverride ? { brandingOverride: payload.tenant.brandingOverride } : {}),
+          name: payload.tenant.name,
+          ...(safeBrandingOverride ? { brandingOverride: safeBrandingOverride as object } : {}),
         },
       });
     }

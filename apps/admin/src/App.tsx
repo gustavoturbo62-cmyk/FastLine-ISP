@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { SystemConfigProvider } from './providers/SystemConfigProvider.js';
@@ -6,28 +7,78 @@ import { GlobalToastProvider } from './providers/GlobalToastProvider.js';
 import { ConfirmModalProvider } from './providers/ConfirmModalProvider.js';
 import { AdminShell } from './components/AdminShell.js';
 import { AttendanceGate } from './components/AttendanceGate.js';
-import { LoginPage } from './pages/LoginPage.js';
-import { CustomerPortalPage } from './pages/CustomerPortalPage.js';
-import { SetupWizardPage } from './pages/SetupWizardPage.js';
-import { DashboardPage } from './pages/DashboardPage.js';
-import { CustomersPage } from './pages/CustomersPage.js';
-import { ServicesPage } from './pages/ServicesPage.js';
-import { InstallationsPage } from './pages/InstallationsPage.js';
-import { InstallationEditorPage } from './pages/InstallationEditorPage.js';
-import { MessagesPage } from './pages/MessagesPage.js';
-import { MailPage } from './pages/MailPage.js';
-import { AutomationPage } from './pages/AutomationPage.js';
-import { PublicInstallationPage } from './pages/PublicInstallationPage.js';
-import { PublicReceiptPage } from './pages/PublicReceiptPage.js';
-import { PublicStaffProfilePage } from './pages/PublicStaffProfilePage.js';
-import { PublicDniPortalPage } from './pages/PublicDniPortalPage.js';
-import { HrAttendancePage } from './pages/HrAttendancePage.js';
-import { SettingsPage } from './pages/SettingsPage.js';
-import { MapsPage } from './pages/MapsPage.js';
-import { InventoryPage } from './pages/InventoryPage.js';
-import { BackpackPage } from './pages/BackpackPage.js';
-import { NetworkPage } from './pages/NetworkPage.js';
-import { TechnicianAppPage } from './pages/TechnicianAppPage.js';
+
+const LoginPage = lazy(() => import('./pages/LoginPage.js').then((m) => ({ default: m.LoginPage })));
+const CustomerPortalPage = lazy(() =>
+  import('./pages/CustomerPortalPage.js').then((m) => ({ default: m.CustomerPortalPage })),
+);
+const SetupWizardPage = lazy(() =>
+  import('./pages/SetupWizardPage.js').then((m) => ({ default: m.SetupWizardPage })),
+);
+const DashboardPage = lazy(() =>
+  import('./pages/DashboardPage.js').then((m) => ({ default: m.DashboardPage })),
+);
+const CustomersPage = lazy(() =>
+  import('./pages/CustomersPage.js').then((m) => ({ default: m.CustomersPage })),
+);
+const ServicesPage = lazy(() =>
+  import('./pages/ServicesPage.js').then((m) => ({ default: m.ServicesPage })),
+);
+const InstallationsPage = lazy(() =>
+  import('./pages/InstallationsPage.js').then((m) => ({ default: m.InstallationsPage })),
+);
+const InstallationEditorPage = lazy(() =>
+  import('./pages/InstallationEditorPage.js').then((m) => ({ default: m.InstallationEditorPage })),
+);
+const MessagesPage = lazy(() =>
+  import('./pages/MessagesPage.js').then((m) => ({ default: m.MessagesPage })),
+);
+const MailPage = lazy(() => import('./pages/MailPage.js').then((m) => ({ default: m.MailPage })));
+const AutomationPage = lazy(() =>
+  import('./pages/AutomationPage.js').then((m) => ({ default: m.AutomationPage })),
+);
+const PublicInstallationPage = lazy(() =>
+  import('./pages/PublicInstallationPage.js').then((m) => ({ default: m.PublicInstallationPage })),
+);
+const PublicReceiptPage = lazy(() =>
+  import('./pages/PublicReceiptPage.js').then((m) => ({ default: m.PublicReceiptPage })),
+);
+const PublicStaffProfilePage = lazy(() =>
+  import('./pages/PublicStaffProfilePage.js').then((m) => ({ default: m.PublicStaffProfilePage })),
+);
+const PublicDniPortalPage = lazy(() =>
+  import('./pages/PublicDniPortalPage.js').then((m) => ({ default: m.PublicDniPortalPage })),
+);
+const HrAttendancePage = lazy(() =>
+  import('./pages/HrAttendancePage.js').then((m) => ({ default: m.HrAttendancePage })),
+);
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage.js').then((m) => ({ default: m.SettingsPage })),
+);
+const MapsPage = lazy(() => import('./pages/MapsPage.js').then((m) => ({ default: m.MapsPage })));
+const InventoryPage = lazy(() =>
+  import('./pages/InventoryPage.js').then((m) => ({ default: m.InventoryPage })),
+);
+const BackpackPage = lazy(() =>
+  import('./pages/BackpackPage.js').then((m) => ({ default: m.BackpackPage })),
+);
+const NetworkPage = lazy(() =>
+  import('./pages/NetworkPage.js').then((m) => ({ default: m.NetworkPage })),
+);
+const TechnicianAppPage = lazy(() =>
+  import('./pages/TechnicianAppPage.js').then((m) => ({ default: m.TechnicianAppPage })),
+);
+
+function RouteLoader() {
+  return (
+    <div
+      className="min-h-[40vh] flex items-center justify-center"
+      style={{ color: 'var(--text-primary)' }}
+    >
+      <Loader2 className="w-5 h-5 animate-spin opacity-60" />
+    </div>
+  );
+}
 
 function getHomePath(user: { accountType?: string; role?: { slug: string } } | null) {
   if (!user) return '/login';
@@ -51,8 +102,9 @@ function AppRoutes() {
   }
 
   return (
-    <Routes>
-      <Route path="/actas/:token" element={<PublicInstallationPage />} />
+    <Suspense fallback={<RouteLoader />}>
+      <Routes>
+        <Route path="/actas/:token" element={<PublicInstallationPage />} />
       <Route path="/recibos/:token" element={<PublicReceiptPage />} />
       <Route path="/personal/:token" element={<PublicStaffProfilePage />} />
       <Route path="/consulta/contrato" element={<PublicDniPortalPage mode="contract" />} />
@@ -177,7 +229,8 @@ function AppRoutes() {
           )
         }
       />
-    </Routes>
+      </Routes>
+    </Suspense>
   );
 }
 

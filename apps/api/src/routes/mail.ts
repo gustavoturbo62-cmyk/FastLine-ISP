@@ -29,12 +29,12 @@ import {
   testImapConfig,
   testSmtpConfig,
 } from '../lib/mailService.js';
-import { requireAuth } from '../middlewares/auth.js';
+import { requireStaffAuth } from '../middlewares/auth.js';
 import { sendError, sendOk } from '../lib/response.js';
 
 export const mailRouter = Router();
 
-mailRouter.use('/mail', requireAuth);
+mailRouter.use('/mail', requireStaffAuth);
 
 function paramId(raw: string | string[] | undefined): string {
   return Array.isArray(raw) ? raw[0] ?? '' : raw ?? '';

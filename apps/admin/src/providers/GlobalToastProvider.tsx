@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useMemo,
   useState,
   type ReactNode,
 } from 'react';
@@ -91,11 +92,16 @@ export function GlobalToastProvider({ children }: { children: ReactNode }) {
   );
 
   const posClass = POSITION_CLASSES[appearance.toastPosition] ?? POSITION_CLASSES.TOP_RIGHT;
+  const toastContextValue = useMemo(() => ({ showToast }), [showToast]);
 
   return (
-    <ToastContext.Provider value={{ showToast }}>
+    <ToastContext.Provider value={toastContextValue}>
       {children}
-      <div className={`fixed z-[100] flex flex-col gap-2.5 pointer-events-none ${posClass}`}>
+      <div
+        aria-live="polite"
+        aria-atomic="true"
+        className={`fixed z-[1300] flex flex-col gap-2.5 pointer-events-none ${posClass}`}
+      >
         {toasts.map((t) => {
           const style = t.styleOverride ?? appearance.toastStyle;
           const Icon =
@@ -115,9 +121,10 @@ export function GlobalToastProvider({ children }: { children: ReactNode }) {
           return (
             <div
               key={t.id}
+              role={t.variant === 'error' ? 'alert' : 'status'}
               className={`pointer-events-auto flex items-start gap-2.5 ${getToastClasses(style, t.variant)}`}
             >
-              <Icon className={`w-4 h-4 shrink-0 mt-0.5 ${iconColor}`} />
+              <Icon className={`w-4 h-4 shrink-0 mt-0.5 ${iconColor}`} aria-hidden="true" />
               <div className="flex-1 min-w-0">
                 <p className="text-xs font-medium">{t.title}</p>
                 {t.description && (
@@ -127,7 +134,7 @@ export function GlobalToastProvider({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 onClick={() => dismiss(t.id)}
-                className="opacity-60 hover:opacity-100 cursor-pointer"
+                className="p-2 -m-1.5 opacity-60 hover:opacity-100 cursor-pointer rounded-lg"
                 aria-label="Cerrar notificación"
               >
                 <X className="w-3.5 h-3.5" />

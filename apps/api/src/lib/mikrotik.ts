@@ -186,7 +186,7 @@ export async function executeRouterOsCommands(
       ? tls.connect({
           socket: net.createConnection({ host, port, family: 4 }),
           servername: net.isIP(host) ? undefined : host,
-          rejectUnauthorized: false,
+          rejectUnauthorized: process.env.MIKROTIK_ALLOW_SELF_SIGNED !== 'true',
         })
       : net.createConnection({ host, port, family: 4 });
 

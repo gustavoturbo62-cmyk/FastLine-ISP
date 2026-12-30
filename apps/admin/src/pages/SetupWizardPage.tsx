@@ -120,33 +120,51 @@ export function SetupWizardPage() {
           {step === 2 && (
             <div className="space-y-3.5">
               <h2 className="text-sm font-semibold">Cuenta Super Administrador</h2>
-              <input
-                required
-                placeholder="Nombre completo"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                className="w-full h-10 px-3 text-sm rounded-lg border outline-none"
-                style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
-              />
-              <input
-                required
-                type="email"
-                placeholder="admin@fastline.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full h-10 px-3 text-sm rounded-lg border outline-none"
-                style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
-              />
-              <input
-                required
-                type="password"
-                minLength={8}
-                placeholder="Contraseña (mín. 8 caracteres)"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full h-10 px-3 text-sm rounded-lg border outline-none"
-                style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
-              />
+              <div className="space-y-1">
+                <label htmlFor="setup-fullname" className="block text-xs font-medium">
+                  Nombre completo
+                </label>
+                <input
+                  id="setup-fullname"
+                  required
+                  placeholder="Nombre completo"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  className="w-full h-10 px-3 text-sm rounded-lg border"
+                  style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="setup-email" className="block text-xs font-medium">
+                  Correo electrónico
+                </label>
+                <input
+                  id="setup-email"
+                  required
+                  type="email"
+                  placeholder="admin@fastline.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full h-10 px-3 text-sm rounded-lg border"
+                  style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="setup-password" className="block text-xs font-medium">
+                  Contraseña (mín. 8 caracteres)
+                </label>
+                <input
+                  id="setup-password"
+                  required
+                  type="password"
+                  minLength={8}
+                  placeholder="Contraseña (mín. 8 caracteres)"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full h-10 px-3 text-sm rounded-lg border"
+                  style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+                />
+              </div>
               <div className="flex gap-2">
                 <button
                   type="button"
@@ -158,7 +176,33 @@ export function SetupWizardPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setStep(3)}
+                  onClick={() => {
+                    if (fullName.trim().length < 2) {
+                      showToast({
+                        variant: 'error',
+                        title: 'Campo requerido',
+                        description: 'Ingresa el nombre completo del administrador.',
+                      });
+                      return;
+                    }
+                    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+                      showToast({
+                        variant: 'error',
+                        title: 'Correo inválido',
+                        description: 'Ingresa un correo electrónico válido.',
+                      });
+                      return;
+                    }
+                    if (password.length < 8) {
+                      showToast({
+                        variant: 'error',
+                        title: 'Contraseña muy corta',
+                        description: 'La contraseña debe tener al menos 8 caracteres.',
+                      });
+                      return;
+                    }
+                    setStep(3);
+                  }}
                   className="flex-1 h-10 rounded-lg text-sm font-medium cursor-pointer"
                   style={{
                     backgroundColor: 'var(--brand-primary)',

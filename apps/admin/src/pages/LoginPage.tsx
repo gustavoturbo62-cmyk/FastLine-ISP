@@ -65,8 +65,9 @@ export function LoginPage() {
   const [pin, setPin] = useState('');
   const [showPin, setShowPin] = useState(false);
 
-  // Customer: DNI
+  // Customer: DNI + verification code (customer code or last 4 digits of phone)
   const [dni, setDni] = useState('');
+  const [verificationCode, setVerificationCode] = useState('');
 
   const [rememberMe, setRememberMe] = useState(true);
   const [fieldErrors, setFieldErrors] = useState<{
@@ -74,6 +75,7 @@ export function LoginPage() {
     password?: string;
     pin?: string;
     dni?: string;
+    verificationCode?: string;
   }>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -152,19 +154,26 @@ export function LoginPage() {
       return;
     }
 
-    // Customer tab: DNI login
-    const parsed = customerLoginSchema.safeParse({ dni, rememberMe });
+    // Customer tab: DNI + verificationCode login
+    const parsed = customerLoginSchema.safeParse({ dni, verificationCode, rememberMe });
     if (!parsed.success) {
       const errors = parsed.error.flatten().fieldErrors;
-      setFieldErrors({ dni: errors.dni?.[0] });
+      setFieldErrors({
+        dni: errors.dni?.[0],
+        verificationCode: errors.verificationCode?.[0],
+      });
       return;
     }
 
     setIsSubmitting(true);
     try {
-      const result = await loginAsCustomer(parsed.data.dni, parsed.data.rememberMe);
+      const result = await loginAsCustomer(
+        parsed.data.dni,
+        parsed.data.verificationCode,
+        parsed.data.rememberMe,
+      );
       if (!result.ok) {
-        setFormError(result.message ?? 'No se encontró un cliente activo con ese DNI.');
+        setFormError(result.message ?? 'DNI o código de verificación incorrecto.');
         return;
       }
       showToast({
@@ -416,12 +425,12 @@ export function LoginPage() {
                     <div className="relative">
                       <input
                         id="pin"
-                        type="text"
+                        type={showPin ? 'text' : 'password'}
                         autoFocus
                         inputMode="numeric"
                         pattern="[0-9]*"
                         maxLength={8}
-                        {...NO_AUTOFILL_INPUT_PROPS}
+                        autoComplete="one-time-code"
                         name="fastline_numeric_pin"
                         placeholder="••••••"
                         value={pin}
@@ -449,7 +458,6 @@ export function LoginPage() {
                                 ? 'color-mix(in srgb, #059669 45%, transparent)'
                                 : 'transparent',
                             color: 'var(--text-primary)',
-                            WebkitTextSecurity: showPin ? 'none' : 'disc',
                           } as CSSProperties
                         }
                       />
@@ -537,6 +545,31 @@ export function LoginPage() {
                       color: 'var(--text-primary)',
                     }}
                   />
+                </div>
+                <div className="space-y-1.5 pt-1">
+                  <label htmlFor="customer-verify" className="block text-xs font-semibold">
+                    Código de cliente o últimos 4 dígitos del teléfono
+                  </label>
+                  <input
+                    id="customer-verify"
+                    type="text"
+                    maxLength={40}
+                    autoComplete="off"
+                    placeholder="Ej. CLI-0001 o últimos 4 dígitos"
+                    value={verificationCode}
+                    onChange={(e) => setVerificationCode(e.target.value)}
+                    className="w-full h-12 px-4 text-base sm:text-sm font-mono tracking-wider rounded-2xl border outline-none transition-all focus:border-[var(--brand-primary)] focus:ring-4 focus:ring-[color-mix(in_srgb,var(--brand-primary)_14%,transparent)]"
+                    style={{
+                      backgroundColor: 'var(--bg-subtle)',
+                      borderColor: fieldErrors.verificationCode ? 'var(--brand-danger)' : 'transparent',
+                      color: 'var(--text-primary)',
+                    }}
+                  />
+                  {fieldErrors.verificationCode && (
+                    <p className="text-xs" style={{ color: 'var(--brand-danger)' }}>
+                      {fieldErrors.verificationCode}
+                    </p>
+                  )}
                 </div>
                 <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
                   Consulta tu contrato, recibos con IGV y actas con tu documento registrado.

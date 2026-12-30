@@ -342,13 +342,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
       </aside>
 
       {/* Mobile Floating Rounded Menu (Animated) */}
+      {mobileOpen && (
       <div
-        aria-hidden={!mobileOpen}
-        className={`fixed inset-0 z-50 md:hidden transition-all duration-250 ease-out ${
-          mobileOpen
-            ? 'opacity-100 pointer-events-auto bg-black/45 backdrop-blur-[4px]'
-            : 'opacity-0 pointer-events-none bg-black/0 backdrop-blur-0'
-        }`}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Menú de navegación"
+        className="fixed inset-0 z-50 md:hidden transition-all duration-250 ease-out opacity-100 pointer-events-auto bg-black/45 backdrop-blur-[4px]"
         style={{
           paddingTop: 'max(0.75rem, env(safe-area-inset-top, 0px))',
           paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom, 0px))',
@@ -516,10 +515,17 @@ export function AdminShell({ children }: { children: ReactNode }) {
           </div>
         </aside>
       </div>
+      )}
 
       {/* Main Content (no desktop header) */}
       <div className="flex-1 flex flex-col min-w-0 overflow-x-hidden">
-        <main className="flex-1 w-full min-w-0 px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-8">{children}</main>
+        <a
+          href="#admin-main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[1200] focus:px-4 focus:py-2 focus:rounded-full focus:bg-[var(--brand-primary)] focus:text-[var(--brand-primary-foreground)] focus:text-xs focus:font-medium"
+        >
+          Saltar al contenido principal
+        </a>
+        <main id="admin-main-content" className="flex-1 w-full min-w-0 px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-8">{children}</main>
       </div>
 
       {/* Mobile Split Floating Capsule Navbar + Detached Menu FAB (Material Design 3 Expressive) */}

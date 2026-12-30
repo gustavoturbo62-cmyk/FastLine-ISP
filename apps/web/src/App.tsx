@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { BrandingProvider } from './providers/BrandingProvider.js';
 import { Navbar } from './components/Navbar.js';
 import { HeroSection } from './components/HeroSection.js';
@@ -12,12 +12,25 @@ import { TestimonialsSection } from './components/TestimonialsSection.js';
 import { FaqSection } from './components/FaqSection.js';
 import { Footer } from './components/Footer.js';
 import { WhatsAppFloat } from './components/WhatsAppFloat.js';
-import { ConsultaModal, type ConsultaTabMode } from './components/ConsultaModal.js';
-import { InstallationRequestModal } from './components/InstallationRequestModal.js';
-import { LegalModal, type LegalTab } from './components/LegalModal.js';
-import { FaultReportModal } from './components/FaultReportModal.js';
+import type { ConsultaTabMode } from './components/ConsultaModal.js';
+import type { LegalTab } from './components/LegalModal.js';
 import { Reveal } from './components/Reveal.js';
 import { trackEvent } from './lib/analytics.js';
+
+const ConsultaModal = lazy(() =>
+  import('./components/ConsultaModal.js').then((m) => ({ default: m.ConsultaModal })),
+);
+const InstallationRequestModal = lazy(() =>
+  import('./components/InstallationRequestModal.js').then((m) => ({
+    default: m.InstallationRequestModal,
+  })),
+);
+const LegalModal = lazy(() =>
+  import('./components/LegalModal.js').then((m) => ({ default: m.LegalModal })),
+);
+const FaultReportModal = lazy(() =>
+  import('./components/FaultReportModal.js').then((m) => ({ default: m.FaultReportModal })),
+);
 
 export default function App() {
   const [consultaOpen, setConsultaOpen] = useState(false);
@@ -74,22 +87,32 @@ export default function App() {
           onRequestInstall={openInstall}
         />
         <WhatsAppFloat />
-        <ConsultaModal
-          open={consultaOpen}
-          initialMode={consultaMode}
-          onClose={() => setConsultaOpen(false)}
-        />
-        <InstallationRequestModal
-          open={installOpen}
-          initialPlanName={installPlan}
-          onClose={() => setInstallOpen(false)}
-        />
-        <LegalModal
-          open={legalOpen}
-          tab={legalTab}
-          onClose={() => setLegalOpen(false)}
-        />
-        <FaultReportModal open={faultOpen} onClose={() => setFaultOpen(false)} />
+        <Suspense fallback={null}>
+          {consultaOpen && (
+            <ConsultaModal
+              open={consultaOpen}
+              initialMode={consultaMode}
+              onClose={() => setConsultaOpen(false)}
+            />
+          )}
+          {installOpen && (
+            <InstallationRequestModal
+              open={installOpen}
+              initialPlanName={installPlan}
+              onClose={() => setInstallOpen(false)}
+            />
+          )}
+          {legalOpen && (
+            <LegalModal
+              open={legalOpen}
+              tab={legalTab}
+              onClose={() => setLegalOpen(false)}
+            />
+          )}
+          {faultOpen && (
+            <FaultReportModal open={faultOpen} onClose={() => setFaultOpen(false)} />
+          )}
+        </Suspense>
       </div>
     </BrandingProvider>
   );

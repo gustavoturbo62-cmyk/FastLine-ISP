@@ -12,7 +12,6 @@ const MIME_TO_EXT: Record<string, string> = {
   'image/jpg': 'jpg',
   'image/webp': 'webp',
   'image/gif': 'gif',
-  'image/svg+xml': 'svg',
   'video/mp4': 'mp4',
   'video/webm': 'webm',
   'video/quicktime': 'mov',
@@ -56,10 +55,10 @@ export function saveMediaDataUrl(params: {
     ? Buffer.from(rawPayload, 'base64')
     : Buffer.from(decodeURIComponent(rawPayload), 'utf-8');
 
-  if (buffer.length === 0) return null;
+  if (buffer.length === 0 || buffer.length > 15 * 1024 * 1024) return null;
 
-  const nameExt = nameHint && nameHint.includes('.') ? nameHint.split('.').pop()?.toLowerCase() : null;
-  const ext = sanitizeSegment(MIME_TO_EXT[detectedMime] || nameExt || 'bin');
+  const allowedExt = MIME_TO_EXT[detectedMime];
+  const ext = sanitizeSegment(allowedExt || 'bin');
   const safeTenant = sanitizeSegment(tenantId || 'global');
   const filename = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${ext}`;
   const dir = path.join(UPLOADS_ROOT, safeTenant);
@@ -70,7 +69,49 @@ export function saveMediaDataUrl(params: {
 
   return {
     url: `/admin/api/v1/public/uploads/${encodeURIComponent(safeTenant)}/${encodeURIComponent(filename)}`,
-    mime: detectedMime,
+    mime: allowedExt ? detectedMime : 'application/octet-stream',
+    size: buffer.length,
+  };
+}
+
+export async function saveMediaDataUrlAsync(params: {
+  dataUrl: string;
+  tenantId: string | null;
+  mimeHint?: string | null;
+  nameHint?: string | null;
+}): Promise<{ url: string; mime: string; size: number } | null> {
+  const { dataUrl, tenantId, mimeHint } = params;
+  if (!dataUrl || !dataUrl.startsWith('data:')) {
+    return null;
+  }
+
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx === -1) return null;
+
+  const meta = dataUrl.slice(5, commaIdx);
+  const rawPayload = dataUrl.slice(commaIdx + 1);
+  const isBase64 = meta.includes(';base64');
+  const detectedMime = meta.split(';')[0]?.trim().toLowerCase() || mimeHint || 'application/octet-stream';
+
+  const buffer = isBase64
+    ? Buffer.from(rawPayload, 'base64')
+    : Buffer.from(decodeURIComponent(rawPayload), 'utf-8');
+
+  if (buffer.length === 0 || buffer.length > 15 * 1024 * 1024) return null;
+
+  const allowedExt = MIME_TO_EXT[detectedMime];
+  const ext = sanitizeSegment(allowedExt || 'bin');
+  const safeTenant = sanitizeSegment(tenantId || 'global');
+  const filename = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${ext}`;
+  const dir = path.join(UPLOADS_ROOT, safeTenant);
+
+  await fs.promises.mkdir(dir, { recursive: true });
+  const filePath = path.join(dir, filename);
+  await fs.promises.writeFile(filePath, buffer);
+
+  return {
+    url: `/admin/api/v1/public/uploads/${encodeURIComponent(safeTenant)}/${encodeURIComponent(filename)}`,
+    mime: allowedExt ? detectedMime : 'application/octet-stream',
     size: buffer.length,
   };
 }

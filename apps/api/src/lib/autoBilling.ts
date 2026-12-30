@@ -45,22 +45,37 @@ export async function runAutoBillingSweep(now = new Date()): Promise<number> {
       },
     });
 
-    let createdCount = 0;
+    if (candidates.length === 0) return 0;
 
-    for (const customer of candidates) {
+    // Pre-fetch existing receipts for this period in a single query (eliminates N+1)
+    const candidateIds = candidates.map((c) => c.id);
+    const existingReceipts = await prisma.receipt.findMany({
+      where: {
+        customerId: { in: candidateIds },
+        periodLabel,
+        status: { not: 'VOID' },
+      },
+      select: { customerId: true },
+    });
+    const existingSet = new Set(existingReceipts.map((r) => r.customerId));
+
+    const pendingCustomers = candidates.filter((c) => c.service && !existingSet.has(c.id));
+    if (pendingCustomers.length === 0) return 0;
+
+    // Pre-fetch base receipt counts per distinct tenant
+    const tenantKeys = Array.from(new Set(pendingCustomers.map((c) => c.tenantId ?? '__null__')));
+    const tenantSeqMap = new Map<string, number>();
+    await Promise.all(
+      tenantKeys.map(async (key) => {
+        const tId = key === '__null__' ? null : key;
+        const count = await prisma.receipt.count({ where: tId ? { tenantId: tId } : {} });
+        tenantSeqMap.set(key, count);
+      }),
+    );
+
+    const rowsToCreate = [];
+    for (const customer of pendingCustomers) {
       if (!customer.service) continue;
-
-      const existing = await prisma.receipt.findFirst({
-        where: {
-          customerId: customer.id,
-          periodLabel,
-          status: { not: 'VOID' },
-        },
-        select: { id: true },
-      });
-
-      if (existing) continue;
-
       const totalCents = customer.service.priceCents ?? 0;
       const igvRate = 18;
       const subtotalCents = Math.round(totalCents / (1 + igvRate / 100));
@@ -72,52 +87,57 @@ export async function runAutoBillingSweep(now = new Date()): Promise<number> {
       const downloadMaxMbps = customer.service.downloadMbps ?? null;
       const uploadMaxMbps = customer.service.uploadMbps ?? null;
 
-      const code = await generateReceiptCode(customer.tenantId);
+      const tKey = customer.tenantId ?? '__null__';
+      const nextSeq = (tenantSeqMap.get(tKey) ?? 0) + 1;
+      tenantSeqMap.set(tKey, nextSeq);
+      const code = `REC-${String(nextSeq).padStart(4, '0')}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
       const shareToken = crypto.randomBytes(16).toString('base64url');
 
-      await prisma.receipt.create({
-        data: {
-          tenantId: customer.tenantId,
-          customerId: customer.id,
-          serviceId: customer.service.id,
-          code,
-          shareToken,
-          periodLabel,
-          issuedAt: now,
-          dueDate,
-          status: 'PENDING',
-          currency: customer.service.currency || 'PEN',
-          igvRate,
-          subtotalCents,
-          igvCents,
-          totalCents,
-          items: [
-            {
-              description: `Servicio Internet Fijo — Plan ${customer.service.name}`,
-              quantity: 1,
-              unitPriceCents: totalCents,
-              totalCents,
-            },
-          ],
-          technicalDetails: {
-            planName: customer.service.name,
-            technology: 'FTTH',
-            downloadLabel: 'Ilimitada',
-            billingCycleDays: 30,
-            downloadMaxMbps,
-            downloadMinMbps: downloadMaxMbps !== null ? Math.round(downloadMaxMbps * 0.7) : null,
-            uploadMaxMbps,
-            uploadMinMbps: uploadMaxMbps !== null ? Math.round(uploadMaxMbps * 0.7) : null,
-            guaranteedPercent: 70,
-            equipmentPolicy:
-              'Los equipos (ONT/router) son propiedad del proveedor en calidad de comodato. Deben devolverse dentro de los 15 días calendario de finalizado el contrato.',
+      rowsToCreate.push({
+        tenantId: customer.tenantId,
+        customerId: customer.id,
+        serviceId: customer.service.id,
+        code,
+        shareToken,
+        periodLabel,
+        issuedAt: now,
+        dueDate,
+        status: 'PENDING',
+        currency: customer.service.currency || 'PEN',
+        igvRate,
+        subtotalCents,
+        igvCents,
+        totalCents,
+        items: [
+          {
+            description: `Servicio Internet Fijo — Plan ${customer.service.name}`,
+            quantity: 1,
+            unitPriceCents: totalCents,
+            totalCents,
           },
-          notes: 'Recibo emitido automáticamente según la fecha programada del cliente.',
+        ],
+        technicalDetails: {
+          planName: customer.service.name,
+          technology: 'FTTH',
+          downloadLabel: 'Ilimitada',
+          billingCycleDays: 30,
+          downloadMaxMbps,
+          downloadMinMbps: downloadMaxMbps !== null ? Math.round(downloadMaxMbps * 0.7) : null,
+          uploadMaxMbps,
+          uploadMinMbps: uploadMaxMbps !== null ? Math.round(uploadMaxMbps * 0.7) : null,
+          guaranteedPercent: 70,
+          equipmentPolicy:
+            'Los equipos (ONT/router) son propiedad del proveedor en calidad de comodato. Deben devolverse dentro de los 15 días calendario de finalizado el contrato.',
         },
+        notes: 'Recibo emitido automáticamente según la fecha programada del cliente.',
       });
-
-      createdCount += 1;
     }
+
+    const result = await prisma.receipt.createMany({
+      data: rowsToCreate,
+      skipDuplicates: true,
+    });
+    const createdCount = result.count;
 
     if (createdCount > 0) {
       logger.info({ createdCount, periodLabel }, 'Auto-billing generated scheduled receipts');

@@ -10,7 +10,14 @@ export const mailAttachmentInputSchema = z.object({
   fileName: z.string().trim().min(1).max(255),
   mimeType: z.string().trim().min(1).max(120),
   sizeBytes: z.number().int().nonnegative().max(10 * 1024 * 1024),
-  dataUrl: z.string().min(1),
+  dataUrl: z
+    .string()
+    .min(1)
+    .max(15 * 1024 * 1024)
+    .regex(
+      /^data:[a-z0-9.+-]+\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+$/i,
+      'Adjunto debe ser un data URI base64 válido',
+    ),
 });
 
 export const sendMailSchema = z.object({

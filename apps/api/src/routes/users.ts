@@ -4,13 +4,59 @@ import { pinFormatSchema } from '@fastline/shared';
 import { prisma } from '../lib/prisma.js';
 import { hashPassword } from '../lib/password.js';
 import { hashPin } from '../lib/crypto.js';
-import { requireAuth, requirePermission } from '../middlewares/auth.js';
+import { requireStaffAuth, requirePermission } from '../middlewares/auth.js';
 import { recordAudit } from '../lib/audit.js';
 import { sendError, sendOk } from '../lib/response.js';
 import { loadHrStore, makeDefaultProfile, saveHrStore } from './hr.js';
 
 export const usersRouter = Router();
-usersRouter.use(requireAuth);
+usersRouter.use(requireStaffAuth);
+
+function isSuperadmin(req: Express.Request): boolean {
+  return req.auth?.roleSlug === 'superadmin';
+}
+
+async function assertTargetUserInScope(req: Express.Request, targetUserId: string) {
+  const target = await prisma.user.findUnique({
+    where: { id: targetUserId },
+    select: {
+      id: true,
+      role: { select: { id: true, slug: true, isSystem: true } },
+      memberships: { select: { tenantId: true } },
+    },
+  });
+  if (!target) return { ok: false as const, status: 404, code: 'NOT_FOUND', message: 'Usuario no encontrado.' };
+  if (isSuperadmin(req)) return { ok: true as const, target };
+  if (target.role.slug === 'superadmin') {
+    return { ok: false as const, status: 403, code: 'FORBIDDEN', message: 'No puedes modificar una cuenta Superadmin.' };
+  }
+  const callerTenantId = req.auth?.tenantId;
+  const inTenant = Boolean(callerTenantId && target.memberships.some((m) => m.tenantId === callerTenantId));
+  if (!inTenant) {
+    return { ok: false as const, status: 404, code: 'NOT_FOUND', message: 'Usuario no encontrado en tu empresa.' };
+  }
+  return { ok: true as const, target };
+}
+
+async function assertRoleAssignable(req: Express.Request, roleId: string) {
+  const role = await prisma.role.findUnique({ where: { id: roleId } });
+  if (!role) return { ok: false as const, status: 404, code: 'ROLE_NOT_FOUND', message: 'Rol no encontrado.' };
+  if (isSuperadmin(req)) return { ok: true as const, role };
+  if (role.slug === 'superadmin') {
+    return { ok: false as const, status: 403, code: 'FORBIDDEN', message: 'Solo un Superadmin puede asignar el rol Superadmin.' };
+  }
+  const callerPerms = new Set(req.auth?.permissions ?? []);
+  const unauthorized = role.permissions.filter((p) => !callerPerms.has(p));
+  if (unauthorized.length > 0) {
+    return {
+      ok: false as const,
+      status: 403,
+      code: 'FORBIDDEN',
+      message: 'No puedes asignar un rol con permisos superiores a los tuyos.',
+    };
+  }
+  return { ok: true as const, role };
+}
 
 const createUserSchema = z.object({
   fullName: z.string().trim().min(2),
@@ -70,14 +116,22 @@ usersRouter.get('/users', requirePermission('users.manage'), async (req, res) =>
   const page = Math.max(1, Number(req.query.page) || 1);
   const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 10));
 
-  const where = search
-    ? {
-        OR: [
-          { fullName: { contains: search, mode: 'insensitive' as const } },
-          { email: { contains: search, mode: 'insensitive' as const } },
-        ],
-      }
-    : {};
+  const tenantScope =
+    !isSuperadmin(req) && req.auth?.tenantId
+      ? { memberships: { some: { tenantId: req.auth.tenantId } } }
+      : {};
+
+  const where = {
+    ...tenantScope,
+    ...(search
+      ? {
+          OR: [
+            { fullName: { contains: search, mode: 'insensitive' as const } },
+            { email: { contains: search, mode: 'insensitive' as const } },
+          ],
+        }
+      : {}),
+  };
 
   const [total, items] = await Promise.all([
     prisma.user.count({ where }),
@@ -138,7 +192,12 @@ usersRouter.post('/users', requirePermission('users.manage'), async (req, res) =
     }
   }
 
-  const targetTenantId = d.tenantId ?? req.auth!.tenantId;
+  const roleCheck = await assertRoleAssignable(req, d.roleId);
+  if (!roleCheck.ok) {
+    return sendError(res, roleCheck.status, roleCheck.code, roleCheck.message);
+  }
+
+  const targetTenantId = isSuperadmin(req) ? (d.tenantId ?? req.auth!.tenantId) : req.auth!.tenantId;
 
   const user = await prisma.user.create({
     data: {
@@ -197,7 +256,17 @@ usersRouter.put('/users/:id', requirePermission('users.manage'), async (req, res
     return sendError(res, 400, 'VALIDATION_ERROR', 'Datos inválidos.');
   }
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const scopeCheck = await assertTargetUserInScope(req, id);
+  if (!scopeCheck.ok) {
+    return sendError(res, scopeCheck.status, scopeCheck.code, scopeCheck.message);
+  }
   const { pin, email, password, ...restData } = parsed.data;
+  if (restData.roleId) {
+    const roleCheck = await assertRoleAssignable(req, restData.roleId);
+    if (!roleCheck.ok) {
+      return sendError(res, roleCheck.status, roleCheck.code, roleCheck.message);
+    }
+  }
   const dataToUpdate: {
     fullName?: string;
     email?: string;
@@ -265,6 +334,10 @@ usersRouter.post(
       return sendError(res, 400, 'VALIDATION_ERROR', 'El PIN debe tener 6 u 8 dígitos numéricos.');
     }
     const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const scopeCheck = await assertTargetUserInScope(req, id);
+    if (!scopeCheck.ok) {
+      return sendError(res, scopeCheck.status, scopeCheck.code, scopeCheck.message);
+    }
     const cleanPin = parsed.data.pin?.trim() ? parsed.data.pin.trim() : null;
     let pinLookupHash: string | null = null;
     if (cleanPin) {
@@ -291,6 +364,10 @@ usersRouter.post(
       return sendError(res, 400, 'VALIDATION_ERROR', 'Contraseña mínima de 8 caracteres.');
     }
     const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const scopeCheck = await assertTargetUserInScope(req, id);
+    if (!scopeCheck.ok) {
+      return sendError(res, scopeCheck.status, scopeCheck.code, scopeCheck.message);
+    }
     const passwordHash = await hashPassword(parsed.data.newPassword);
     await prisma.user.update({ where: { id }, data: { passwordHash } });
     return sendOk(res, { reset: true });
@@ -301,6 +378,10 @@ usersRouter.delete('/users/:id', requirePermission('users.manage'), async (req, 
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   if (id === req.auth!.sub) {
     return sendError(res, 400, 'SELF_DELETE', 'No puedes eliminar tu propia cuenta.');
+  }
+  const scopeCheck = await assertTargetUserInScope(req, id);
+  if (!scopeCheck.ok) {
+    return sendError(res, scopeCheck.status, scopeCheck.code, scopeCheck.message);
   }
   await prisma.user.delete({ where: { id } });
   return sendOk(res, { deleted: true });
@@ -331,6 +412,12 @@ usersRouter.post('/roles', requirePermission('roles.manage'), async (req, res) =
   if (!parsed.success) {
     return sendError(res, 400, 'VALIDATION_ERROR', 'Datos de rol inválidos.');
   }
+  if (!isSuperadmin(req)) {
+    const callerPerms = new Set(req.auth?.permissions ?? []);
+    if (parsed.data.permissions.some((p) => !callerPerms.has(p))) {
+      return sendError(res, 403, 'FORBIDDEN', 'No puedes crear un rol con permisos que no posees.');
+    }
+  }
   const created = await prisma.role.create({
     data: { ...parsed.data, isSystem: false },
   });
@@ -343,6 +430,19 @@ usersRouter.put('/roles/:id', requirePermission('roles.manage'), async (req, res
     return sendError(res, 400, 'VALIDATION_ERROR', 'Datos inválidos.');
   }
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const existingRole = await prisma.role.findUnique({ where: { id } });
+  if (!existingRole) {
+    return sendError(res, 404, 'NOT_FOUND', 'Rol no encontrado.');
+  }
+  if (existingRole.isSystem && !isSuperadmin(req)) {
+    return sendError(res, 403, 'FORBIDDEN', 'Solo un Superadmin puede modificar roles del sistema.');
+  }
+  if (!isSuperadmin(req) && parsed.data.permissions) {
+    const callerPerms = new Set(req.auth?.permissions ?? []);
+    if (parsed.data.permissions.some((p) => !callerPerms.has(p))) {
+      return sendError(res, 403, 'FORBIDDEN', 'No puedes asignar permisos que no posees.');
+    }
+  }
   const updated = await prisma.role.update({
     where: { id },
     data: parsed.data,
@@ -364,9 +464,11 @@ usersRouter.delete('/roles/:id', requirePermission('roles.manage'), async (req, 
 usersRouter.get('/audit-logs', requirePermission('audit.read'), async (req, res) => {
   const page = Math.max(1, Number(req.query.page) || 1);
   const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
+  const auditWhere = !isSuperadmin(req) && req.auth?.tenantId ? { tenantId: req.auth.tenantId } : {};
   const [total, items] = await Promise.all([
-    prisma.auditLog.count(),
+    prisma.auditLog.count({ where: auditWhere }),
     prisma.auditLog.findMany({
+      where: auditWhere,
       skip: (page - 1) * limit,
       take: limit,
       orderBy: { createdAt: 'desc' },

@@ -24,6 +24,20 @@ export function requireAuth(req: Request, res: Response, next: NextFunction) {
   }
 }
 
+export function requireStaffAuth(req: Request, res: Response, next: NextFunction) {
+  return requireAuth(req, res, () => {
+    if (req.auth?.accountType === 'customer') {
+      return sendError(
+        res,
+        403,
+        'FORBIDDEN',
+        'Acceso restringido a personal autorizado.',
+      );
+    }
+    return next();
+  });
+}
+
 export function requirePermission(permission: string) {
   return (req: Request, res: Response, next: NextFunction) => {
     if (!req.auth) {

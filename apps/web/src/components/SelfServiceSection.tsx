@@ -300,7 +300,15 @@ export function SelfServiceSection() {
                   <div>
                     <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Estado</p>
                     <p className="text-sm font-semibold mt-1 text-emerald-600 dark:text-emerald-400">
-                      {result.customer.status === 'ACTIVE' ? 'Activo' : result.customer.status}
+                      {(
+                        {
+                          ACTIVE: 'Activo',
+                          SUSPENDED: 'Suspendido',
+                          PENDING: 'Pendiente',
+                          INACTIVE: 'Inactivo',
+                          CANCELLED: 'Cancelado',
+                        } as Record<string, string>
+                      )[result.customer.status] ?? result.customer.status}
                     </p>
                   </div>
                 </div>

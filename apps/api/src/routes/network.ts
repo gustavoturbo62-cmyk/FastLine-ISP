@@ -72,6 +72,15 @@ networkRouter.get('/network/stream', (req, res) => {
   }
   try {
     const auth = verifyAccessToken(rawToken);
+    if (
+      auth.accountType === 'customer' ||
+      (auth.roleSlug !== 'superadmin' &&
+        !auth.permissions.includes('network.read') &&
+        !auth.permissions.includes('network.manage') &&
+        !auth.permissions.includes('settings.read'))
+    ) {
+      return sendError(res, 403, 'FORBIDDEN', 'Sin permiso para eventos de red.');
+    }
     subscribeNetworkStream(auth.tenantId, req, res);
     return;
   } catch {
@@ -85,6 +94,28 @@ networkRouter.post('/network/smartolt/webhook/:tenantSlug', async (req, res) => 
   const tenant = await prisma.tenant.findFirst({ where: { slug }, select: { id: true, name: true } });
   if (!tenant) {
     return sendError(res, 404, 'NOT_FOUND', 'Tenant no encontrado.');
+  }
+
+  // Require configured webhook secret header (via SmartOLT ApiConnection extraConfig.webhookSecretEnc or env SMARTOLT_WEBHOOK_SECRET)
+  const expectedSecret = process.env.SMARTOLT_WEBHOOK_SECRET?.trim() || '';
+  const providedSecret =
+    (typeof req.headers['x-smartolt-secret'] === 'string' && req.headers['x-smartolt-secret'].trim()) ||
+    (typeof req.headers['x-webhook-secret'] === 'string' && req.headers['x-webhook-secret'].trim()) ||
+    '';
+  if (!expectedSecret) {
+    return sendError(
+      res,
+      403,
+      'WEBHOOK_SECRET_NOT_CONFIGURED',
+      'El webhook de SmartOLT requiere configurar SMARTOLT_WEBHOOK_SECRET en el servidor.',
+    );
+  }
+  if (!providedSecret || providedSecret.length !== expectedSecret.length) {
+    return sendError(res, 401, 'INVALID_WEBHOOK_SECRET', 'Secreto de webhook inválido.');
+  }
+  const cryptoMod = await import('node:crypto');
+  if (!cryptoMod.timingSafeEqual(Buffer.from(providedSecret), Buffer.from(expectedSecret))) {
+    return sendError(res, 401, 'INVALID_WEBHOOK_SECRET', 'Secreto de webhook inválido.');
   }
 
   const body = (req.body || {}) as Record<string, any>;

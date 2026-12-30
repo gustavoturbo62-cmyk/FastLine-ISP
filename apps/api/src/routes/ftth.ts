@@ -219,14 +219,15 @@ function traceToOlt(
     };
   }
 
-  // BFS to nearest POP
+  // BFS to nearest POP (O(1) queue pointer instead of queue.shift())
   const visited = new Set<string>([originNodeId]);
   const parent = new Map<string, { prevId: string; cable: (typeof cables)[number] }>();
   const queue: string[] = [originNodeId];
+  let head = 0;
   let foundOltId: string | null = origin.type === 'POP' ? origin.id : null;
 
-  while (queue.length > 0 && !foundOltId) {
-    const curr = queue.shift()!;
+  while (head < queue.length && !foundOltId) {
+    const curr = queue[head++]!;
     for (const edge of adj.get(curr) ?? []) {
       if (visited.has(edge.nextId)) continue;
       visited.add(edge.nextId);

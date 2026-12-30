@@ -6,11 +6,12 @@ import type {
   DashboardRange,
 } from '@fastline/shared';
 import { prisma } from '../lib/prisma.js';
-import { requireAuth } from '../middlewares/auth.js';
+import { requirePermission, requireStaffAuth } from '../middlewares/auth.js';
 import { sendError, sendOk } from '../lib/response.js';
 
 export const dashboardRouter = Router();
-dashboardRouter.use(requireAuth);
+dashboardRouter.use(requireStaffAuth);
+dashboardRouter.use(requirePermission('dashboard.read'));
 
 const rangeSchema = z.enum(['7d', '30d', '90d', '12m']).default('30d');
 

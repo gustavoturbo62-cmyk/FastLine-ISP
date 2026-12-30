@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
   type ReactNode,
 } from 'react';
@@ -69,22 +70,25 @@ function applyAppearanceToDom(a: SystemAppearanceConfig, isDark: boolean) {
 
   const primary = isDark ? a.darkPrimaryColor : a.lightPrimaryColor;
   const fg = getAccessibleForeground(primary);
+  const accent = isDark ? a.darkAccentColor : a.lightAccentColor;
+  const accentFg = getAccessibleForeground(accent);
 
   root.style.setProperty('--bg-canvas', isDark ? a.darkBackgroundColor : a.lightBackgroundColor);
   root.style.setProperty('--bg-surface', isDark ? a.darkSurfaceColor : a.lightSurfaceColor);
   root.style.setProperty('--brand-primary', primary);
   root.style.setProperty('--brand-primary-foreground', fg);
   root.style.setProperty('--brand-secondary', isDark ? a.darkSecondaryColor : a.lightSecondaryColor);
-  root.style.setProperty('--brand-accent', isDark ? a.darkAccentColor : a.lightAccentColor);
+  root.style.setProperty('--brand-accent', accent);
+  root.style.setProperty('--brand-accent-foreground', accentFg);
   root.style.setProperty('--brand-danger', isDark ? a.darkDangerColor : a.lightDangerColor);
   root.style.setProperty('--radius-base', a.borderRadius || '0.5rem');
 
   const scaleMap: Record<string, string> = {
-    compact: '13px',
-    normal: '14px',
-    comfortable: '15.5px',
+    compact: '87.5%',
+    normal: '93.75%',
+    comfortable: '100%',
   };
-  root.style.setProperty('font-size', scaleMap[a.fontScale] ?? '14px');
+  root.style.setProperty('font-size', scaleMap[a.fontScale] ?? '93.75%');
 
   if (a.fontFamily && a.fontFamily !== 'System UI') {
     ensureGoogleFontLoaded(a.fontFamily);
@@ -280,21 +284,33 @@ export function SystemConfigProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
+  const contextValue = useMemo(
+    () => ({
+      config,
+      appearance: config.appearance,
+      company: config.company,
+      isDark,
+      apiOnline,
+      toggleTheme,
+      setThemeMode,
+      updateAppearanceLocal,
+      updateCompanyLocal,
+      refreshBootstrap,
+    }),
+    [
+      config,
+      isDark,
+      apiOnline,
+      toggleTheme,
+      setThemeMode,
+      updateAppearanceLocal,
+      updateCompanyLocal,
+      refreshBootstrap,
+    ],
+  );
+
   return (
-    <SystemConfigContext.Provider
-      value={{
-        config,
-        appearance: config.appearance,
-        company: config.company,
-        isDark,
-        apiOnline,
-        toggleTheme,
-        setThemeMode,
-        updateAppearanceLocal,
-        updateCompanyLocal,
-        refreshBootstrap,
-      }}
-    >
+    <SystemConfigContext.Provider value={contextValue}>
       {children}
     </SystemConfigContext.Provider>
   );

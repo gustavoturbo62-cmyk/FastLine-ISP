@@ -72,20 +72,33 @@ export function SpeedTestSection({ onRequestPlan }: SpeedTestSectionProps) {
                 </tr>
                 <tr className="border-b" style={{ borderColor: 'var(--border-subtle)' }}>
                   <td className="py-4 pr-4" style={{ color: 'var(--text-muted)' }}>Fibra simétrica</td>
-                  {plans.map((p) => (
-                    <td key={p.id} className="py-4 px-4">
-                      <span className="w-6 h-6 rounded-full inline-flex items-center justify-center bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
-                        <Check className="w-3.5 h-3.5" />
-                      </span>
-                    </td>
-                  ))}
+                  {plans.map((p) => {
+                    const isSymmetric = Boolean(
+                      p.downloadMbps && (!p.uploadMbps || p.downloadMbps === p.uploadMbps),
+                    );
+                    return (
+                      <td key={p.id} className="py-4 px-4">
+                        {isSymmetric ? (
+                          <span className="w-6 h-6 rounded-full inline-flex items-center justify-center bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+                            <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span className="sr-only">Incluido</span>
+                          </span>
+                        ) : (
+                          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                            Asimétrica
+                          </span>
+                        )}
+                      </td>
+                    );
+                  })}
                 </tr>
                 <tr className="border-b" style={{ borderColor: 'var(--border-subtle)' }}>
                   <td className="py-4 pr-4" style={{ color: 'var(--text-muted)' }}>Soporte local</td>
                   {plans.map((p) => (
                     <td key={p.id} className="py-4 px-4">
                       <span className="w-6 h-6 rounded-full inline-flex items-center justify-center bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
-                        <Check className="w-3.5 h-3.5" />
+                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span className="sr-only">Incluido</span>
                       </span>
                     </td>
                   ))}
@@ -96,6 +109,7 @@ export function SpeedTestSection({ onRequestPlan }: SpeedTestSectionProps) {
                     <td key={p.id} className="pt-5 px-4">
                       <button
                         type="button"
+                        aria-label={`Elegir plan ${p.name}`}
                         onClick={() => onRequestPlan(p.name)}
                         className="h-9 px-5 rounded-full border text-xs font-medium hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer whitespace-nowrap"
                         style={{ borderColor: 'var(--border-subtle)' }}

@@ -41,6 +41,8 @@ export function HeroSection({ onOpenConsulta }: HeroSectionProps) {
         <img
           src="/images/hero-family.jpg"
           alt=""
+          fetchPriority="high"
+          decoding="async"
           className="w-full h-full object-cover object-[70%_center]"
         />
         {/* Crisp left-to-right readability veil */}
@@ -99,7 +101,7 @@ export function HeroSection({ onOpenConsulta }: HeroSectionProps) {
             01 · Fibra óptica activa · {company.tradeName}
           </div>
 
-          <h1 className="animate-rise-delay-1 text-4xl sm:text-5xl lg:text-[4rem] font-semibold tracking-tight leading-[1.04] text-white">
+          <h1 className="text-4xl sm:text-5xl lg:text-[4rem] font-semibold tracking-tight leading-[1.04] text-white">
             Internet de fibra que se siente{' '}
             <span
               className="font-display-serif italic font-normal"

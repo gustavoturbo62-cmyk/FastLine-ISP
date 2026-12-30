@@ -53,6 +53,12 @@ tenantsRouter.get('/tenants', requirePermission('tenants.manage'), async (req, r
 
 tenantsRouter.get('/tenants/:id/primary-status', requireAuth, async (req, res) => {
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  if (
+    req.auth?.accountType === 'customer' ||
+    (req.auth?.roleSlug !== 'superadmin' && req.auth?.tenantId !== id)
+  ) {
+    return sendError(res, 403, 'FORBIDDEN', 'No tienes acceso al estado de este tenant.');
+  }
   const tenant = await prisma.tenant.findUnique({
     where: { id },
     select: { id: true, brandingOverride: true },

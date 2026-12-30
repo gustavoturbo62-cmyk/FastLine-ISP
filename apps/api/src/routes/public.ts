@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import { Router } from 'express';
 import { z } from 'zod';
 import { DEFAULT_BOOTSTRAP_CONFIG } from '@fastline/shared';
@@ -377,16 +378,19 @@ publicRouter.get('/sitemap.xml', async (req, res) => {
   const tenant = await resolvePublicTenant(requestedTenantSlug);
   const ov = (tenant?.brandingOverride ?? {}) as Record<string, unknown>;
   const seo = ov.seo && typeof ov.seo === 'object' ? (ov.seo as Record<string, unknown>) : {};
-  const canonical =
+  const rawCanonical =
     typeof seo.canonicalUrl === 'string' && seo.canonicalUrl.trim()
       ? seo.canonicalUrl.trim().replace(/\/$/, '')
-      : `${req.protocol}://${req.get('host')}`;
+      : `${req.protocol}://${String(req.get('host') ?? 'localhost').replace(/[^a-zA-Z0-9.:-]/g, '')}`;
+  const escapeXml = (s: string) =>
+    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+  const canonical = escapeXml(rawCanonical);
   const lastmod = new Date().toISOString().slice(0, 10);
   const urls = ['', '#planes', '#cobertura', '#pagos', '#faq'];
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
     .map(
       (u) =>
-        `  <url>\n    <loc>${canonical}/${u}</loc>\n    <lastmod>${lastmod}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>${u === '' ? '1.0' : '0.8'}</priority>\n  </url>`,
+        `  <url>\n    <loc>${canonical}/${escapeXml(u)}</loc>\n    <lastmod>${lastmod}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>${u === '' ? '1.0' : '0.8'}</priority>\n  </url>`,
     )
     .join('\n')}\n</urlset>`;
   res.setHeader('Content-Type', 'application/xml; charset=utf-8');
@@ -945,9 +949,6 @@ publicRouter.get('/consulta', async (req, res) => {
             city: true,
             zone: true,
             routerModel: true,
-            customerSignature: true,
-            technicianSignature: true,
-            shareToken: true,
           },
         },
         receipts: {
@@ -988,22 +989,42 @@ publicRouter.get('/consulta', async (req, res) => {
         ? (override.appearance as Record<string, unknown>)
         : {};
 
+    const maskText = (val: string | null | undefined, visibleStart = 2, visibleEnd = 2): string | null => {
+      if (!val) return null;
+      const trimmed = val.trim();
+      if (trimmed.length <= visibleStart + visibleEnd) return '***';
+      return `${trimmed.slice(0, visibleStart)}${'*'.repeat(Math.min(6, trimmed.length - visibleStart - visibleEnd))}${trimmed.slice(-visibleEnd)}`;
+    };
+    const maskEmail = (val: string | null | undefined): string | null => {
+      if (!val || !val.includes('@')) return null;
+      const [local, domain] = val.split('@');
+      return `${maskText(local, 2, 1)}@${domain}`;
+    };
+    const maskName = (val: string): string =>
+      val
+        .split(/\s+/)
+        .map((part, idx) => (idx === 0 ? part : `${part.slice(0, 1)}${'*'.repeat(Math.max(2, Math.min(5, part.length - 1)))}`))
+        .join(' ');
+
     return sendOk(res, {
       customer: {
         id: customer.id,
         code: customer.code,
-        fullName: customer.fullName,
+        fullName: maskName(customer.fullName),
         documentType: customer.documentType ?? 'DNI',
-        documentNumber: customer.documentNumber,
-        email: customer.email,
-        phone: customer.phone,
-        address: customer.address,
+        documentNumber: maskText(customer.documentNumber, 2, 2) ?? customer.documentNumber,
+        email: maskEmail(customer.email),
+        phone: maskText(customer.phone, 2, 2),
+        address: maskText(customer.address, 6, 0),
         city: customer.city,
         zone: customer.zone,
         status: customer.status,
       },
       service: customer.service,
-      installations: customer.installations,
+      installations: customer.installations.map((inst) => ({
+        ...inst,
+        address: maskText(inst.address, 6, 0),
+      })),
       receipts: customer.receipts,
       branding: {
         tradeName:
@@ -1291,6 +1312,13 @@ publicRouter.get('/uploads/:tenant/:filename', (req, res) => {
   if (!filePath || !fs.existsSync(filePath)) {
     return sendError(res, 404, 'FILE_NOT_FOUND', 'Archivo no encontrado.');
   }
+  const ext = path.extname(filePath).toLowerCase();
+  const safeInlineExts = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.mp4', '.webm', '.mov', '.ogg', '.mp3', '.m4a', '.wav', '.pdf']);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+  if (!safeInlineExts.has(ext)) {
+    res.setHeader('Content-Disposition', `attachment; filename="${path.basename(filePath)}"`);
+  }
   res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   return res.sendFile(filePath);
 });
@@ -1316,14 +1344,24 @@ publicRouter.post('/webhooks/octuvia', async (req, res) => {
         typeof req.headers['x-octuvia-timestamp'] === 'string'
           ? req.headers['x-octuvia-timestamp']
           : undefined;
-      if (sigHeader) {
-        const secret = decryptSecret(extra.webhookSecretEnc);
-        const rawBody =
-          (req as typeof req & { rawBody?: string }).rawBody ?? JSON.stringify(req.body ?? {});
-        const valid = verifyOctuviaWebhookSignature(rawBody, sigHeader, secret, tsHeader);
-        if (!valid) {
-          return sendError(res, 401, 'INVALID_SIGNATURE', 'Firma de webhook inválida.');
+      if (!sigHeader) {
+        return sendError(res, 401, 'MISSING_SIGNATURE', 'Firma de webhook requerida.');
+      }
+      if (tsHeader) {
+        const tsNum = Number(tsHeader);
+        if (Number.isFinite(tsNum)) {
+          const tsMs = tsNum < 1e12 ? tsNum * 1000 : tsNum;
+          if (Math.abs(Date.now() - tsMs) > 5 * 60 * 1000) {
+            return sendError(res, 401, 'STALE_TIMESTAMP', 'Timestamp de webhook expirado.');
+          }
         }
+      }
+      const secret = decryptSecret(extra.webhookSecretEnc);
+      const rawBody =
+        (req as typeof req & { rawBody?: string }).rawBody ?? JSON.stringify(req.body ?? {});
+      const valid = verifyOctuviaWebhookSignature(rawBody, sigHeader, secret, tsHeader);
+      if (!valid) {
+        return sendError(res, 401, 'INVALID_SIGNATURE', 'Firma de webhook inválida.');
       }
     }
 

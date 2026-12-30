@@ -64,6 +64,7 @@ import {
   type BaseMapStyleId,
 } from '../lib/ftthGeo.js';
 import { useToast } from '../providers/GlobalToastProvider.js';
+import { useConfirm } from '../providers/ConfirmModalProvider.js';
 import { useSystemConfig } from '../providers/SystemConfigProvider.js';
 import { BoxDiagramModal } from '../components/ftth/BoxDiagramModal.js';
 import { ViabilityPanel } from '../components/ftth/ViabilityPanel.js';
@@ -120,6 +121,7 @@ function getOccupancyColor(node: FtthNodeDto): string {
 
 export function MapsPage() {
   const { showToast: rawToast } = useToast();
+  const { confirm } = useConfirm();
   const showToast = useCallback(
     (title: string, variant: 'success' | 'error' | 'info' | 'warning' = 'info') =>
       rawToast({ variant: variant === 'warning' ? 'info' : variant, title }),
@@ -620,8 +622,12 @@ export function MapsPage() {
       ensureVectorLayers(map);
     });
 
+    let lastElevSampleAt = 0;
     map.on('mousemove', (e: maplibregl.MapMouseEvent) => {
       if (!map.getTerrain()) return;
+      const nowMs = performance.now();
+      if (nowMs - lastElevSampleAt < 100) return;
+      lastElevSampleAt = nowMs;
       const elev = map.queryTerrainElevation(e.lngLat);
       if (elev !== null && Number.isFinite(elev)) {
         setHoverElevationM(Math.round(elev));
@@ -904,6 +910,8 @@ export function MapsPage() {
       if (res.ok) {
         showToast('Nodo actualizado', 'success');
         await loadMapData(activeProjectId);
+      } else {
+        showToast(res.error.message || 'No se pudo actualizar el nodo', 'error');
       }
     } else if (selectedCable) {
       const res = await apiFetch(`/admin/api/v1/ftth/cables/${selectedCable.id}`, {
@@ -918,6 +926,8 @@ export function MapsPage() {
       if (res.ok) {
         showToast('Cable actualizado', 'success');
         await loadMapData(activeProjectId);
+      } else {
+        showToast(res.error.message || 'No se pudo actualizar el cable', 'error');
       }
     }
     setSavingEdit(false);
@@ -925,6 +935,13 @@ export function MapsPage() {
 
   async function handleDeleteSelected() {
     if (selectedNode) {
+      const ok = await confirm({
+        title: `¿Eliminar nodo "${selectedNode.name}"?`,
+        description: 'Esta acción eliminará el nodo FTTH y sus puertos asociados de forma permanente.',
+        confirmLabel: 'Eliminar nodo',
+        destructive: true,
+      });
+      if (!ok) return;
       const res = await apiFetch(`/admin/api/v1/ftth/nodes/${selectedNode.id}`, {
         method: 'DELETE',
       });
@@ -933,8 +950,17 @@ export function MapsPage() {
         setSelectedNodeId(null);
         setTraceResult(null);
         await loadMapData(activeProjectId);
+      } else {
+        showToast(res.error.message || 'No se pudo eliminar el nodo', 'error');
       }
     } else if (selectedCable) {
+      const ok = await confirm({
+        title: `¿Eliminar cable "${selectedCable.name}"?`,
+        description: 'Esta acción eliminará el tendido de fibra seleccionado de forma permanente.',
+        confirmLabel: 'Eliminar cable',
+        destructive: true,
+      });
+      if (!ok) return;
       const res = await apiFetch(`/admin/api/v1/ftth/cables/${selectedCable.id}`, {
         method: 'DELETE',
       });
@@ -942,6 +968,8 @@ export function MapsPage() {
         showToast('Cable eliminado', 'success');
         setSelectedCableId(null);
         await loadMapData(activeProjectId);
+      } else {
+        showToast(res.error.message || 'No se pudo eliminar el cable', 'error');
       }
     }
   }

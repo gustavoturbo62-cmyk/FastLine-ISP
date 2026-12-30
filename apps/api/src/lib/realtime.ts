@@ -23,6 +23,19 @@ interface SseClient {
 const clients = new Map<string, SseClient>();
 let clientSeq = 0;
 
+// Single shared heartbeat timer instead of one setInterval per connected client
+const sharedHeartbeat = setInterval(() => {
+  if (clients.size === 0) return;
+  for (const [id, client] of clients.entries()) {
+    try {
+      client.res.write(`: ping\n\n`);
+    } catch {
+      clients.delete(id);
+    }
+  }
+}, 25_000);
+sharedHeartbeat.unref?.();
+
 export function registerSseClient(
   res: Response,
   opts: { tenantId: string | null; isSuperadmin: boolean },
@@ -37,17 +50,7 @@ export function registerSseClient(
   clients.set(id, { id, tenantId: opts.tenantId, isSuperadmin: opts.isSuperadmin, res });
   res.write(`event: connected\ndata: ${JSON.stringify({ id, online: clients.size })}\n\n`);
 
-  const heartbeat = setInterval(() => {
-    try {
-      res.write(`: ping\n\n`);
-    } catch {
-      clearInterval(heartbeat);
-      clients.delete(id);
-    }
-  }, 25_000);
-
   res.on('close', () => {
-    clearInterval(heartbeat);
     clients.delete(id);
   });
 

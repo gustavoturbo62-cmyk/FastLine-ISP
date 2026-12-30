@@ -112,6 +112,15 @@ inventoryRouter.get('/inventory/backpack/stream', (req, res) => {
   }
   try {
     const auth = verifyAccessToken(rawToken);
+    if (
+      auth.accountType === 'customer' ||
+      (auth.roleSlug !== 'superadmin' &&
+        !auth.permissions.includes('inventory.read') &&
+        !auth.permissions.includes('inventory.create') &&
+        !auth.permissions.includes('installations.read'))
+    ) {
+      return sendError(res, 403, 'FORBIDDEN', 'Sin permiso para eventos de inventario.');
+    }
     subscribeBackpackStream(auth.tenantId, req, res);
     return;
   } catch {

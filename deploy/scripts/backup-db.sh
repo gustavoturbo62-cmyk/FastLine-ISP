@@ -4,8 +4,10 @@ set -euo pipefail
 # Cron diario sugerido (03:00 AM):
 # 0 3 * * * /var/www/fastline/deploy/scripts/backup-db.sh >> /var/log/fastline-backup.log 2>&1
 
+umask 077
 BACKUPS_DIR="${BACKUPS_DIR:-/var/backups/fastline}"
 mkdir -p "$BACKUPS_DIR"
+chmod 700 "$BACKUPS_DIR"
 
 if [ -z "${DATABASE_URL:-}" ]; then
   echo "ERROR: DATABASE_URL no está definido." >&2

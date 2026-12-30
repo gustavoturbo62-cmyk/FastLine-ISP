@@ -224,8 +224,8 @@ export function GlobalDataTable<T extends { id: string }>({
         {toolbarAction && <div className="shrink-0">{toolbarAction}</div>}
       </div>
 
-      {/* Desktop table (borderless zebra striping, zero horizontal scroll on md+) */}
-      <div className="hidden md:block w-full">
+      {/* Desktop table with safe horizontal scroll fallback on medium viewports */}
+      <div className="hidden md:block w-full overflow-x-auto">
         {loading ? (
           <div className="px-5 py-4 space-y-2.5">
             {[1, 2, 3, 4].map((i) => (
@@ -251,6 +251,15 @@ export function GlobalDataTable<T extends { id: string }>({
                 {columns.map((col) => (
                   <th
                     key={col.key}
+                    aria-sort={
+                      col.sortable
+                        ? sortKey === col.key
+                          ? sortDir === 'asc'
+                            ? 'ascending'
+                            : 'descending'
+                          : 'none'
+                        : undefined
+                    }
                     className={`${isCompact ? 'px-3.5 py-2' : 'px-5 py-3'} text-xs font-medium select-none ${getAlignClass(col)} ${
                       isBordered
                         ? 'border-b border-r last:border-r-0 border-[var(--border-subtle)]'

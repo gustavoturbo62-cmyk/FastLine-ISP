@@ -16,21 +16,30 @@ export interface ScrapedProductResult {
 }
 
 function isPrivateIp(ip: string): boolean {
-  if (net.isIPv4(ip)) {
-    const parts = ip.split('.').map(Number);
+  const lower = ip.toLowerCase().trim();
+  // Unwrap IPv4-mapped IPv6 (e.g. ::ffff:127.0.0.1)
+  if (lower.startsWith('::ffff:')) {
+    const mapped = lower.slice(7);
+    if (net.isIPv4(mapped)) return isPrivateIp(mapped);
+    return true;
+  }
+  if (net.isIPv4(lower)) {
+    const parts = lower.split('.').map(Number);
     if (parts[0] === 10 || parts[0] === 127 || parts[0] === 0) return true;
-    if (parts[0] === 169 && parts[1] === 254) return true;
+    if (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) return true; // CGNAT
+    if (parts[0] === 169 && parts[1] === 254) return true; // link-local / metadata
     if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true;
     if (parts[0] === 192 && parts[1] === 168) return true;
+    if (parts[0] >= 224) return true; // multicast & reserved
     return false;
   }
-  const lower = ip.toLowerCase();
   return (
     lower === '::1' ||
     lower === '::' ||
     lower.startsWith('fe80:') ||
     lower.startsWith('fc') ||
-    lower.startsWith('fd')
+    lower.startsWith('fd') ||
+    lower.startsWith('ff')
   );
 }
 
@@ -137,28 +146,43 @@ function mapCurrency(raw?: string | null): 'PEN' | 'USD' | 'EUR' | undefined {
 }
 
 export async function scrapeProductUrl(rawUrl: string): Promise<ScrapedProductResult> {
-  const parsed = await assertSafeUrl(rawUrl.trim());
-  const sourceDomain = parsed.hostname.replace(/^www\./i, '');
+  let currentUrl = await assertSafeUrl(rawUrl.trim());
+  const sourceDomain = currentUrl.hostname.replace(/^www\./i, '');
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12000);
 
-  let response: Response;
+  let response!: Response;
   try {
-    response = await fetch(parsed.href, {
-      method: 'GET',
-      redirect: 'follow',
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-        Accept: 'text/html,application/xhtml+xml,image/*,*/*;q=0.8',
-        'Accept-Language': 'es-PE,es;q=0.9,en;q=0.8',
-      },
-      signal: controller.signal,
-    });
+    const MAX_REDIRECTS = 4;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      response = await fetch(currentUrl.href, {
+        method: 'GET',
+        redirect: 'manual',
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml,image/*,*/*;q=0.8',
+          'Accept-Language': 'es-PE,es;q=0.9,en;q=0.8',
+        },
+        signal: controller.signal,
+      });
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get('location');
+        if (!location || hop === MAX_REDIRECTS) {
+          throw new Error('Demasiadas redirecciones al consultar la URL.');
+        }
+        const nextHref = new URL(location, currentUrl.href).href;
+        currentUrl = await assertSafeUrl(nextHref);
+        continue;
+      }
+      break;
+    }
   } finally {
     clearTimeout(timeout);
   }
+
+  const parsed = currentUrl;
 
   if (!response.ok) {
     throw new Error(`El sitio respondió con HTTP ${response.status}.`);

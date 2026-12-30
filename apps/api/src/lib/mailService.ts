@@ -155,18 +155,18 @@ export async function sendViaExternalSmtp(
     : account.emailAddress;
 
   const mailAttachments = payload.attachments.map((att) => {
-    const base64Match = att.dataUrl.match(/^data:[^;]+;base64,(.+)$/);
-    if (base64Match) {
-      return {
-        filename: att.fileName,
-        contentType: att.mimeType,
-        content: Buffer.from(base64Match[1], 'base64'),
-      };
+    const base64Match = att.dataUrl.match(/^data:[a-z0-9.+-]+\/[a-z0-9.+-]+;base64,([A-Za-z0-9+/=\s]+)$/i);
+    if (!base64Match) {
+      throw new Error(`Formato de adjunto inválido para "${att.fileName}". Solo se permiten adjuntos base64.`);
+    }
+    const buf = Buffer.from(base64Match[1], 'base64');
+    if (buf.length > 10 * 1024 * 1024) {
+      throw new Error(`El adjunto "${att.fileName}" excede el límite permitido de 10 MB.`);
     }
     return {
       filename: att.fileName,
       contentType: att.mimeType,
-      path: att.dataUrl,
+      content: buf,
     };
   });
 

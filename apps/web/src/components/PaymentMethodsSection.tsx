@@ -96,6 +96,10 @@ export function PaymentMethodsSection() {
                       <img
                         src={m.logoSrc}
                         alt={`Logo de ${m.name}`}
+                        width={44}
+                        height={44}
+                        loading="lazy"
+                        decoding="async"
                         className="w-11 h-11 rounded-2xl object-cover shrink-0 shadow-sm"
                       />
                     ) : Icon ? (

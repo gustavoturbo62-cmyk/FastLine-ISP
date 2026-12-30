@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { PublicAppearance, PublicCatalog, PublicCompany, PublicSeo } from '../lib/types.js';
 
 function setMetaTag(attr: 'name' | 'property', key: string, content: string | undefined) {
@@ -308,7 +308,7 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
     applyAppearanceTokens(appearance, isDark, accentOverride);
   }, [appearance, isDark, accentOverride]);
 
-  const toggleTheme = (origin?: { x: number; y: number }) => {
+  const toggleTheme = useCallback((origin?: { x: number; y: number }) => {
     const applyNext = () => {
       setIsDark((prev) => {
         const next = !prev;
@@ -357,26 +357,40 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
         );
       })
       .catch(() => {});
-  };
+  }, []);
 
   const allowThemeToggle = appearance.allowUserThemeToggle !== false;
 
+  const brandingContextValue = useMemo(
+    () => ({
+      company,
+      appearance,
+      seo,
+      catalog,
+      loading,
+      isDark,
+      allowThemeToggle,
+      tenantSlug,
+      accentOverride,
+      setAccentOverride,
+      toggleTheme,
+    }),
+    [
+      company,
+      appearance,
+      seo,
+      catalog,
+      loading,
+      isDark,
+      allowThemeToggle,
+      tenantSlug,
+      accentOverride,
+      toggleTheme,
+    ],
+  );
+
   return (
-    <BrandingContext.Provider
-      value={{
-        company,
-        appearance,
-        seo,
-        catalog,
-        loading,
-        isDark,
-        allowThemeToggle,
-        tenantSlug,
-        accentOverride,
-        setAccentOverride,
-        toggleTheme,
-      }}
-    >
+    <BrandingContext.Provider value={brandingContextValue}>
       {children}
     </BrandingContext.Provider>
   );

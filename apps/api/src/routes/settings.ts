@@ -13,12 +13,12 @@ import {
   findOctuviaConnection,
   type OctuviaWhatsAppAccount,
 } from '../lib/octuvia.js';
-import { requireAuth, requirePermission } from '../middlewares/auth.js';
+import { requireStaffAuth, requirePermission } from '../middlewares/auth.js';
 import { recordAudit } from '../lib/audit.js';
 import { sendError, sendOk } from '../lib/response.js';
 
 export const settingsRouter = Router();
-settingsRouter.use(requireAuth);
+settingsRouter.use(requireStaffAuth);
 
 const assetUrlSchema = z
   .string()
@@ -717,7 +717,7 @@ const workspaceConfigSchema = z.object({
   automationConfig: z.unknown().optional(),
 });
 
-settingsRouter.get('/workspace-config', async (req, res) => {
+settingsRouter.get('/workspace-config', requirePermission('settings.read'), async (req, res) => {
   const scopeKey = req.auth?.tenantId ?? 'global';
   const row = await prisma.tenantWorkspaceConfig.findUnique({ where: { scopeKey } });
   return sendOk(res, {
@@ -730,7 +730,7 @@ settingsRouter.get('/workspace-config', async (req, res) => {
   });
 });
 
-settingsRouter.put('/workspace-config', async (req, res) => {
+settingsRouter.put('/workspace-config', requirePermission('settings.write'), async (req, res) => {
   const parsed = workspaceConfigSchema.safeParse(req.body);
   if (!parsed.success) {
     return sendError(res, 400, 'VALIDATION_ERROR', 'Configuración de workspace inválida.');

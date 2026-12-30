@@ -1,7 +1,23 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { Search, LayoutDashboard, Users, Package, ClipboardCheck, MessageSquare, Mail, Bot, Settings, ArrowRight } from 'lucide-react';
+import {
+  Search,
+  LayoutDashboard,
+  Users,
+  Package,
+  ClipboardCheck,
+  MessageSquare,
+  Mail,
+  Bot,
+  Settings,
+  ArrowRight,
+  Boxes,
+  Backpack,
+  Network,
+  Map as MapIcon,
+  Clock,
+} from 'lucide-react';
 import { NO_AUTOFILL_INPUT_PROPS } from '../lib/noAutofill.js';
 
 const COMMANDS = [
@@ -9,9 +25,14 @@ const COMMANDS = [
   { label: 'Clientes', path: '/customers', icon: Users, group: 'Módulos' },
   { label: 'Servicios', path: '/services', icon: Package, group: 'Módulos' },
   { label: 'Actas de instalación', path: '/installations', icon: ClipboardCheck, group: 'Módulos' },
+  { label: 'Inventario', path: '/inventory', icon: Boxes, group: 'Módulos' },
+  { label: 'Mochila de Técnicos', path: '/backpack', icon: Backpack, group: 'Módulos' },
+  { label: 'Red (MikroTik / SmartOLT)', path: '/network', icon: Network, group: 'Módulos' },
+  { label: 'Mapas FTTH', path: '/maps', icon: MapIcon, group: 'Módulos' },
   { label: 'Mensajes', path: '/messages', icon: MessageSquare, group: 'Módulos' },
   { label: 'Correos', path: '/mail', icon: Mail, group: 'Módulos' },
   { label: 'Automatización', path: '/automation', icon: Bot, group: 'Módulos' },
+  { label: 'RRHH y Asistencias', path: '/rrhh', icon: Clock, group: 'Módulos' },
   { label: 'Configuración Global', path: '/settings', icon: Settings, group: 'Sistema' },
 ];
 
@@ -24,16 +45,48 @@ export function CommandPalette({
 }) {
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
-
-  useEffect(() => {
-    if (!open) setQuery('');
-  }, [open]);
-
-  if (!open) return null;
+  const [activeIndex, setActiveIndex] = useState(0);
 
   const filtered = COMMANDS.filter((c) =>
     c.label.toLowerCase().includes(query.trim().toLowerCase()),
   );
+
+  useEffect(() => {
+    if (!open) {
+      setQuery('');
+      setActiveIndex(0);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [query]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setActiveIndex((prev) => (filtered.length > 0 ? (prev + 1) % filtered.length : 0));
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setActiveIndex((prev) =>
+          filtered.length > 0 ? (prev - 1 + filtered.length) % filtered.length : 0,
+        );
+      } else if (e.key === 'Enter' && filtered[activeIndex]) {
+        e.preventDefault();
+        navigate(filtered[activeIndex].path);
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, filtered, activeIndex, navigate, onClose]);
+
+  if (!open) return null;
 
   return createPortal(
     <div
@@ -60,6 +113,7 @@ export function CommandPalette({
           <input
             autoFocus
             type="text"
+            aria-label="Buscar página o acción"
             value={query}
             {...NO_AUTOFILL_INPUT_PROPS}
             onChange={(e) => setQuery(e.target.value)}
@@ -84,15 +138,18 @@ export function CommandPalette({
               Sin resultados para "{query}".
             </p>
           ) : (
-            filtered.map((cmd) => (
+            filtered.map((cmd, idx) => (
               <button
                 key={cmd.path}
                 type="button"
+                onMouseEnter={() => setActiveIndex(idx)}
                 onClick={() => {
                   navigate(cmd.path);
                   onClose();
                 }}
-                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl text-sm text-left hover:bg-[var(--md3-accent-container)] cursor-pointer transition-all duration-150 group"
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl text-sm text-left cursor-pointer transition-all duration-150 group ${
+                  idx === activeIndex ? 'bg-[var(--md3-accent-container)]' : 'hover:bg-[var(--md3-accent-container)]'
+                }`}
               >
                 <span
                   className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-colors"
@@ -110,7 +167,9 @@ export function CommandPalette({
                   </div>
                 </div>
                 <ArrowRight
-                  className="w-3.5 h-3.5 opacity-0 group-hover:opacity-70 transition-opacity shrink-0"
+                  className={`w-3.5 h-3.5 transition-opacity shrink-0 ${
+                    idx === activeIndex ? 'opacity-70' : 'opacity-0 group-hover:opacity-70'
+                  }`}
                   style={{ color: 'var(--brand-accent)' }}
                 />
               </button>

@@ -17,6 +17,15 @@ import { env } from '../config/env.js';
 
 export const authRouter = Router();
 
+function clearRefreshCookie(res: import('express').Response) {
+  res.clearCookie(REFRESH_COOKIE_NAME, {
+    httpOnly: true,
+    secure: env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/admin/api/v1/auth',
+  });
+}
+
 function setRefreshCookie(res: import('express').Response, rawToken: string, remember: boolean) {
   res.cookie(REFRESH_COOKIE_NAME, rawToken, {
     httpOnly: true,
@@ -254,6 +263,15 @@ authRouter.post('/login-pin', async (req, res) => {
       return sendError(res, 401, 'INVALID_PIN', 'PIN incorrecto o usuario inactivo.');
     }
 
+    if (user.role.slug === 'superadmin') {
+      return sendError(
+        res,
+        403,
+        'PIN_DISABLED_FOR_SUPERADMIN',
+        'Por seguridad, las cuentas Superadmin deben iniciar sesión con correo y contraseña.',
+      );
+    }
+
     const rawRefresh = generateRefreshToken();
     await prisma.refreshToken.create({
       data: {
@@ -310,8 +328,9 @@ authRouter.post('/login-customer', async (req, res) => {
     );
   }
 
-  const { dni, rememberMe } = parsed.data;
+  const { dni, verificationCode, rememberMe } = parsed.data;
   const normalizedDni = dni.trim();
+  const normalizedCode = verificationCode.trim().toLowerCase();
 
   try {
     const customer = await prisma.customer.findFirst({
@@ -332,8 +351,22 @@ authRouter.post('/login-customer', async (req, res) => {
       return sendError(
         res,
         401,
-        'CUSTOMER_NOT_FOUND',
-        'No encontramos un cliente activo registrado con ese DNI.',
+        'INVALID_CUSTOMER_CREDENTIALS',
+        'DNI o código de verificación incorrecto.',
+      );
+    }
+
+    const phoneDigits = (customer.phone ?? '').replace(/\D/g, '');
+    const last4Phone = phoneDigits.length >= 4 ? phoneDigits.slice(-4) : '';
+    const matchesCode = Boolean(customer.code && customer.code.trim().toLowerCase() === normalizedCode);
+    const matchesPhoneLast4 = Boolean(last4Phone && normalizedCode.replace(/\D/g, '') === last4Phone);
+
+    if (!matchesCode && !matchesPhoneLast4) {
+      return sendError(
+        res,
+        401,
+        'INVALID_CUSTOMER_CREDENTIALS',
+        'DNI o código de verificación incorrecto. Usa tu código de cliente o los últimos 4 dígitos de tu teléfono.',
       );
     }
 
@@ -378,7 +411,28 @@ authRouter.post('/refresh', async (req, res) => {
     const tokenHash = hashToken(rawToken);
     const existing = await prisma.refreshToken.findUnique({ where: { tokenHash } });
     if (!existing || existing.revokedAt || existing.expiresAt < new Date()) {
-      res.clearCookie(REFRESH_COOKIE_NAME, { path: '/admin/api/v1/auth' });
+      // Refresh token reuse detection: if a previously revoked token is replayed, revoke all active sessions for that subject
+      if (existing?.revokedAt) {
+        if (existing.userId) {
+          await prisma.refreshToken.updateMany({
+            where: { userId: existing.userId, revokedAt: null },
+            data: { revokedAt: new Date() },
+          });
+          await recordAudit({
+            userId: existing.userId,
+            tenantId: null,
+            action: 'auth.refresh_reuse_detected',
+            entity: 'RefreshToken',
+            ipAddress: req.ip,
+          });
+        } else if (existing.customerId) {
+          await prisma.refreshToken.updateMany({
+            where: { customerId: existing.customerId, revokedAt: null },
+            data: { revokedAt: new Date() },
+          });
+        }
+      }
+      clearRefreshCookie(res);
       return sendError(res, 401, 'INVALID_REFRESH_TOKEN', 'La sesión expiró.');
     }
 

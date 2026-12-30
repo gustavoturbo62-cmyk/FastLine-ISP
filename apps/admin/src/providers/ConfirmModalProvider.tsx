@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
   type ReactNode,
 } from 'react';
@@ -80,8 +81,10 @@ export function ConfirmModalProvider({ children }: { children: ReactNode }) {
     return `${base} border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6`;
   })();
 
+  const confirmContextValue = useMemo(() => ({ confirm }), [confirm]);
+
   return (
-    <ConfirmContext.Provider value={{ confirm }}>
+    <ConfirmContext.Provider value={confirmContextValue}>
       {children}
       {state &&
         createPortal(
@@ -89,11 +92,12 @@ export function ConfirmModalProvider({ children }: { children: ReactNode }) {
             className={`fixed inset-0 z-[1000] flex ${MODAL_POSITION_CLASSES[activePosition]} ${
               appearance.modalBackdrop === 'blur' ? 'bg-black/50 backdrop-blur-sm' : 'bg-black/60'
             } animate-md3-backdrop`}
-            role="dialog"
-            aria-modal="true"
             onClick={() => close(false)}
           >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={state.title}
             className={`${panelClasses} animate-md3-sheet-up`}
             style={{ boxShadow: 'var(--md3-elevation-3)' }}
             onClick={(e) => e.stopPropagation()}

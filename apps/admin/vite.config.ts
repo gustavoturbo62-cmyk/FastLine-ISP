@@ -5,6 +5,17 @@ import tailwindcss from '@tailwindcss/vite';
 export default defineConfig({
   base: '/admin/',
   plugins: [react(), tailwindcss()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'react-vendor': ['react', 'react-dom', 'react-router-dom'],
+          maplibre: ['maplibre-gl'],
+          lucide: ['lucide-react'],
+        },
+      },
+    },
+  },
   server: {
     host: true,
     port: 5174,

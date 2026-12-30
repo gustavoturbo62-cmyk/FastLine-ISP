@@ -19,7 +19,7 @@ import { findOctuviaConnection, sendOctuviaMessage } from '../lib/octuvia.js';
 import { generateGeminiReply, getGeminiStatus } from '../lib/gemini.js';
 import { broadcastRealtimeEvent, registerSseClient } from '../lib/realtime.js';
 import { saveMediaDataUrl } from '../lib/storage.js';
-import { requireAuth, requirePermission } from '../middlewares/auth.js';
+import { requireStaffAuth, requirePermission } from '../middlewares/auth.js';
 import { recordAudit } from '../lib/audit.js';
 import { sendError, sendOk } from '../lib/response.js';
 
@@ -40,6 +40,12 @@ messagesRouter.get('/messages/events', (req, res) => {
   } catch {
     return sendError(res, 401, 'TOKEN_EXPIRED', 'Token expirado o inválido para eventos en tiempo real.');
   }
+  if (
+    payload.accountType === 'customer' ||
+    (payload.roleSlug !== 'superadmin' && !payload.permissions.includes('messages.read'))
+  ) {
+    return sendError(res, 403, 'FORBIDDEN', 'No tienes permiso para acceder a eventos de mensajes.');
+  }
   res.setHeader('X-Accel-Buffering', 'no');
   registerSseClient(res, {
     tenantId: payload.tenantId ?? null,
@@ -47,7 +53,8 @@ messagesRouter.get('/messages/events', (req, res) => {
   });
 });
 
-messagesRouter.use(requireAuth);
+messagesRouter.use('/messages', requireStaffAuth);
+messagesRouter.use('/conversations', requireStaffAuth);
 
 const CONVERSATION_INCLUDE = {
   customer: {
@@ -149,8 +156,20 @@ messagesRouter.post('/messages/ai/suggest', requirePermission('messages.read'), 
 
   let conversationContext = '';
   if (body.conversationId) {
+    const allowedConv = await prisma.conversation.findFirst({
+      where: {
+        id: body.conversationId,
+        ...(req.auth!.roleSlug === 'superadmin' || !req.auth!.tenantId
+          ? {}
+          : { tenantId: req.auth!.tenantId }),
+      },
+      select: { id: true },
+    });
+    if (!allowedConv) {
+      return sendError(res, 404, 'CONVERSATION_NOT_FOUND', 'Conversación no encontrada.');
+    }
     const recent = await prisma.message.findMany({
-      where: { conversationId: body.conversationId },
+      where: { conversationId: allowedConv.id },
       orderBy: { createdAt: 'desc' },
       take: 8,
       select: { senderType: true, senderName: true, body: true },

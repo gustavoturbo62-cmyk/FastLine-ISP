@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
   type ReactNode,
 } from 'react';
@@ -37,6 +38,7 @@ interface AuthContextValue {
   ) => Promise<{ ok: boolean; message?: string; user?: AuthUser }>;
   loginAsCustomer: (
     dni: string,
+    verificationCode: string,
     rememberMe: boolean,
   ) => Promise<{ ok: boolean; message?: string; user?: AuthUser }>;
   logout: () => Promise<void>;
@@ -130,14 +132,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { ok: true, user: res.data.user };
   }, []);
 
-  const loginAsCustomer = useCallback(async (dni: string, rememberMe: boolean) => {
-    const res = await apiFetch<{ accessToken: string; user: AuthUser }>(
-      '/admin/api/v1/auth/login-customer',
-      {
-        method: 'POST',
-        body: JSON.stringify({ dni, rememberMe }),
-      },
-    );
+  const loginAsCustomer = useCallback(
+    async (dni: string, verificationCode: string, rememberMe: boolean) => {
+      const res = await apiFetch<{ accessToken: string; user: AuthUser }>(
+        '/admin/api/v1/auth/login-customer',
+        {
+          method: 'POST',
+          body: JSON.stringify({ dni, verificationCode, rememberMe }),
+        },
+      );
     if (!res.ok) {
       return { ok: false, message: res.error.message };
     }
@@ -191,22 +194,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [user],
   );
 
+  const authContextValue = useMemo(
+    () => ({
+      user,
+      loading,
+      needsSetup,
+      login,
+      loginWithPin,
+      loginAsCustomer,
+      logout,
+      switchTenant,
+      updateActiveTenantName,
+      hasPermission,
+      refreshSession,
+    }),
+    [
+      user,
+      loading,
+      needsSetup,
+      login,
+      loginWithPin,
+      loginAsCustomer,
+      logout,
+      switchTenant,
+      updateActiveTenantName,
+      hasPermission,
+      refreshSession,
+    ],
+  );
+
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        loading,
-        needsSetup,
-        login,
-        loginWithPin,
-        loginAsCustomer,
-        logout,
-        switchTenant,
-        updateActiveTenantName,
-        hasPermission,
-        refreshSession,
-      }}
-    >
+    <AuthContext.Provider value={authContextValue}>
       {children}
     </AuthContext.Provider>
   );

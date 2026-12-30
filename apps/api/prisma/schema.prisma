@@ -600,6 +600,8 @@ model Conversation {
   @@index([tenantId, status])
   @@index([tenantId, lastMessageAt])
   @@index([tenantId, customerId])
+  @@index([channel, contactPhone])
+  @@index([tenantId, isArchived, isPinned, lastMessageAt])
 }
 
 model Receipt {
@@ -630,7 +632,9 @@ model Receipt {
   @@unique([tenantId, code])
   @@index([tenantId, customerId])
   @@index([tenantId, status])
+  @@index([tenantId, issuedAt])
   @@index([customerId, issuedAt])
+  @@index([customerId, periodLabel])
 }
 
 model Message {
@@ -1078,6 +1082,8 @@ model InventoryProduct {
 
   @@unique([tenantId, code])
   @@index([tenantId])
+  @@index([tenantId, status])
+  @@index([tenantId, createdAt])
 }
 
 model InventoryMovement {
@@ -1106,6 +1112,7 @@ model InventoryMovement {
 
   @@index([tenantId])
   @@index([productId])
+  @@index([tenantId, kind, occurredAt])
 }
 
 model InventoryCategory {

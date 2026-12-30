@@ -138,6 +138,7 @@ receiptsRouter.get('/receipts', requirePermission('customers.read'), async (req,
   const items = await prisma.receipt.findMany({
     where,
     orderBy: { issuedAt: sortDir },
+    take: 250,
     include,
   });
 
