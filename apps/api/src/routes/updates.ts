@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { env } from '../config/env.js';
 import { prisma } from '../lib/prisma.js';
 import { decryptSecret, encryptSecret } from '../lib/crypto.js';
+import { verifyAccessToken } from '../lib/jwt.js';
 import { requireAuth, requirePermission } from '../middlewares/auth.js';
 import { MAINTENANCE_FLAG_PATH } from '../middlewares/maintenance.js';
 import { sendError, sendOk } from '../lib/response.js';
@@ -259,12 +260,39 @@ updatesRouter.use((_req, res, next) => {
   next();
 });
 
-// Status endpoint remains accessible during maintenance mode (minimal non-sensitive payload)
-updatesRouter.get('/status', async (_req, res) => {
-  return sendOk(res, {
+// Status endpoint remains accessible during maintenance mode:
+// - Public / non-superadmin callers receive only minimal non-sensitive flags
+// - Authenticated Superadmin receives full version & public_html status for the admin UI
+updatesRouter.get('/status', async (req, res) => {
+  const baseStatus = {
     updating: fs.existsSync(LOCK_FILE_PATH),
     maintenance: fs.existsSync(MAINTENANCE_FLAG_PATH),
     hostingMode: env.HOSTING_MODE,
+  };
+
+  let isSuperadmin = false;
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    try {
+      const payload = verifyAccessToken(authHeader.slice(7).trim());
+      isSuperadmin = payload.roleSlug === 'superadmin';
+    } catch {
+      isSuperadmin = false;
+    }
+  }
+
+  if (!isSuperadmin) {
+    return sendOk(res, baseStatus);
+  }
+
+  const installed = await getInstalledVersionInfo();
+  const publicHtmlDir = resolvePublicHtmlDir();
+  return sendOk(res, {
+    ...baseStatus,
+    currentVersion: installed.version,
+    currentSha: installed.sha,
+    publicHtmlDir,
+    publicHtmlWritable: isDirWritable(publicHtmlDir),
   });
 });
 
