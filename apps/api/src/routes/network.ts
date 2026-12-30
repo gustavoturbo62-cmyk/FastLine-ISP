@@ -13,10 +13,17 @@ import {
   testMikroTikConnection,
 } from '../lib/mikrotik.js';
 import {
+  authorizeSmartOltOnu,
   getSmartOltOlts,
+  getSmartOltOnuDetails,
   getSmartOltOnusOverview,
+  getSmartOltSpeedProfiles,
   getSmartOltUnconfigured,
+  getSmartOltZones,
+  parseSmartOltNameAndDni,
+  performSmartOltOnuAction,
   testSmartOltConnection,
+  type SmartOltOnuAction,
 } from '../lib/smartolt.js';
 import {
   emitNetworkEvent,
@@ -448,5 +455,222 @@ networkRouter.get(
         err instanceof Error ? err.message : 'Error obteniendo ONUs sin autorizar.',
       );
     }
+  },
+);
+
+networkRouter.get(
+  '/network/smartolt/:id/meta',
+  requireAuth,
+  requireAnyPermission('network.read', 'network.manage', 'settings.write'),
+  async (req, res) => {
+    const id = String(req.params.id);
+    const conn = await prisma.apiConnection.findUnique({ where: { id } });
+    if (!conn || !connMatchesTenant(conn, req.auth?.tenantId)) {
+      return sendError(res, 404, 'NOT_FOUND', 'Conexión SmartOLT no encontrada.');
+    }
+    const key = decryptOptional(conn.apiKeyEnc);
+    const [olts, zones, speedProfiles] = await Promise.all([
+      getSmartOltOlts(conn.baseUrl, key).catch(() => []),
+      getSmartOltZones(conn.baseUrl, key),
+      getSmartOltSpeedProfiles(conn.baseUrl, key),
+    ]);
+    return sendOk(res, { olts, zones, speedProfiles });
+  },
+);
+
+networkRouter.get(
+  '/network/smartolt/:id/onu/:externalId',
+  requireAuth,
+  requireAnyPermission('network.read', 'network.manage', 'settings.write'),
+  async (req, res) => {
+    const id = String(req.params.id);
+    const externalId = String(req.params.externalId);
+    const conn = await prisma.apiConnection.findUnique({ where: { id } });
+    if (!conn || !connMatchesTenant(conn, req.auth?.tenantId)) {
+      return sendError(res, 404, 'NOT_FOUND', 'Conexión SmartOLT no encontrada.');
+    }
+    try {
+      const data = await getSmartOltOnuDetails(conn.baseUrl, decryptOptional(conn.apiKeyEnc), externalId);
+      return sendOk(res, data);
+    } catch (err) {
+      return sendError(res, 502, 'SMARTOLT_ERROR', err instanceof Error ? err.message : 'Error consultando ONU.');
+    }
+  },
+);
+
+const onuActionSchema = z.object({
+  action: z.enum(['reboot', 'resync', 'disable', 'enable', 'delete']),
+  label: z.string().optional(),
+});
+
+networkRouter.post(
+  '/network/smartolt/:id/onu/:externalId/action',
+  requireAuth,
+  requireAnyPermission('network.manage', 'settings.write'),
+  async (req, res) => {
+    const id = String(req.params.id);
+    const externalId = String(req.params.externalId);
+    const parsed = onuActionSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return sendError(res, 400, 'VALIDATION_ERROR', 'Acción de ONU inválida.');
+    }
+    const conn = await prisma.apiConnection.findUnique({ where: { id } });
+    if (!conn || !connMatchesTenant(conn, req.auth?.tenantId)) {
+      return sendError(res, 404, 'NOT_FOUND', 'Conexión SmartOLT no encontrada.');
+    }
+    try {
+      const result = await performSmartOltOnuAction(
+        conn.baseUrl,
+        decryptOptional(conn.apiKeyEnc),
+        externalId,
+        parsed.data.action as SmartOltOnuAction,
+      );
+      emitNetworkEvent({
+        tenantId: req.auth?.tenantId ?? null,
+        source: 'smartolt',
+        type: `onu.${parsed.data.action}`,
+        severity: parsed.data.action === 'delete' || parsed.data.action === 'disable' ? 'warning' : 'info',
+        title: `Acción ONU: ${parsed.data.action.toUpperCase()}`,
+        details: `${parsed.data.label || externalId} ejecutado en ${conn.name}.`,
+      });
+      return sendOk(res, { ok: true, action: parsed.data.action, result });
+    } catch (err) {
+      return sendError(res, 502, 'SMARTOLT_ERROR', err instanceof Error ? err.message : 'Error ejecutando acción en ONU.');
+    }
+  },
+);
+
+const authorizeSchema = z.object({
+  oltId: z.string().min(1),
+  ponType: z.string().default('gpon'),
+  board: z.string().min(1),
+  port: z.string().min(1),
+  sn: z.string().min(4),
+  onuType: z.string().min(1),
+  onuMode: z.enum(['Bridging', 'Routing']).default('Routing'),
+  vlan: z.string().min(1),
+  zone: z.string().min(1),
+  name: z.string().min(2),
+  downloadSpeedProfileName: z.string().optional(),
+  uploadSpeedProfileName: z.string().optional(),
+  addressOrComment: z.string().optional(),
+});
+
+networkRouter.post(
+  '/network/smartolt/:id/onu/authorize',
+  requireAuth,
+  requireAnyPermission('network.manage', 'settings.write'),
+  async (req, res) => {
+    const id = String(req.params.id);
+    const parsed = authorizeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return sendError(res, 400, 'VALIDATION_ERROR', 'Completa todos los campos requeridos para autorizar la ONU.');
+    }
+    const conn = await prisma.apiConnection.findUnique({ where: { id } });
+    if (!conn || !connMatchesTenant(conn, req.auth?.tenantId)) {
+      return sendError(res, 404, 'NOT_FOUND', 'Conexión SmartOLT no encontrada.');
+    }
+    try {
+      const result = await authorizeSmartOltOnu(conn.baseUrl, decryptOptional(conn.apiKeyEnc), parsed.data);
+      emitNetworkEvent({
+        tenantId: req.auth?.tenantId ?? null,
+        source: 'smartolt',
+        type: 'onu.authorized',
+        severity: 'success',
+        title: 'ONU autorizada',
+        details: `${parsed.data.sn} (${parsed.data.name}) autorizada en ${conn.name}.`,
+      });
+      return sendOk(res, { ok: true, result });
+    } catch (err) {
+      return sendError(res, 502, 'SMARTOLT_ERROR', err instanceof Error ? err.message : 'Error autorizando ONU.');
+    }
+  },
+);
+
+networkRouter.post(
+  '/network/smartolt/:id/sync-customers',
+  requireAuth,
+  requireAnyPermission('network.manage', 'customers.write'),
+  async (req, res) => {
+    const id = String(req.params.id);
+    const tenantId = req.auth?.tenantId ?? null;
+    const conn = await prisma.apiConnection.findUnique({ where: { id } });
+    if (!conn || !connMatchesTenant(conn, tenantId)) {
+      return sendError(res, 404, 'NOT_FOUND', 'Conexión SmartOLT no encontrada.');
+    }
+    try {
+      const overview = await getSmartOltOnusOverview(conn.baseUrl, decryptOptional(conn.apiKeyEnc));
+      const existingCustomers = await prisma.customer.findMany({
+        where: tenantId ? { tenantId } : {},
+        select: { id: true, documentNumber: true, fullName: true },
+      });
+      const byDni = new Map<string, string>();
+      for (const c of existingCustomers) {
+        if (c.documentNumber) byDni.set(c.documentNumber.trim(), c.id);
+      }
+
+      let created = 0;
+      let existing = 0;
+      let skipped = 0;
+
+      for (const onu of overview.onus) {
+        const parsed = parseSmartOltNameAndDni(onu.name);
+        if (!parsed.dni) {
+          skipped += 1;
+          continue;
+        }
+        if (byDni.has(parsed.dni)) {
+          existing += 1;
+          continue;
+        }
+        const docType = parsed.dni.length === 11 ? 'RUC' : 'DNI';
+        const code = `CLI-${parsed.dni}`;
+        const customer = await prisma.customer.create({
+          data: {
+            tenantId,
+            code,
+            type: docType === 'RUC' ? 'BUSINESS' : 'RESIDENTIAL',
+            fullName: parsed.fullName,
+            documentType: docType,
+            documentNumber: parsed.dni,
+            zone: onu.zone || null,
+            status: 'ACTIVE',
+            notes: `Importado desde SmartOLT (${onu.sn} · PON ${onu.board}/${onu.port})`,
+          },
+          select: { id: true },
+        });
+        byDni.set(parsed.dni, customer.id);
+        created += 1;
+      }
+
+      return sendOk(res, { total: overview.onus.length, created, existing, skipped });
+    } catch (err) {
+      return sendError(res, 502, 'SMARTOLT_ERROR', err instanceof Error ? err.message : 'Error sincronizando clientes.');
+    }
+  },
+);
+
+networkRouter.post(
+  '/network/smartolt/:id/assign-tenant',
+  requireAuth,
+  requireAnyPermission('network.manage', 'settings.write'),
+  async (req, res) => {
+    const id = String(req.params.id);
+    const tenantId = req.auth?.tenantId ?? null;
+    if (!tenantId) {
+      return sendError(res, 400, 'VALIDATION_ERROR', 'No hay tenant activo seleccionado.');
+    }
+    const conn = await prisma.apiConnection.findUnique({ where: { id } });
+    if (!conn || !connMatchesTenant(conn, tenantId)) {
+      return sendError(res, 404, 'NOT_FOUND', 'Conexión SmartOLT no encontrada.');
+    }
+    const prevExtra = ((conn.extraConfig ?? {}) as Record<string, unknown>);
+    await prisma.apiConnection.update({
+      where: { id: conn.id },
+      data: {
+        extraConfig: { ...prevExtra, networkKind: 'smartolt', tenantId } as object,
+      },
+    });
+    return sendOk(res, { ok: true, tenantId });
   },
 );

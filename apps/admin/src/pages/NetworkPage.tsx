@@ -22,6 +22,7 @@ import { useAuth } from '../providers/AuthProvider.js';
 import { useToast } from '../providers/GlobalToastProvider.js';
 import { GlobalTabs, type GlobalTabItem } from '../components/GlobalTabs.js';
 import { NetworkConnectionModal } from '../components/NetworkConnectionModal.js';
+import { SmartOltPanel } from '../components/SmartOltPanel.js';
 import { GlobalInputField } from '../components/GlobalInputField.js';
 import { MikroTikScriptModal } from '../components/network/MikroTikScriptModal.js';
 
@@ -443,134 +444,13 @@ export function NetworkPage() {
 
       {/* TAB: SMARTOLT */}
       {tab === 'smartolt' && (
-        <div className="space-y-4">
-          {smartolts.length === 0 ? (
-            <div
-              className="rounded-3xl border p-8 text-center space-y-2"
-              style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
-            >
-              <div className="text-sm font-semibold">No hay conexiones SmartOLT configuradas</div>
-              <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                Agrega una conexión con nombre "SmartOLT" en <strong>Configuración → Conexiones API</strong> con tu subdominio y X-Token.
-              </div>
-            </div>
-          ) : (
-            <>
-              <div
-                className="rounded-3xl border p-4 flex flex-wrap items-center gap-2"
-                style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
-              >
-                <select
-                  value={selectedOltId}
-                  onChange={(e) => setSelectedOltId(e.target.value)}
-                  className="ui-select h-10 px-3 rounded-xl border text-sm min-w-[220px]"
-                  style={{
-                    borderColor: 'var(--border-subtle)',
-                    backgroundColor: 'var(--bg-canvas)',
-                    color: 'var(--text-primary)',
-                  }}
-                >
-                  {smartolts.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.baseUrl})
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  disabled={oltBusy}
-                  onClick={() => void handleTestSmartOlt()}
-                  className="h-10 px-4 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                >
-                  {oltBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Cpu className="w-3.5 h-3.5" />}
-                  Listar OLTs
-                </button>
-                <button
-                  type="button"
-                  disabled={oltBusy}
-                  onClick={() => void handleLoadOnus()}
-                  className="h-10 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                  style={{
-                    backgroundColor: 'var(--brand-primary)',
-                    color: 'var(--brand-primary-foreground)',
-                  }}
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${oltBusy ? 'animate-spin' : ''}`} />
-                  Cargar ONUs y señales
-                </button>
-              </div>
-
-              {oltList.length > 0 && (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {oltList.map((o) => (
-                    <div
-                      key={o.id}
-                      className="rounded-2xl border p-4 space-y-1"
-                      style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
-                    >
-                      <div className="text-sm font-semibold">{o.name}</div>
-                      <div className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
-                        IP: {o.ip || '—'} · {o.hardware_version || 'OLT'}
-                      </div>
-                      <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                        Uptime: {o.uptime || '—'} · Temp: {o.env_temp || '—'}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {unconfigured.length > 0 && (
-                <div
-                  className="rounded-2xl border p-4 space-y-2"
-                  style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
-                >
-                  <div className="text-xs font-semibold">ONUs sin autorizar ({unconfigured.length})</div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                    {unconfigured.map((u, idx) => (
-                      <div
-                        key={idx}
-                        className="rounded-xl border p-2.5 text-xs"
-                        style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
-                      >
-                        <div className="font-mono font-semibold">{u.sn}</div>
-                        <div style={{ color: 'var(--text-muted)' }}>
-                          {u.pon_type} · Board {u.board}/Port {u.port} · {u.onu_type_name}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {onuOverview && (
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
-                  {onuOverview.onus.slice(0, 60).map((o, idx) => (
-                    <div
-                      key={idx}
-                      className="rounded-2xl border p-3 flex items-center justify-between gap-2"
-                      style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold truncate">{o.name}</div>
-                        <div className="text-[11px] font-mono truncate" style={{ color: 'var(--text-muted)' }}>
-                          {o.sn} · PON {o.board}/{o.port}
-                        </div>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <div className="text-[11px] font-semibold">{o.status}</div>
-                        <div className="text-[11px] font-mono" style={{ color: 'var(--text-muted)' }}>
-                          {o.rxPower || '—'} ({o.signalLabel})
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
-        </div>
+        <SmartOltPanel
+          smartolts={smartolts}
+          selectedOltId={selectedOltId}
+          onSelectOltId={setSelectedOltId}
+          onOpenConnectModal={() => setConnModalOpen(true)}
+          onReloadDevices={() => void loadDevices()}
+        />
       )}
 
       {/* TAB: LIVE EVENTS */}

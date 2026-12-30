@@ -27,6 +27,16 @@ export interface SmartOltUnconfiguredOnu {
   olt_name?: string;
 }
 
+export interface SmartOltPonOutage {
+  pon: string;
+  downCount: number;
+  losCount: number;
+  powerFailCount: number;
+  totalCount: number;
+}
+
+export type SmartOltOnuAction = 'reboot' | 'resync' | 'disable' | 'enable' | 'delete';
+
 export function normalizeSmartOltBaseUrl(subdomainOrUrl: string): string {
   const raw = String(subdomainOrUrl || '').trim().replace(/\/+$/, '');
   if (!raw) return '';
@@ -37,11 +47,24 @@ export function normalizeSmartOltBaseUrl(subdomainOrUrl: string): string {
   return `https://${host}/api`;
 }
 
+export function parseSmartOltNameAndDni(rawName: string): { fullName: string; dni: string | null } {
+  const trimmed = String(rawName || '').trim();
+  const match = trimmed.match(/^(.*?)[-\s_]+(\d{8,11})$/);
+  if (match && match[1].trim().length >= 2) {
+    return {
+      fullName: match[1].trim().replace(/\s+/g, ' '),
+      dni: match[2],
+    };
+  }
+  return { fullName: trimmed, dni: null };
+}
+
 function smartOltRequest(
   baseUrl: string,
   apiKey: string,
   endpointPath: string,
   timeoutMs = 20000,
+  options?: { method?: 'GET' | 'POST'; form?: Record<string, string | number | undefined | null> },
 ): Promise<any> {
   return new Promise((resolve, reject) => {
     const cleanBase = normalizeSmartOltBaseUrl(baseUrl);
@@ -54,23 +77,41 @@ function smartOltRequest(
       return;
     }
 
+    const method = options?.method || 'GET';
+    let payload = '';
+    if (method === 'POST' && options?.form) {
+      const params = new URLSearchParams();
+      for (const [k, v] of Object.entries(options.form)) {
+        if (v !== undefined && v !== null && String(v) !== '') {
+          params.append(k, String(v));
+        }
+      }
+      payload = params.toString();
+    }
+
     const fullUrl = new URL(`${cleanBase}${endpointPath.startsWith('/') ? endpointPath : `/${endpointPath}`}`);
     const isHttps = fullUrl.protocol === 'https:';
     const lib = isHttps ? https : http;
+
+    const headers: Record<string, string | number> = {
+      'X-Token': apiKey.trim(),
+      Accept: 'application/json',
+      'User-Agent': 'FASTLINE/1.0',
+    };
+    if (method === 'POST') {
+      headers['Content-Type'] = 'application/x-www-form-urlencoded';
+      headers['Content-Length'] = Buffer.byteLength(payload);
+    }
 
     const req = lib.request(
       {
         hostname: fullUrl.hostname,
         port: fullUrl.port || (isHttps ? 443 : 80),
         path: `${fullUrl.pathname}${fullUrl.search}`,
-        method: 'GET',
+        method,
         family: 4,
         agent: isHttps ? httpsAgent : httpAgent,
-        headers: {
-          'X-Token': apiKey.trim(),
-          Accept: 'application/json',
-          'User-Agent': 'FASTLINE/1.0',
-        },
+        headers,
         timeout: timeoutMs,
       },
       (res) => {
@@ -109,6 +150,9 @@ function smartOltRequest(
       reject(new Error(`Error de red con SmartOLT: ${err.message}`));
     });
 
+    if (method === 'POST' && payload) {
+      req.write(payload);
+    }
     req.end();
   });
 }
@@ -139,9 +183,91 @@ export async function getSmartOltOlts(baseUrl: string, apiKey: string): Promise<
   return Array.isArray(data?.response) ? data.response : [];
 }
 
+export async function getSmartOltZones(baseUrl: string, apiKey: string): Promise<Array<{ id: string; name: string }>> {
+  const data = await smartOltRequest(baseUrl, apiKey, '/system/get_zones', 15000).catch(() => ({ response: [] }));
+  return Array.isArray(data?.response) ? data.response : [];
+}
+
+export async function getSmartOltSpeedProfiles(
+  baseUrl: string,
+  apiKey: string,
+): Promise<Array<{ id: string; name: string; speed?: string; direction?: string }>> {
+  const data = await smartOltRequest(baseUrl, apiKey, '/system/get_speed_profiles', 15000).catch(() => ({ response: [] }));
+  return Array.isArray(data?.response) ? data.response : [];
+}
+
 export async function getSmartOltUnconfigured(baseUrl: string, apiKey: string): Promise<SmartOltUnconfiguredOnu[]> {
   const data = await smartOltRequest(baseUrl, apiKey, '/onu/unconfigured_onus', 15000);
   return Array.isArray(data?.response) ? data.response : [];
+}
+
+export async function getSmartOltOnuDetails(baseUrl: string, apiKey: string, externalId: string) {
+  const safeId = encodeURIComponent(externalId.trim());
+  const [infoRes, signalRes] = await Promise.all([
+    smartOltRequest(baseUrl, apiKey, `/onu/get_onu_full_status_info/${safeId}`, 20000).catch(() => null),
+    smartOltRequest(baseUrl, apiKey, `/onu/get_onu_signal/${safeId}`, 15000).catch(() => null),
+  ]);
+  return {
+    externalId,
+    info: infoRes?.full_status_json ?? infoRes?.response ?? infoRes ?? null,
+    signal: signalRes?.onu_signal_value ?? signalRes?.response ?? signalRes ?? null,
+  };
+}
+
+export async function performSmartOltOnuAction(
+  baseUrl: string,
+  apiKey: string,
+  externalId: string,
+  action: SmartOltOnuAction,
+) {
+  const safeId = encodeURIComponent(externalId.trim());
+  const pathMap: Record<SmartOltOnuAction, string> = {
+    reboot: `/onu/reboot/${safeId}`,
+    resync: `/onu/resync_config/${safeId}`,
+    disable: `/onu/disable/${safeId}`,
+    enable: `/onu/enable/${safeId}`,
+    delete: `/onu/delete/${safeId}`,
+  };
+  return smartOltRequest(baseUrl, apiKey, pathMap[action], 25000, { method: 'POST' });
+}
+
+export async function authorizeSmartOltOnu(
+  baseUrl: string,
+  apiKey: string,
+  payload: {
+    oltId: string;
+    ponType: string;
+    board: string;
+    port: string;
+    sn: string;
+    onuType: string;
+    onuMode?: 'Bridging' | 'Routing';
+    vlan: string;
+    zone: string;
+    name: string;
+    downloadSpeedProfileName?: string;
+    uploadSpeedProfileName?: string;
+    addressOrComment?: string;
+  },
+) {
+  return smartOltRequest(baseUrl, apiKey, '/onu/authorize_onu', 30000, {
+    method: 'POST',
+    form: {
+      olt_id: payload.oltId,
+      pon_type: payload.ponType || 'gpon',
+      board: payload.board,
+      port: payload.port,
+      sn: payload.sn,
+      onu_type: payload.onuType,
+      onu_mode: payload.onuMode || 'Routing',
+      vlan: payload.vlan,
+      zone: payload.zone,
+      name: payload.name,
+      download_speed_profile_name: payload.downloadSpeedProfileName,
+      upload_speed_profile_name: payload.uploadSpeedProfileName,
+      address_or_comment: payload.addressOrComment,
+    },
+  });
 }
 
 export async function getSmartOltOnusOverview(baseUrl: string, apiKey: string) {
@@ -169,36 +295,69 @@ export async function getSmartOltOnusOverview(baseUrl: string, apiKey: string) {
   let offline = 0;
   let criticalSignal = 0;
 
-  const onus = rawDetails.slice(0, 500).map((o) => {
+  const ponBuckets = new Map<string, { los: number; powerFail: number; total: number }>();
+
+  const onus = rawDetails.slice(0, 1000).map((o) => {
     const extId = String(o?.unique_external_id || '').trim();
     const sn = String(o?.sn || '').trim();
     const st = statusMap.get(extId) || statusMap.get(sn) || {};
     const statusText = String(st?.status || o?.status || 'Unknown');
     const rxPower = String(st?.signal_1310 || o?.signal_1310 || st?.rx_power || o?.rx_power || '');
     const sig = classifySignal(rxPower);
+    const board = String(o?.board || '');
+    const port = String(o?.port || '');
+    const ponKey = board && port ? `${board}/${port}` : '—';
+    const nameStr = String(o?.name || sn || extId);
+    const parsed = parseSmartOltNameAndDni(nameStr);
 
     const low = statusText.toLowerCase();
+    const bucket = ponBuckets.get(ponKey) || { los: 0, powerFail: 0, total: 0 };
+    bucket.total += 1;
     if (low.includes('online')) online++;
-    else if (low.includes('los')) los++;
-    else if (low.includes('power')) powerFail++;
-    else offline++;
+    else if (low.includes('los')) {
+      los++;
+      bucket.los += 1;
+    } else if (low.includes('power')) {
+      powerFail++;
+      bucket.powerFail += 1;
+    } else offline++;
+    ponBuckets.set(ponKey, bucket);
+
     if (sig.quality === 'critical') criticalSignal++;
 
     return {
       externalId: extId,
       sn,
-      name: String(o?.name || sn || extId),
+      name: nameStr,
+      dni: parsed.dni,
       oltName: String(o?.olt_name || o?.olt_id || ''),
-      board: String(o?.board || ''),
-      port: String(o?.port || ''),
+      board,
+      port,
       zone: String(o?.zone_name || o?.zone || ''),
       odb: String(o?.odb_name || o?.odb || ''),
+      vlan: String(o?.vlan || ''),
+      mode: String(o?.mode || ''),
       status: statusText,
       rxPower,
       signalQuality: sig.quality,
       signalLabel: sig.label,
     };
   });
+
+  const ponOutages: SmartOltPonOutage[] = [];
+  for (const [pon, counts] of ponBuckets.entries()) {
+    const downCount = counts.los + counts.powerFail;
+    if (pon !== '—' && downCount >= 3) {
+      ponOutages.push({
+        pon,
+        downCount,
+        losCount: counts.los,
+        powerFailCount: counts.powerFail,
+        totalCount: counts.total,
+      });
+    }
+  }
+  ponOutages.sort((a, b) => b.downCount - a.downCount);
 
   return {
     stats: {
@@ -209,6 +368,7 @@ export async function getSmartOltOnusOverview(baseUrl: string, apiKey: string) {
       offline,
       criticalSignal,
     },
+    ponOutages,
     onus,
   };
 }
