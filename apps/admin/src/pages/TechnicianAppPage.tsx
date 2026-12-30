@@ -340,7 +340,7 @@ export function TechnicianAppPage() {
 
   return (
     <div
-      className="min-h-dvh flex flex-col overflow-x-hidden"
+      className="min-h-dvh flex flex-col overflow-x-hidden md3-responsive md3-field-app"
       style={{ backgroundColor: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
     >
       {/* Header */}

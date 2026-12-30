@@ -690,3 +690,161 @@ select.ui-select {
   );
   animation: bui-agent-band 1.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
+
+/* =====================================================================
+   Global Visual Polish Layer (Material Design 3 + Precision SaaS Craft)
+   Applies cohesive depth, typography tracking, crisp borders, subtle
+   scrollbars, and tactile motion across EVERY module while preserving
+   all multi-tenant theme variables and personalization presets.
+   ===================================================================== */
+
+/* Refined subtle scrollbars across all panels & tables */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text-muted) 28%, transparent) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--text-muted) 26%, transparent);
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--text-muted) 45%, transparent);
+}
+
+/* Precision SaaS typography hierarchy */
+.md3-responsive main h1 {
+  letter-spacing: -0.025em;
+  line-height: 1.18;
+}
+
+.md3-responsive main h2,
+.md3-responsive main h3 {
+  letter-spacing: -0.015em;
+}
+
+/* Crisp layered elevation for all card containers */
+.md3-responsive main :is(.rounded-2xl, .rounded-3xl).border {
+  border-color: color-mix(in srgb, var(--border-subtle) 92%, transparent);
+  transition:
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dark .md3-responsive main :is(.rounded-xl, .rounded-2xl, .rounded-3xl).border {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.035),
+    var(--md3-elevation-1);
+}
+
+/* Refined table aesthetics across every module */
+.md3-responsive main table thead th {
+  font-size: 0.6875rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  font-weight: 600;
+}
+
+.md3-responsive main table tbody tr {
+  transition: background-color 130ms ease;
+}
+
+/* Smooth tactile polish on buttons */
+.md3-responsive main button {
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    box-shadow 150ms ease,
+    transform 110ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Subtle ambient canvas depth without distracting gradients */
+.md3-responsive {
+  background-image: radial-gradient(
+    ellipse 80% 40% at 50% -10%,
+    color-mix(in srgb, var(--brand-accent) 4.5%, transparent),
+    transparent 70%
+  );
+  background-attachment: fixed;
+}
+
+.dark .md3-responsive {
+  background-image: radial-gradient(
+    ellipse 80% 40% at 50% -10%,
+    color-mix(in srgb, var(--brand-accent) 8%, transparent),
+    transparent 65%
+  );
+}
+
+/* Crisp subtle active state for sidebar navigation pills */
+.md3-responsive aside a[aria-current='page'],
+.md3-responsive nav a[aria-current='page'] {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--brand-accent) 18%, transparent),
+    var(--md3-elevation-1);
+}
+
+/* Better numeric alignment for KPIs, prices, dBm, dates, codes */
+.tabular-nums {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* Soft modal/dialog entrance smoothness */
+[role='dialog'] {
+  -webkit-font-smoothing: antialiased;
+}
+
+/* =====================================================================
+   Material Design 3 Field & Portal App Ergonomics (/portal & /technician)
+   Tactile >= 44-48px touch targets, tonal surface depth, frosted bottom
+   navigation bar, and safe-area padding for native-app feel on phones.
+   ===================================================================== */
+.md3-field-app {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.md3-field-app header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  background-color: color-mix(in srgb, var(--bg-canvas) 82%, transparent);
+}
+
+.md3-field-app main :is(.rounded-2xl, .rounded-3xl).border {
+  box-shadow: var(--md3-elevation-1);
+}
+
+.dark .md3-field-app main :is(.rounded-2xl, .rounded-3xl).border {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.045),
+    var(--md3-elevation-2);
+}
+
+.md3-field-app button:not(.h-7):not(.h-8):not(.w-7):not(.w-8) {
+  min-height: 2.75rem;
+}
+
+.md3-field-app nav {
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  box-shadow: var(--md3-elevation-3);
+  padding-bottom: max(0.35rem, env(safe-area-inset-bottom, 0px));
+}
+
+.md3-field-app button:active {
+  transform: scale(0.975);
+}
