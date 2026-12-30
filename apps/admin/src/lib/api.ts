@@ -30,7 +30,7 @@ export function isSseSupported(): Promise<boolean> {
 }
 
 const DEFAULT_TIMEOUT_MS = 25_000;
-const pendingPageControllers = new Set<AbortController>();
+const pendingPageControllers = new Map<AbortController, string>();
 
 function shouldAbortOnNavigation(path: string, init: RequestInit): boolean {
   const method = (init.method ?? 'GET').toUpperCase();
@@ -48,14 +48,17 @@ function shouldAbortOnNavigation(path: string, init: RequestInit): boolean {
 }
 
 /**
- * Cancels all in-flight module GET requests when the user navigates away,
- * immediately freeing HTTP/1.1 connection slots and stopping background work.
+ * Cancels in-flight module GET requests that were started on a different route,
+ * immediately freeing HTTP/1.1 connection slots without ever aborting the new page's requests.
  */
-export function abortPendingPageRequests(): void {
-  for (const controller of pendingPageControllers) {
-    controller.abort();
+export function abortPendingPageRequests(currentPath?: string): void {
+  const activePath = currentPath ?? (typeof window !== 'undefined' ? window.location.pathname : '');
+  for (const [controller, originPath] of pendingPageControllers.entries()) {
+    if (!activePath || originPath !== activePath) {
+      controller.abort();
+      pendingPageControllers.delete(controller);
+    }
   }
-  pendingPageControllers.clear();
 }
 
 export async function apiFetch<T>(
@@ -72,7 +75,10 @@ export async function apiFetch<T>(
 
   const controller = init.signal ? null : new AbortController();
   const trackForNavigation = controller !== null && shouldAbortOnNavigation(path, init);
-  if (trackForNavigation) pendingPageControllers.add(controller);
+  if (trackForNavigation) {
+    const originPath = typeof window !== 'undefined' ? window.location.pathname : '';
+    pendingPageControllers.set(controller, originPath);
+  }
 
   let timedOut = false;
   const timeoutId = controller

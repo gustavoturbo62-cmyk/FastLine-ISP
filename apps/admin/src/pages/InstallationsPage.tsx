@@ -151,7 +151,7 @@ export function InstallationsPage() {
 
       if (listRes.ok) {
         setRecords(listRes.data);
-      } else {
+      } else if (listRes.error.code !== 'ABORTED') {
         showToast({
           variant: 'error',
           title: 'No se pudieron cargar las actas',

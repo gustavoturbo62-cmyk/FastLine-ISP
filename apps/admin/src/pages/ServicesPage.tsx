@@ -197,7 +197,7 @@ export function ServicesPage() {
       ]);
       if (listRes.ok) {
         setServices(listRes.data);
-      } else {
+      } else if (listRes.error.code !== 'ABORTED') {
         showToast({
           variant: 'error',
           title: 'No se pudieron cargar los servicios',

@@ -68,7 +68,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (prevPathRef.current !== location.pathname) {
       prevPathRef.current = location.pathname;
-      abortPendingPageRequests();
+      abortPendingPageRequests(window.location.pathname);
     }
   }, [location.pathname]);
 

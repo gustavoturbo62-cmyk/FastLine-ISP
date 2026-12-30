@@ -81,7 +81,7 @@ export function ReceiptsPage() {
     if (res.ok && res.data) {
       const list = Array.isArray(res.data) ? res.data : res.data.items ?? [];
       setRows(list);
-    } else {
+    } else if (res.ok || res.error.code !== 'ABORTED') {
       showToast({
         variant: 'error',
         title: 'Error al cargar recibos',
