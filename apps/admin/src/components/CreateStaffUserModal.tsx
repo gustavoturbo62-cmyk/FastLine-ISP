@@ -97,6 +97,26 @@ export function CreateStaffUserModal({
   const [email, setEmail] = useState('');
   const [emergencyContact, setEmergencyContact] = useState('');
   const [birthDate, setBirthDate] = useState('');
+  const [tenantId, setTenantId] = useState(user?.activeTenant?.id ?? '');
+  const [tenants, setTenants] = useState<Array<{ id: string; name: string; slug: string }>>(
+    () => user?.tenants ?? [],
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    if (user?.tenants && user.tenants.length > 0) {
+      setTenants(user.tenants);
+    }
+    if (user?.role?.slug === 'superadmin') {
+      void apiFetch<Array<{ id: string; name: string; slug: string }>>('/admin/api/v1/tenants').then(
+        (res) => {
+          if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
+            setTenants(res.data);
+          }
+        },
+      );
+    }
+  }, [open, user?.role?.slug, user?.tenants]);
 
   // Section 2: Role, Salary & Schedule
   const [position, setPosition] = useState('');
@@ -134,6 +154,7 @@ export function CreateStaffUserModal({
       setEmail('');
       setEmergencyContact('');
       setBirthDate('');
+      setTenantId(user?.activeTenant?.id ?? user?.tenants?.[0]?.id ?? '');
       setPosition('');
       setArea('ADM');
       setBaseSalary('1500.00');
@@ -348,6 +369,7 @@ export function CreateStaffUserModal({
           password,
           pin: pin.trim() || null,
           roleId: effectiveRoleId,
+          tenantId: tenantId || undefined,
           isActive: accountStatus !== 'INACTIVE',
           hrProfile: hrProfilePayload,
         }),
@@ -474,13 +496,33 @@ export function CreateStaffUserModal({
               </div>
               <div className="space-y-1">
                 <label className="text-[11px] font-semibold">Empresa / Sede asignada</label>
-                <input
-                  type="text"
-                  disabled
-                  value={user?.activeTenant?.name || 'FASTLINE'}
-                  className="w-full h-10 rounded-xl border px-3 text-xs opacity-75"
-                  style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
-                />
+                {!isEditing && tenants.length > 0 ? (
+                  <select
+                    value={tenantId}
+                    onChange={(e) => setTenantId(e.target.value)}
+                    disabled={tenants.length <= 1 && user?.role?.slug !== 'superadmin'}
+                    className="ui-select w-full h-10 rounded-xl border px-3 text-xs outline-none focus:border-[var(--brand-accent)] disabled:opacity-75"
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      backgroundColor: 'var(--bg-canvas)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    {tenants.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name} ({t.slug})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    disabled
+                    value={user?.activeTenant?.name || 'FASTLINE'}
+                    className="w-full h-10 rounded-xl border px-3 text-xs opacity-75"
+                    style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
+                  />
+                )}
               </div>
               <div className="space-y-1">
                 <label className="text-[11px] font-semibold">Teléfono / Celular</label>

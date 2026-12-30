@@ -141,20 +141,6 @@ export function BackpackPage() {
     );
   }, [activeBackpack, search]);
 
-  const totals = useMemo(() => {
-    return backpacks.reduce(
-      (acc, b) => {
-        if (b.totalItems > 0) acc.activeTechs += 1;
-        acc.totalItems += b.totalItems;
-        acc.totalUnits += b.totalUnits;
-        acc.totalValue += b.totalValue;
-        acc.alerts += b.alertsCount;
-        return acc;
-      },
-      { activeTechs: 0, totalItems: 0, totalUnits: 0, totalValue: 0, alerts: 0 },
-    );
-  }, [backpacks]);
-
   function openAction(
     mode: 'return_request' | 'unassign' | 'transfer' | 'request_more',
     owner: BackpackUserSummary,
@@ -229,65 +215,6 @@ export function BackpackPage() {
 
   return (
     <div className="space-y-5 min-w-0">
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {[
-          {
-            label: 'Personal con equipo',
-            value: String(totals.activeTechs),
-            sub: `de ${backpacks.length} usuarios`,
-            icon: Users,
-            color: 'var(--brand-accent)',
-          },
-          {
-            label: 'Ítems en custodia',
-            value: String(totals.totalItems),
-            sub: `${Math.round(totals.totalUnits * 100) / 100} unidades`,
-            icon: Backpack,
-            color: '#7c3aed',
-          },
-          {
-            label: 'Valor en campo',
-            value: formatMoney(totals.totalValue),
-            sub: 'Equipamiento asignado',
-            icon: DollarSign,
-            color: '#059669',
-          },
-          {
-            label: 'Alertas EPP / Vida útil',
-            value: String(totals.alerts),
-            sub: 'Inspección o vencimiento',
-            icon: AlertTriangle,
-            color: totals.alerts > 0 ? 'var(--brand-danger)' : '#d97706',
-          },
-        ].map((kpi) => (
-          <div
-            key={kpi.label}
-            className="rounded-2xl border p-4 flex items-start justify-between gap-3 min-w-0"
-            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
-          >
-            <div className="min-w-0">
-              <div className="text-xs font-medium truncate" style={{ color: 'var(--text-muted)' }}>
-                {kpi.label}
-              </div>
-              <div className="text-xl font-bold tabular-nums mt-1 truncate">{kpi.value}</div>
-              <div className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                {kpi.sub}
-              </div>
-            </div>
-            <div
-              className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0"
-              style={{
-                backgroundColor: `color-mix(in srgb, ${kpi.color} 14%, transparent)`,
-                color: kpi.color,
-              }}
-            >
-              <kpi.icon className="w-5 h-5" />
-            </div>
-          </div>
-        ))}
-      </div>
-
       {/* Filter Row */}
       <div className="flex flex-col sm:flex-row gap-3">
         {canViewAll && backpacks.length > 1 && (

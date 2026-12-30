@@ -244,65 +244,6 @@ export function NetworkPage() {
 
   return (
     <div className="space-y-5 min-w-0">
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {[
-          {
-            label: 'Routers MikroTik',
-            value: String(mikrotiks.length),
-            sub: 'Configurados en Conexiones API',
-            icon: Router,
-            color: 'var(--brand-accent)',
-          },
-          {
-            label: 'Nodos SmartOLT',
-            value: String(smartolts.length),
-            sub: 'OLTs y monitoreo PON',
-            icon: Server,
-            color: '#7c3aed',
-          },
-          {
-            label: 'ONUs Monitoreadas',
-            value: onuOverview ? String(onuOverview.stats.total) : '—',
-            sub: onuOverview ? `${onuOverview.stats.online} online · ${onuOverview.stats.los} LOS` : 'Consulta en pestaña SmartOLT',
-            icon: Wifi,
-            color: '#059669',
-          },
-          {
-            label: 'Eventos en vivo',
-            value: String(events.length),
-            sub: 'Alertas webhook / SSE',
-            icon: Activity,
-            color: '#d97706',
-          },
-        ].map((kpi) => (
-          <div
-            key={kpi.label}
-            className="rounded-2xl border p-4 flex items-start justify-between gap-3 min-w-0"
-            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
-          >
-            <div className="min-w-0">
-              <div className="text-xs font-medium truncate" style={{ color: 'var(--text-muted)' }}>
-                {kpi.label}
-              </div>
-              <div className="text-xl font-bold tabular-nums mt-1 truncate">{kpi.value}</div>
-              <div className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                {kpi.sub}
-              </div>
-            </div>
-            <div
-              className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0"
-              style={{
-                backgroundColor: `color-mix(in srgb, ${kpi.color} 14%, transparent)`,
-                color: kpi.color,
-              }}
-            >
-              <kpi.icon className="w-5 h-5" />
-            </div>
-          </div>
-        ))}
-      </div>
-
       {/* Tabs + Actions */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <GlobalTabs tabs={TABS} activeTab={tab} onChange={setTab} />

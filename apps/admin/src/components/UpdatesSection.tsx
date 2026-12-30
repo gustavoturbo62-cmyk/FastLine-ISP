@@ -3,21 +3,26 @@ import { createPortal } from 'react-dom';
 import {
   ArrowRight,
   CheckCircle2,
+  Database,
   Download,
   FileText,
   GitBranch,
   GitCommit,
+  HardDrive,
   RefreshCw,
   Save,
   ShieldCheck,
   Sparkles,
+  Terminal,
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api.js';
 import { useConfirm } from '../providers/ConfirmModalProvider.js';
 import { useToast } from '../providers/GlobalToastProvider.js';
+import { BackupsSection } from './BackupsSection.js';
 import { GlobalDataTable, type TableColumn } from './GlobalDataTable.js';
 import { GlobalInputField } from './GlobalInputField.js';
+import { GlobalTabs } from './GlobalTabs.js';
 import { Md3Switch } from './Md3Switch.js';
 
 interface UpdateConfig {
@@ -51,6 +56,13 @@ interface UpdateLogItem {
   outputLog?: string | null;
   triggeredBy?: { fullName: string; email: string } | null;
 }
+
+const SECTION_TABS = [
+  { id: 'updates', label: 'Actualizaciones', icon: RefreshCw },
+  { id: 'backups', label: 'Backups de BD', icon: Database },
+] as const;
+
+type SectionTabId = (typeof SECTION_TABS)[number]['id'];
 
 const STATUS_META: Record<
   UpdateLogItem['status'],
@@ -87,6 +99,7 @@ export function UpdatesSection() {
   const { showToast } = useToast();
   const { confirm } = useConfirm();
 
+  const [subTab, setSubTab] = useState<SectionTabId>('updates');
   const [config, setConfig] = useState<UpdateConfig>({
     repoUrl: '',
     branch: 'main',
@@ -192,7 +205,7 @@ export function UpdatesSection() {
       title: '¿Aplicar actualización ahora?',
       description:
         hostingMode === 'cpanel'
-          ? 'Se descargará el release precompilado desde GitHub, se actualizarán el backend y public_html, y Passenger se reiniciará automáticamente (sin entrar a cPanel). Tu .env, uploads y datos de PostgreSQL permanecerán intactos.'
+          ? 'Se descargará el release precompilado desde GitHub, se actualizarán el backend y public_html, y Passenger se reiniciará automáticamente. Tu .env, uploads y datos de PostgreSQL permanecerán intactos.'
           : 'Se actualizará el código desde GitHub, se compilará producción y se recargará la API. Tu archivo .env y tus datos de PostgreSQL permanecerán intactos.',
       confirmLabel: 'Sí, actualizar',
       cancelLabel: 'Cancelar',
@@ -255,8 +268,8 @@ export function UpdatesSection() {
       label: 'Actualización',
       render: (row) => (
         <div className="flex items-center gap-1.5 text-xs font-mono">
-          <span>{row.fromVersion}</span>
-          <ArrowRight className="w-3 h-3 opacity-40" />
+          <span style={{ color: 'var(--text-muted)' }}>{row.fromVersion}</span>
+          <ArrowRight className="w-3 h-3 opacity-45 shrink-0" />
           <span className="font-semibold">{row.toVersion}</span>
         </div>
       ),
@@ -295,20 +308,21 @@ export function UpdatesSection() {
       ),
     },
     {
-      key: 'outputLog',
+      key: 'actions',
       label: 'Registro',
+      align: 'right',
       render: (row) =>
         row.outputLog ? (
           <button
             type="button"
             onClick={() => setViewingLog(row)}
-            className="h-8 px-3 rounded-full border text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer hover:border-[var(--border-strong)]"
+            className="h-8 px-3 rounded-full border text-[11px] font-medium inline-flex items-center gap-1.5 cursor-pointer hover:border-[var(--brand-accent)] transition-colors"
             style={{
               borderColor: 'var(--border-subtle)',
               backgroundColor: 'var(--bg-canvas)',
             }}
           >
-            <FileText className="w-3 h-3" />
+            <FileText className="w-3 h-3" style={{ color: 'var(--brand-accent)' }} />
             <span>Ver log</span>
           </button>
         ) : (
@@ -320,95 +334,41 @@ export function UpdatesSection() {
   ];
 
   const isUpToDate = checkResult && !checkResult.hasUpdate;
+  const hasUpdate = Boolean(checkResult?.hasUpdate);
 
   return (
     <div className="space-y-5">
-      {/* Modern Hero Status Card */}
-      <section
-        className="rounded-3xl border p-5 sm:p-6 space-y-5"
-        style={{
-          borderColor: checkResult?.hasUpdate
-            ? 'color-mix(in srgb, var(--brand-primary) 35%, transparent)'
-            : 'var(--border-subtle)',
-          backgroundColor: 'var(--bg-surface)',
-          boxShadow: 'var(--md3-elevation-1)',
-        }}
-      >
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-start gap-3.5 min-w-0">
-            <span
-              className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0"
-              style={{
-                backgroundColor: checkResult?.hasUpdate
-                  ? 'var(--md3-accent-container)'
-                  : 'color-mix(in srgb, #059669 14%, transparent)',
-                color: checkResult?.hasUpdate ? 'var(--brand-primary)' : '#059669',
-              }}
-            >
-              {checkResult?.hasUpdate ? (
-                <Sparkles className="w-5 h-5" />
-              ) : (
-                <CheckCircle2 className="w-5 h-5" />
-              )}
-            </span>
-            <div className="min-w-0 space-y-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base font-semibold tracking-tight">Actualizaciones del Sistema</h2>
-                <span
-                  className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold"
-                  style={{
-                    backgroundColor: checkResult?.hasUpdate
-                      ? 'var(--md3-accent-container)'
-                      : 'color-mix(in srgb, #059669 14%, transparent)',
-                    color: checkResult?.hasUpdate ? 'var(--brand-primary)' : '#059669',
-                  }}
-                >
-                  {checkResult?.hasUpdate
-                    ? 'Actualización disponible'
-                    : isUpToDate
-                      ? 'Al día'
-                      : `v${currentVersion}`}
-                </span>
-                <span
-                  className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide"
-                  style={{
-                    backgroundColor: 'var(--bg-subtle)',
-                    color: 'var(--text-muted)',
-                  }}
-                >
-                  {hostingMode === 'cpanel' ? 'cPanel · Sin entrar al panel' : 'VPS'}
-                </span>
-              </div>
-              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                {checkResult?.message ||
-                  (hostingMode === 'cpanel'
-                    ? 'Actualiza backend y public_html desde GitHub Releases y reinicia Passenger automáticamente sin entrar a cPanel.'
-                    : 'Actualiza el código desde GitHub sin reescribir tu .env ni tus datos de PostgreSQL.')}
-              </p>
-            </div>
-          </div>
+      {/* Unified Sub-navigation Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <GlobalTabs
+          tabs={SECTION_TABS}
+          activeTab={subTab}
+          onChange={setSubTab}
+          ariaLabel="Actualizaciones y respaldos"
+        />
 
+        {subTab === 'updates' && (
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               disabled={checking || applying}
               onClick={() => void handleCheck()}
-              className="h-10 px-4 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 hover:border-[var(--border-strong)]"
+              className="h-9 px-4 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 hover:border-[var(--border-strong)] transition-colors"
               style={{
                 borderColor: 'var(--border-subtle)',
-                backgroundColor: 'var(--bg-canvas)',
+                backgroundColor: 'var(--bg-surface)',
               }}
             >
               <RefreshCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
               <span>{checking ? 'Buscando...' : 'Buscar actualizaciones'}</span>
             </button>
 
-            {checkResult?.hasUpdate && (
+            {hasUpdate && (
               <button
                 type="button"
                 disabled={applying}
                 onClick={() => void handleApply()}
-                className="h-10 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition-all active:scale-[0.98]"
+                className="h-9 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition-all active:scale-[0.98]"
                 style={{
                   backgroundColor: 'var(--brand-primary)',
                   color: 'var(--brand-primary-foreground)',
@@ -419,209 +379,328 @@ export function UpdatesSection() {
               </button>
             )}
           </div>
-        </div>
+        )}
+      </div>
 
-        {/* Version comparison chips */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div
-            className="rounded-2xl border p-3.5 flex items-center justify-between gap-2"
-            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
-          >
-            <div className="flex items-center gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>
-              <GitCommit className="w-4 h-4" />
-              <span>Versión instalada</span>
-            </div>
-            <code className="text-xs font-mono font-semibold">
-              v{currentVersion}
-              {currentSha ? ` · ${currentSha}` : ''}
-            </code>
-          </div>
-
-          <div
-            className="rounded-2xl border p-3.5 flex items-center justify-between gap-2"
-            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
-          >
-            <div className="flex items-center gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>
-              <GitBranch className="w-4 h-4" />
-              <span>Última en GitHub ({config.branch})</span>
-            </div>
-            <code className="text-xs font-mono font-semibold">
-              {checkResult?.latestSha || checkResult?.latestVersion || 'Sin verificar'}
-            </code>
-          </div>
-        </div>
-
-        {hostingMode === 'cpanel' && (
-          <div
-            className="rounded-2xl border p-3.5 flex items-center justify-between gap-2 text-xs"
+      {subTab === 'backups' ? (
+        <BackupsSection />
+      ) : (
+        <div className="space-y-5">
+          {/* Modern System Release Hero */}
+          <section
+            className="rounded-3xl border overflow-hidden"
             style={{
-              borderColor: publicHtmlWritable
-                ? 'color-mix(in srgb, #059669 30%, transparent)'
-                : 'color-mix(in srgb, #d97706 35%, transparent)',
-              backgroundColor: 'var(--bg-canvas)',
+              borderColor: hasUpdate
+                ? 'color-mix(in srgb, var(--brand-accent) 42%, transparent)'
+                : 'var(--border-subtle)',
+              backgroundColor: 'var(--bg-surface)',
+              boxShadow: 'var(--md3-elevation-1)',
             }}
           >
-            <div className="min-w-0">
-              <span className="font-semibold">
-                {publicHtmlWritable ? 'public_html conectado' : 'public_html no detectado'}
-              </span>
-              <span className="ml-2 text-[11px] font-mono break-all" style={{ color: 'var(--text-muted)' }}>
-                {publicHtmlDir || 'Configura PUBLIC_HTML_DIR en .env si no está junto a fastline-api'}
-              </span>
-            </div>
-            <span
-              className="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-semibold"
+            <div
+              className="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5"
               style={{
-                backgroundColor: publicHtmlWritable
-                  ? 'color-mix(in srgb, #059669 14%, transparent)'
-                  : 'color-mix(in srgb, #d97706 14%, transparent)',
-                color: publicHtmlWritable ? '#059669' : '#d97706',
+                background: hasUpdate
+                  ? 'linear-gradient(135deg, color-mix(in srgb, var(--brand-accent) 9%, var(--bg-surface)), var(--bg-surface) 60%)'
+                  : 'var(--bg-surface)',
               }}
             >
-              {publicHtmlWritable ? 'Listo' : 'Revisar'}
-            </span>
-          </div>
-        )}
+              <div className="flex items-start gap-4 min-w-0">
+                <span
+                  className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor: hasUpdate
+                      ? 'var(--md3-accent-container)'
+                      : 'color-mix(in srgb, #10b981 14%, transparent)',
+                    color: hasUpdate ? 'var(--brand-accent)' : '#10b981',
+                  }}
+                >
+                  {hasUpdate ? (
+                    <Sparkles className="w-5 h-5" />
+                  ) : (
+                    <CheckCircle2 className="w-5 h-5" />
+                  )}
+                </span>
+                <div className="min-w-0 space-y-1.5">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-base font-semibold tracking-tight">
+                      {hasUpdate
+                        ? 'Nueva versión lista para instalar'
+                        : isUpToDate
+                          ? 'Sistema actualizado y operativo'
+                          : 'Actualizaciones del Sistema'}
+                    </h2>
+                    <span
+                      className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold"
+                      style={{
+                        backgroundColor: hasUpdate
+                          ? 'var(--md3-accent-container)'
+                          : 'color-mix(in srgb, #10b981 14%, transparent)',
+                        color: hasUpdate ? 'var(--brand-accent)' : '#10b981',
+                      }}
+                    >
+                      {hasUpdate ? `v${checkResult?.latestVersion}` : `v${currentVersion}`}
+                    </span>
+                    <span
+                      className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide"
+                      style={{
+                        backgroundColor: 'var(--bg-subtle)',
+                        color: 'var(--text-muted)',
+                      }}
+                    >
+                      {hostingMode === 'cpanel' ? 'cPanel · Release' : 'VPS · Git'}
+                    </span>
+                  </div>
+                  <p className="text-xs max-w-2xl" style={{ color: 'var(--text-muted)' }}>
+                    {checkResult?.message ||
+                      (hostingMode === 'cpanel'
+                        ? 'Descarga el paquete precompilado desde GitHub Releases y actualiza backend + public_html sin tocar tu .env ni PostgreSQL.'
+                        : 'Sincroniza el código desde GitHub, compila en producción y recarga la API sin alterar tu base de datos.')}
+                  </p>
+                </div>
+              </div>
 
-        {checkResult?.changelog && (
-          <div
-            className="rounded-2xl border p-3.5 text-xs space-y-1"
-            style={{
-              borderColor: 'var(--border-subtle)',
-              backgroundColor: 'var(--bg-subtle)',
-            }}
-          >
-            <div className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-              Notas de la versión
+              {/* Compact Version Flow Indicator */}
+              <div
+                className="flex items-center gap-3 px-4 py-3 rounded-2xl border shrink-0 self-start lg:self-center"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  backgroundColor: 'var(--bg-canvas)',
+                }}
+              >
+                <div className="min-w-0">
+                  <div
+                    className="text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    <GitCommit className="w-3 h-3" />
+                    <span>Instalada</span>
+                  </div>
+                  <code className="text-xs font-mono font-semibold block mt-0.5">
+                    {currentSha || `v${currentVersion}`}
+                  </code>
+                </div>
+                <ArrowRight className="w-4 h-4 opacity-40 shrink-0" />
+                <div className="min-w-0">
+                  <div
+                    className="text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    <GitBranch className="w-3 h-3" />
+                    <span>GitHub ({config.branch})</span>
+                  </div>
+                  <code
+                    className="text-xs font-mono font-semibold block mt-0.5"
+                    style={{ color: hasUpdate ? 'var(--brand-accent)' : 'var(--text-primary)' }}
+                  >
+                    {checkResult?.latestSha || checkResult?.latestVersion || '—'}
+                  </code>
+                </div>
+              </div>
             </div>
-            <p className="font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
-              {checkResult.changelog}
-            </p>
-          </div>
-        )}
-      </section>
 
-      {/* Repository Configuration Card */}
-      <form
-        autoComplete="off"
-        onSubmit={handleSaveConfig}
-        className="rounded-3xl border p-5 sm:p-6 space-y-4"
-        style={{
-          borderColor: 'var(--border-subtle)',
-          backgroundColor: 'var(--bg-surface)',
-          boxShadow: 'var(--md3-elevation-1)',
-        }}
-      >
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <GitBranch className="w-4 h-4" style={{ color: 'var(--brand-primary)' }} />
-            <div>
-              <h3 className="text-sm font-semibold">Origen de Actualización (GitHub)</h3>
-              <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                El token personal se guarda cifrado con AES-256-GCM.
-              </p>
-            </div>
-          </div>
-          <span
-            className="hidden sm:inline-flex items-center gap-1 text-[11px]"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            <ShieldCheck className="w-3.5 h-3.5" />
-            Protege BD y .env
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <GlobalInputField
-            label="URL del repositorio"
-            placeholder="https://github.com/usuario/repo.git"
-            value={config.repoUrl}
-            onChange={(val) => setConfig((p) => ({ ...p, repoUrl: val }))}
-          />
-          <GlobalInputField
-            label="Rama (branch)"
-            placeholder="main"
-            value={config.branch}
-            onChange={(val) => setConfig((p) => ({ ...p, branch: val }))}
-          />
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="space-y-1.5">
-            <label className="block text-xs font-medium">Estrategia</label>
-            <select
-              value={config.strategy}
-              onChange={(e) =>
-                setConfig((p) => ({ ...p, strategy: e.target.value as 'git_pull' | 'release' }))
-              }
-              className="ui-select w-full h-10 px-3.5 rounded-full border text-sm outline-none"
+            {/* Environment Status Strip */}
+            <div
+              className="px-5 sm:px-6 py-3 border-t flex flex-wrap items-center justify-between gap-3 text-xs"
               style={{
                 borderColor: 'var(--border-subtle)',
-                backgroundColor: 'var(--bg-subtle)',
-                color: 'var(--text-primary)',
+                backgroundColor: 'var(--bg-canvas)',
               }}
             >
-              <option value="git_pull">Git Pull (rama directa — VPS)</option>
-              <option value="release">Release precompilado (cPanel / VPS)</option>
-            </select>
-            <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              {config.strategy === 'release'
-                ? 'Descarga fastline-cpanel-update.tar.gz desde GitHub Releases y reinicia automáticamente sin compilar en el servidor.'
-                : 'Ejecuta git fetch/reset y npm run build localmente (solo para VPS con Git).'}
-            </p>
-          </div>
-          <GlobalInputField
-            label={config.hasGithubToken ? 'Nuevo token GitHub (vacío para conservar)' : 'Token de GitHub (opcional)'}
-            type="password"
-            placeholder="ghp_..."
-            value={githubToken}
-            onChange={setGithubToken}
-          />
-        </div>
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 min-w-0">
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>Protege BD PostgreSQL y .env</span>
+                </span>
+                {hostingMode === 'cpanel' && (
+                  <span className="inline-flex items-center gap-1.5 min-w-0">
+                    <HardDrive
+                      className="w-3.5 h-3.5 shrink-0"
+                      style={{ color: publicHtmlWritable ? '#10b981' : '#d97706' }}
+                    />
+                    <span className="font-medium shrink-0">
+                      {publicHtmlWritable ? 'public_html conectado' : 'public_html no detectado'}
+                    </span>
+                    {publicHtmlDir && (
+                      <code
+                        className="text-[11px] font-mono truncate max-w-[280px]"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        {publicHtmlDir}
+                      </code>
+                    )}
+                  </span>
+                )}
+              </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-          <Md3Switch
-            checked={config.autoBackupDb}
-            onChange={(next) => setConfig((p) => ({ ...p, autoBackupDb: next }))}
-            label="Backup automático de BD"
-            description="Respaldo PostgreSQL antes de actualizar."
-          />
-          <Md3Switch
-            checked={config.runMigrations}
-            onChange={(next) => setConfig((p) => ({ ...p, runMigrations: next }))}
-            label="Sincronizar esquema Prisma"
-            description="Solo cambios aditivos (sin borrar datos)."
-          />
-        </div>
+              <span
+                className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold"
+                style={{
+                  backgroundColor:
+                    hostingMode !== 'cpanel' || publicHtmlWritable
+                      ? 'color-mix(in srgb, #10b981 14%, transparent)'
+                      : 'color-mix(in srgb, #d97706 14%, transparent)',
+                  color:
+                    hostingMode !== 'cpanel' || publicHtmlWritable ? '#10b981' : '#d97706',
+                }}
+              >
+                {hostingMode !== 'cpanel' || publicHtmlWritable ? 'Listo para desplegar' : 'Revisar ruta'}
+              </span>
+            </div>
 
-        <div className="flex justify-end pt-1">
-          <button
-            type="submit"
-            disabled={saving}
-            className="h-10 px-5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            {checkResult?.changelog && (
+              <div
+                className="px-5 sm:px-6 py-4 border-t space-y-1.5"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  backgroundColor: 'var(--bg-subtle)',
+                }}
+              >
+                <div
+                  className="text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1.5"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  <Terminal className="w-3 h-3" />
+                  <span>Notas de la versión</span>
+                </div>
+                <p className="font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
+                  {checkResult.changelog}
+                </p>
+              </div>
+            )}
+          </section>
+
+          {/* Repository & Deployment Settings */}
+          <form
+            autoComplete="off"
+            onSubmit={handleSaveConfig}
+            className="rounded-3xl border p-5 sm:p-6 space-y-5"
             style={{
-              backgroundColor: 'var(--brand-primary)',
-              color: 'var(--brand-primary-foreground)',
+              borderColor: 'var(--border-subtle)',
+              backgroundColor: 'var(--bg-surface)',
+              boxShadow: 'var(--md3-elevation-1)',
             }}
           >
-            <Save className="w-3.5 h-3.5" />
-            <span>{saving ? 'Guardando...' : 'Guardar configuración'}</span>
-          </button>
-        </div>
-      </form>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span
+                  className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor: 'var(--bg-subtle)',
+                    color: 'var(--brand-accent)',
+                  }}
+                >
+                  <GitBranch className="w-4 h-4" />
+                </span>
+                <div>
+                  <h3 className="text-sm font-semibold">Origen de Actualización (GitHub)</h3>
+                  <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                    El token personal se almacena cifrado con AES-256-GCM.
+                  </p>
+                </div>
+              </div>
 
-      {/* Update History Table */}
-      <div className="space-y-3">
-        <h3 className="text-sm font-semibold px-1">Historial de actualizaciones</h3>
-        <GlobalDataTable
-          rows={logs}
-          columns={columns}
-          loading={loading}
-          searchPlaceholder="Buscar en historial..."
-          emptyMessage="Aún no se han ejecutado actualizaciones."
-          csvFilename="actualizaciones.csv"
-        />
-      </div>
+              <button
+                type="submit"
+                disabled={saving}
+                className="h-9 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition-all active:scale-[0.98]"
+                style={{
+                  backgroundColor: 'var(--brand-primary)',
+                  color: 'var(--brand-primary-foreground)',
+                }}
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{saving ? 'Guardando...' : 'Guardar configuración'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <GlobalInputField
+                label="URL del repositorio"
+                placeholder="https://github.com/usuario/repo.git"
+                value={config.repoUrl}
+                onChange={(val) => setConfig((p) => ({ ...p, repoUrl: val }))}
+              />
+              <GlobalInputField
+                label="Rama (branch)"
+                placeholder="main"
+                value={config.branch}
+                onChange={(val) => setConfig((p) => ({ ...p, branch: val }))}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium">Estrategia</label>
+                <select
+                  value={config.strategy}
+                  onChange={(e) =>
+                    setConfig((p) => ({ ...p, strategy: e.target.value as 'git_pull' | 'release' }))
+                  }
+                  className="ui-select w-full h-10 px-3.5 rounded-xl border text-sm outline-none"
+                  style={{
+                    borderColor: 'var(--border-subtle)',
+                    backgroundColor: 'var(--bg-subtle)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <option value="git_pull">Git Pull (rama directa — VPS)</option>
+                  <option value="release">Release precompilado (cPanel / VPS)</option>
+                </select>
+                <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  {config.strategy === 'release'
+                    ? 'Descarga fastline-cpanel-update.tar.gz desde GitHub Releases y reinicia sin compilar en el servidor.'
+                    : 'Ejecuta git fetch/reset y npm run build localmente (solo para VPS con Git).'}
+                </p>
+              </div>
+              <GlobalInputField
+                label={
+                  config.hasGithubToken
+                    ? 'Nuevo token GitHub (vacío para conservar)'
+                    : 'Token de GitHub (opcional)'
+                }
+                type="password"
+                placeholder="ghp_..."
+                value={githubToken}
+                onChange={setGithubToken}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <Md3Switch
+                checked={config.autoBackupDb}
+                onChange={(next) => setConfig((p) => ({ ...p, autoBackupDb: next }))}
+                label="Backup automático de BD"
+                description="Respaldo PostgreSQL antes de actualizar."
+              />
+              <Md3Switch
+                checked={config.runMigrations}
+                onChange={(next) => setConfig((p) => ({ ...p, runMigrations: next }))}
+                label="Sincronizar esquema Prisma"
+                description="Solo cambios aditivos (sin borrar datos)."
+              />
+            </div>
+          </form>
+
+          {/* Update History Table */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <h3 className="text-sm font-semibold">Historial de actualizaciones</h3>
+              <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                {logs.length} {logs.length === 1 ? 'registro' : 'registros'}
+              </span>
+            </div>
+            <GlobalDataTable
+              rows={logs}
+              columns={columns}
+              loading={loading}
+              searchPlaceholder="Buscar en historial..."
+              emptyMessage="Aún no se han ejecutado actualizaciones."
+              showCsv={false}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Log Viewer Floating Modal */}
       {viewingLog &&

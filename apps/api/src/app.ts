@@ -151,8 +151,10 @@ export function createApp() {
   app.use('/admin/api/v1/public', hrPublicRouter);
   app.use('/admin/api/v1/auth', authRouter);
   app.use('/admin/api/v1/settings', settingsRouter);
-  // Mount messagesRouter, inventoryRouter, and networkRouter BEFORE routers with router.use(requireAuth) on /admin/api/v1
-  // so SSE endpoints (?token=...) and public webhooks are not blocked by Bearer-only auth middleware.
+  // Mount messagesRouter, inventoryRouter, networkRouter, and updatesRouter BEFORE routers with router.use(requireAuth) on /admin/api/v1
+  // so SSE endpoints (?token=...), public webhooks, and /updates/status are not blocked by Bearer-only auth middleware.
+  app.use('/admin/api/v1/system/updates', updatesRouter);
+  app.use('/admin/api/v1/updates', updatesRouter);
   app.use('/admin/api/v1', messagesRouter);
   app.use('/admin/api/v1', inventoryRouter);
   app.use('/admin/api/v1', inventoryRequestsRouter);
@@ -169,8 +171,6 @@ export function createApp() {
   app.use('/admin/api/v1', receiptsRouter);
   app.use('/admin/api/v1', hrRouter);
   app.use('/admin/api/v1/dashboard', dashboardRouter);
-  app.use('/admin/api/v1/system/updates', updatesRouter);
-  app.use('/admin/api/v1/updates', updatesRouter);
 
   // 404 handler for unknown API routes
   app.use('/admin/api', (_req, res) => {

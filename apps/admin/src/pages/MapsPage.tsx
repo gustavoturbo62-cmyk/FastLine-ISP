@@ -1,12 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import * as maplibregl from 'maplibre-gl';
-import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
-import 'maplibre-gl/dist/maplibre-gl.css';
-
-maplibregl.setWorkerUrl(maplibreWorkerUrl);
 import {
   Activity,
   AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
   Box,
   Cable,
   Check,
@@ -15,6 +12,7 @@ import {
   GitBranch,
   Layers,
   Loader2,
+  Map as MapIcon,
   MapPin,
   Mountain,
   MousePointer2,
@@ -55,8 +53,6 @@ import {
 } from '@fastline/shared';
 import { apiFetch } from '../lib/api.js';
 import {
-  TERRARIUM_DEM_TILES,
-  buildBaseMapStyle,
   downloadTextFile,
   formatMeters,
   geoJsonToKml,
@@ -69,6 +65,10 @@ import { useSystemConfig } from '../providers/SystemConfigProvider.js';
 import { BoxDiagramModal } from '../components/ftth/BoxDiagramModal.js';
 import { ViabilityPanel } from '../components/ftth/ViabilityPanel.js';
 import { OutageImpactModal } from '../components/ftth/OutageImpactModal.js';
+import {
+  FtthGoogleMapCanvas,
+  type FtthMapController,
+} from '../components/ftth/FtthGoogleMapCanvas.js';
 
 type MapTool =
   | 'select'
@@ -102,23 +102,6 @@ const NODE_TOOLS: Array<{ id: FtthNodeType; short: string; label: string }> = [
   { id: 'CLIENT', short: 'CLI', label: 'Cliente' },
 ];
 
-const CABLES_SOURCE = 'ftth-cables';
-const ZONES_SOURCE = 'ftth-zones';
-const DRAFT_SOURCE = 'ftth-draft';
-const TRACE_SOURCE = 'ftth-trace';
-const TERRAIN_SOURCE = 'ftth-terrain-dem';
-const HILLSHADE_LAYER = 'ftth-hillshade';
-
-function getOccupancyColor(node: FtthNodeDto): string {
-  if (node.status === 'FAULT') return '#ef4444';
-  const sum = node.portSummary;
-  if (!sum || sum.total === 0) return FTTH_NODE_TYPE_COLORS[node.type];
-  const pct = (sum.occupied / sum.total) * 100;
-  if (pct >= 85) return '#ef4444';
-  if (pct >= 50) return '#f59e0b';
-  return '#10b981';
-}
-
 export function MapsPage() {
   const { showToast: rawToast } = useToast();
   const { confirm } = useConfirm();
@@ -129,11 +112,7 @@ export function MapsPage() {
   );
   const { isDark } = useSystemConfig();
 
-  const mapContainerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<maplibregl.Map | null>(null);
-  const isFirstStyleRef = useRef(true);
-  const markersRef = useRef<Map<string, maplibregl.Marker>>(new Map());
-  const viabilityMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const mapRef = useRef<FtthMapController | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [projects, setProjects] = useState<FtthProjectDto[]>([]);
@@ -143,13 +122,20 @@ export function MapsPage() {
   const [zones, setZones] = useState<FtthZoneDto[]>([]);
   const [stats, setStats] = useState<FtthMapStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [viewMode, setViewMode] = useState<'gallery' | 'map'>('gallery');
+  const [gallerySearch, setGallerySearch] = useState('');
 
   const [baseStyle, setBaseStyle] = useState<BaseMapStyleId>(isDark ? 'dark' : 'streets');
   const [tool, setTool] = useState<MapTool>('select');
   const [searchText, setSearchText] = useState('');
   const [heatmapMode, setHeatmapMode] = useState(false);
   const [terrain3d, setTerrain3d] = useState(false);
-  const [hoverElevationM, setHoverElevationM] = useState<number | null>(null);
+  const [photorealistic3d, setPhotorealistic3d] = useState(false);
+  const [viabilityPin, setViabilityPin] = useState<{
+    lat: number;
+    lng: number;
+    feasible: boolean;
+  } | null>(null);
   const [showLabels, setShowLabels] = useState(true);
   const [layerMenuOpen, setLayerMenuOpen] = useState(false);
   const [visibleNodeTypes, setVisibleNodeTypes] = useState<Record<FtthNodeType, boolean>>({
@@ -261,11 +247,11 @@ export function MapsPage() {
         setZones(res.data.zones);
         setStats(res.data.stats);
         if (centerMap && mapRef.current) {
-          mapRef.current.flyTo({
-            center: [res.data.project.centerLng, res.data.project.centerLat],
-            zoom: res.data.project.defaultZoom,
-            duration: 600,
-          });
+          mapRef.current.flyTo(
+            res.data.project.centerLat,
+            res.data.project.centerLng,
+            res.data.project.defaultZoom,
+          );
         }
       } else {
         showToast(!res.ok ? res.error.message : 'Error al cargar datos del mapa', 'error');
@@ -298,15 +284,7 @@ export function MapsPage() {
       });
       if (res.ok && res.data) {
         setViability(res.data);
-        if (mapRef.current) {
-          viabilityMarkerRef.current?.remove();
-          const el = document.createElement('div');
-          el.className = 'w-5 h-5 rounded-full border-2 border-white shadow-lg animate-pulse';
-          el.style.backgroundColor = res.data.feasible ? '#10b981' : '#ef4444';
-          viabilityMarkerRef.current = new maplibregl.Marker({ element: el })
-            .setLngLat([lng, lat])
-            .addTo(mapRef.current);
-        }
+        setViabilityPin({ lat, lng, feasible: res.data.feasible });
       }
     },
     [],
@@ -341,498 +319,62 @@ export function MapsPage() {
     [loadMapData, showToast],
   );
 
-  // Setup GeoJSON layers helper (re-called on style change)
-  const ensureVectorLayers = useCallback((map: maplibregl.Map) => {
-    if (!map.getSource(ZONES_SOURCE)) {
-      map.addSource(ZONES_SOURCE, {
-        type: 'geojson',
-        data: { type: 'FeatureCollection', features: [] },
-      });
-      map.addLayer({
-        id: 'ftth-zones-fill',
-        type: 'fill',
-        source: ZONES_SOURCE,
-        paint: {
-          'fill-color': ['get', 'color'],
-          'fill-opacity': 0.14,
-        },
-      });
-      map.addLayer({
-        id: 'ftth-zones-outline',
-        type: 'line',
-        source: ZONES_SOURCE,
-        paint: {
-          'line-color': ['get', 'color'],
-          'line-width': 2,
-          'line-dasharray': [2, 2],
-        },
-      });
-    }
-
-    if (!map.getSource(CABLES_SOURCE)) {
-      map.addSource(CABLES_SOURCE, {
-        type: 'geojson',
-        data: { type: 'FeatureCollection', features: [] },
-      });
-      map.addLayer({
-        id: 'ftth-cables-line',
-        type: 'line',
-        source: CABLES_SOURCE,
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: {
-          'line-color': ['get', 'color'],
-          'line-width': ['get', 'width'],
-          'line-opacity': 0.92,
-        },
-      });
-      map.addLayer({
-        id: 'ftth-cables-fault-dash',
-        type: 'line',
-        source: CABLES_SOURCE,
-        filter: ['==', ['get', 'status'], 'FAULT'],
-        paint: {
-          'line-color': '#ffffff',
-          'line-width': 2,
-          'line-dasharray': [2, 3],
-        },
-      });
-      map.on('click', 'ftth-cables-line', (e: maplibregl.MapLayerMouseEvent) => {
-        if (toolRef.current !== 'select') return;
-        const feat = e.features?.[0];
-        const cableId = feat?.properties?.id as string | undefined;
-        if (cableId) {
-          e.preventDefault();
-          setSelectedCableId(cableId);
-          setSelectedNodeId(null);
-        }
-      });
-      map.on('mouseenter', 'ftth-cables-line', () => {
-        if (toolRef.current === 'select') map.getCanvas().style.cursor = 'pointer';
-      });
-      map.on('mouseleave', 'ftth-cables-line', () => {
-        if (toolRef.current === 'select') map.getCanvas().style.cursor = '';
-      });
-    }
-
-    if (!map.getSource(TRACE_SOURCE)) {
-      map.addSource(TRACE_SOURCE, {
-        type: 'geojson',
-        data: { type: 'FeatureCollection', features: [] },
-      });
-      map.addLayer({
-        id: 'ftth-trace-glow',
-        type: 'line',
-        source: TRACE_SOURCE,
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: {
-          'line-color': '#06b6d4',
-          'line-width': 9,
-          'line-opacity': 0.45,
-          'line-blur': 3,
-        },
-      });
-      map.addLayer({
-        id: 'ftth-trace-core',
-        type: 'line',
-        source: TRACE_SOURCE,
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: {
-          'line-color': '#67e8f9',
-          'line-width': 3.5,
-        },
-      });
-    }
-
-    if (!map.getSource(DRAFT_SOURCE)) {
-      map.addSource(DRAFT_SOURCE, {
-        type: 'geojson',
-        data: { type: 'FeatureCollection', features: [] },
-      });
-      map.addLayer({
-        id: 'ftth-draft-line',
-        type: 'line',
-        source: DRAFT_SOURCE,
-        paint: {
-          'line-color': '#f59e0b',
-          'line-width': 3,
-          'line-dasharray': [2, 2],
-        },
-      });
-      map.addLayer({
-        id: 'ftth-draft-points',
-        type: 'circle',
-        source: DRAFT_SOURCE,
-        filter: ['==', '$type', 'Point'],
-        paint: {
-          'circle-radius': 5,
-          'circle-color': '#f59e0b',
-          'circle-stroke-width': 2,
-          'circle-stroke-color': '#ffffff',
-        },
-      });
-    }
-  }, []);
-
-  const applyTerrainMode = useCallback((map: maplibregl.Map, enabled: boolean) => {
-    if (enabled) {
-      if (!map.getSource(TERRAIN_SOURCE)) {
-        map.addSource(TERRAIN_SOURCE, {
-          type: 'raster-dem',
-          tiles: TERRARIUM_DEM_TILES,
-          tileSize: 256,
-          maxzoom: 15,
-          encoding: 'terrarium',
-          attribution: 'Elevación: © AWS Open Data (Terrarium)',
-        });
-      }
-      if (!map.getLayer(HILLSHADE_LAYER)) {
-        const beforeId = map.getLayer('ftth-zones-fill') ? 'ftth-zones-fill' : undefined;
-        map.addLayer(
-          {
-            id: HILLSHADE_LAYER,
-            type: 'hillshade',
-            source: TERRAIN_SOURCE,
-            paint: {
-              'hillshade-exaggeration': 0.55,
-              'hillshade-shadow-color': '#1e293b',
-              'hillshade-highlight-color': '#ffffff',
-            },
-          },
-          beforeId,
-        );
-      }
-      map.setTerrain({ source: TERRAIN_SOURCE, exaggeration: 1.5 });
-      if (map.getPitch() < 35) {
-        map.easeTo({ pitch: 50, duration: 600 });
-      }
-    } else {
-      map.setTerrain(null);
-      if (map.getLayer(HILLSHADE_LAYER)) {
-        map.removeLayer(HILLSHADE_LAYER);
-      }
-      setHoverElevationM(null);
-      if (map.getPitch() > 0) {
-        map.easeTo({ pitch: 0, duration: 450 });
-      }
-    }
-  }, []);
-
-  // Push GeoJSON data to MapLibre sources
-  const syncSources = useCallback(
-    (map: maplibregl.Map) => {
-      const cableSrc = map.getSource(CABLES_SOURCE) as maplibregl.GeoJSONSource | undefined;
-      if (cableSrc) {
-        cableSrc.setData({
-          type: 'FeatureCollection',
-          features: cables.map((c) => ({
-            type: 'Feature',
-            properties: {
-              id: c.id,
-              name: c.name,
-              status: c.status,
-              color:
-                c.status === 'FAULT'
-                  ? '#ef4444'
-                  : c.id === selectedCableId
-                    ? '#f59e0b'
-                    : c.color,
-              width: c.type === 'BACKBONE' ? 5 : c.type === 'DISTRIBUTION' ? 3.5 : 2.2,
-            },
-            geometry: { type: 'LineString', coordinates: c.coordinates },
-          })),
-        });
-      }
-
-      const zoneSrc = map.getSource(ZONES_SOURCE) as maplibregl.GeoJSONSource | undefined;
-      if (zoneSrc) {
-        zoneSrc.setData({
-          type: 'FeatureCollection',
-          features: zones
-            .filter((z) => z.coordinates.length >= 3)
-            .map((z) => {
-              const ring = [...z.coordinates];
-              const first = ring[0]!;
-              const last = ring[ring.length - 1]!;
-              if (first[0] !== last[0] || first[1] !== last[1]) ring.push(first);
-              return {
-                type: 'Feature',
-                properties: { id: z.id, name: z.name, color: z.color },
-                geometry: { type: 'Polygon', coordinates: [ring] },
-              };
-            }),
-        });
-      }
-
-      const traceSrc = map.getSource(TRACE_SOURCE) as maplibregl.GeoJSONSource | undefined;
-      if (traceSrc) {
-        const traceCableIds = new Set(traceResult?.pathCableIds ?? []);
-        traceSrc.setData({
-          type: 'FeatureCollection',
-          features: cables
-            .filter((c) => traceCableIds.has(c.id))
-            .map((c) => ({
-              type: 'Feature',
-              properties: { id: c.id },
-              geometry: { type: 'LineString', coordinates: c.coordinates },
-            })),
-        });
-      }
-
-      const draftSrc = map.getSource(DRAFT_SOURCE) as maplibregl.GeoJSONSource | undefined;
-      if (draftSrc) {
-        const feats: GeoJSON.Feature[] = draftPoints.map((pt) => ({
-          type: 'Feature',
-          properties: {},
-          geometry: { type: 'Point', coordinates: pt },
-        }));
-        if (draftPoints.length >= 2) {
-          feats.push({
-            type: 'Feature',
-            properties: {},
-            geometry: {
-              type: 'LineString',
-              coordinates:
-                tool === 'zone' && draftPoints.length >= 3
-                  ? [...draftPoints, draftPoints[0]!]
-                  : draftPoints,
-            },
-          });
-        }
-        draftSrc.setData({ type: 'FeatureCollection', features: feats });
-      }
-    },
-    [cables, zones, selectedCableId, traceResult, draftPoints, tool],
-  );
-
-  // Initialize MapLibre once
-  useEffect(() => {
-    if (!mapContainerRef.current || mapRef.current) return;
-    const map = new maplibregl.Map({
-      container: mapContainerRef.current,
-      style: buildBaseMapStyle(baseStyle),
-      center: [-77.0428, -12.0464],
-      zoom: 14,
-      attributionControl: false,
-    });
-    map.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'bottom-right');
-    map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
-    map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
-
-    map.on('load', () => {
-      ensureVectorLayers(map);
-    });
-
-    let lastElevSampleAt = 0;
-    map.on('mousemove', (e: maplibregl.MapMouseEvent) => {
-      if (!map.getTerrain()) return;
-      const nowMs = performance.now();
-      if (nowMs - lastElevSampleAt < 100) return;
-      lastElevSampleAt = nowMs;
-      const elev = map.queryTerrainElevation(e.lngLat);
-      if (elev !== null && Number.isFinite(elev)) {
-        setHoverElevationM(Math.round(elev));
-      } else {
-        setHoverElevationM(null);
-      }
-    });
-
-    map.on('click', (e: maplibregl.MapMouseEvent) => {
-      const currentTool = toolRef.current;
-      const { lng, lat } = e.lngLat;
-
-      if (
-        currentTool === 'POP' ||
-        currentTool === 'POLE' ||
-        currentTool === 'NAP' ||
-        currentTool === 'CTO' ||
-        currentTool === 'SPLICE_BOX' ||
-        currentTool === 'RESERVE' ||
-        currentTool === 'CLIENT'
-      ) {
-        void createNodeAt(currentTool, lat, lng);
-        return;
-      }
-
-      if (currentTool === 'cable' || currentTool === 'zone' || currentTool === 'measure') {
-        setDraftPoints((prev) => [...prev, [lng, lat]]);
-        return;
-      }
-
-      if (currentTool === 'viability') {
-        void runViability(lat, lng, viabilityRadiusRef.current);
-        return;
-      }
-
-      // Clicking empty canvas in select mode deselects
-      if (currentTool === 'select' && !e.defaultPrevented) {
-        setSelectedNodeId(null);
-        setSelectedCableId(null);
-      }
-    });
-
-    mapRef.current = map;
-    return () => {
-      markersRef.current.forEach((m) => m.remove());
-      markersRef.current.clear();
-      viabilityMarkerRef.current?.remove();
-      map.remove();
-      mapRef.current = null;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Switch base map style (skip initial mount since Map already starts with baseStyle)
-  useEffect(() => {
-    if (isFirstStyleRef.current) {
-      isFirstStyleRef.current = false;
+  const handleGoogleMapClick = useCallback((lat: number, lng: number) => {
+    const currentTool = toolRef.current;
+    if (
+      currentTool === 'POP' || currentTool === 'POLE' || currentTool === 'NAP' ||
+      currentTool === 'CTO' || currentTool === 'SPLICE_BOX' || currentTool === 'RESERVE' || currentTool === 'CLIENT'
+    ) {
+      void createNodeAt(currentTool, lat, lng);
       return;
     }
-    const map = mapRef.current;
-    if (!map) return;
-    map.setStyle(buildBaseMapStyle(baseStyle));
-    map.once('style.load', () => {
-      ensureVectorLayers(map);
-      syncSources(map);
-      if (terrain3d) {
-        applyTerrainMode(map, true);
-      }
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [baseStyle]);
-
-  // Toggle 3D terrain relief & hillshade
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !map.isStyleLoaded()) return;
-    applyTerrainMode(map, terrain3d);
-  }, [terrain3d, applyTerrainMode]);
-
-  // Update vector layers whenever data changes
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !map.isStyleLoaded()) return;
-    ensureVectorLayers(map);
-    syncSources(map);
-  }, [ensureVectorLayers, syncSources]);
-
-  // Render Node DOM Markers
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-
-    markersRef.current.forEach((m) => m.remove());
-    markersRef.current.clear();
-
-    const q = searchText.trim().toLowerCase();
-    const filtered = nodes.filter((n) => {
-      if (!visibleNodeTypes[n.type]) return false;
-      if (!q) return true;
-      return (
-        n.name.toLowerCase().includes(q) ||
-        (n.code ?? '').toLowerCase().includes(q) ||
-        (n.address ?? '').toLowerCase().includes(q)
-      );
-    });
-
-    for (const node of filtered) {
-      const color = heatmapMode ? getOccupancyColor(node) : FTTH_NODE_TYPE_COLORS[node.type];
-      const isSelected = node.id === selectedNodeId;
-      const isFault = node.status === 'FAULT';
-
-      const wrapper = document.createElement('div');
-      wrapper.style.display = 'flex';
-      wrapper.style.flexDirection = 'column';
-      wrapper.style.alignItems = 'center';
-      wrapper.style.cursor = 'pointer';
-      wrapper.style.userSelect = 'none';
-
-      const dot = document.createElement('div');
-      const size = node.type === 'POP' ? 32 : node.type === 'POLE' ? 20 : 26;
-      dot.style.width = `${size}px`;
-      dot.style.height = `${size}px`;
-      dot.style.borderRadius = node.type === 'POP' ? '9px' : node.type === 'SPLICE_BOX' ? '6px' : '9999px';
-      dot.style.backgroundColor = isFault ? '#ef4444' : color;
-      dot.style.border = isSelected ? '3px solid #f59e0b' : '2px solid #ffffff';
-      dot.style.boxShadow = isSelected
-        ? '0 0 0 4px rgba(245,158,11,0.35), 0 4px 12px rgba(0,0,0,0.35)'
-        : '0 2px 8px rgba(0,0,0,0.3)';
-      dot.style.display = 'flex';
-      dot.style.alignItems = 'center';
-      dot.style.justifyContent = 'center';
-      dot.style.color = '#ffffff';
-      dot.style.fontWeight = '700';
-      dot.style.fontSize = node.type === 'POLE' ? '9px' : '9px';
-      dot.style.letterSpacing = '-0.02em';
-      dot.textContent =
-        node.type === 'POLE'
-          ? 'P'
-          : node.type === 'POP'
-            ? 'OLT'
-            : node.type === 'SPLICE_BOX'
-              ? 'CE'
-              : node.type === 'RESERVE'
-                ? 'R'
-                : node.type === 'CLIENT'
-                  ? 'C'
-                  : node.type;
-      wrapper.appendChild(dot);
-
-      if (showLabels && node.type !== 'POLE') {
-        const lbl = document.createElement('div');
-        lbl.textContent = node.code ?? node.name;
-        lbl.style.marginTop = '2px';
-        lbl.style.padding = '1px 5px';
-        lbl.style.borderRadius = '6px';
-        lbl.style.fontSize = '10px';
-        lbl.style.fontWeight = '600';
-        lbl.style.backgroundColor = 'rgba(15,23,42,0.82)';
-        lbl.style.color = '#f8fafc';
-        lbl.style.whiteSpace = 'nowrap';
-        lbl.style.boxShadow = '0 1px 4px rgba(0,0,0,0.3)';
-        wrapper.appendChild(lbl);
-      }
-
-      wrapper.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        if (toolRef.current === 'cable') {
-          // Snap cable point to this node!
-          setDraftPoints((prev) => [...prev, [node.lng, node.lat]]);
-          if (!draftFromRef.current) {
-            setDraftFromNodeId(node.id);
-          } else {
-            setDraftToNodeId(node.id);
-          }
-          showToast(`Anclado a ${node.name}`, 'info');
-          return;
-        }
-        setSelectedNodeId(node.id);
-        setSelectedCableId(null);
-      });
-
-      const marker = new maplibregl.Marker({
-        element: wrapper,
-        draggable: tool === 'select',
-        anchor: 'center',
-      })
-        .setLngLat([node.lng, node.lat])
-        .addTo(map);
-
-      marker.on('dragend', () => {
-        const ll = marker.getLngLat();
-        void apiFetch(`/admin/api/v1/ftth/nodes/${node.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ lat: ll.lat, lng: ll.lng }),
-        }).then((r) => {
-          if (r.ok && activeProjRef.current) {
-            showToast(`${node.name} reubicado`, 'success');
-            void loadMapData(activeProjRef.current);
-          }
-        });
-      });
-
-      markersRef.current.set(node.id, marker);
+    if (currentTool === 'cable' || currentTool === 'zone' || currentTool === 'measure') {
+      setDraftPoints((prev) => [...prev, [lng, lat]]);
+      return;
     }
-  }, [nodes, visibleNodeTypes, searchText, heatmapMode, showLabels, selectedNodeId, tool, loadMapData, showToast]);
+    if (currentTool === 'viability') {
+      void runViability(lat, lng, viabilityRadiusRef.current);
+      return;
+    }
+    if (currentTool === 'select') {
+      setSelectedNodeId(null);
+      setSelectedCableId(null);
+    }
+  }, [createNodeAt, runViability]);
+
+  const handleGoogleNodeClick = useCallback((node: FtthNodeDto) => {
+    const currentTool = toolRef.current;
+    if (currentTool === 'cable') {
+      if (!draftFromRef.current) {
+        setDraftFromNodeId(node.id);
+        setDraftPoints([[node.lng, node.lat]]);
+        showToast(`Inicio cable: ${node.name}. Haz clic en la ruta y termina en otro nodo.`, "info");
+      } else {
+        setDraftToNodeId(node.id);
+        setDraftPoints((prev) => [...prev, [node.lng, node.lat]]);
+      }
+      return;
+    }
+    setSelectedNodeId(node.id);
+    setSelectedCableId(null);
+  }, [showToast]);
+
+  const handleGoogleNodeDragEnd = useCallback((node: FtthNodeDto, lat: number, lng: number) => {
+    void apiFetch(`/admin/api/v1/ftth/nodes/${node.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ lat, lng }),
+    }).then((r) => {
+      if (r.ok && activeProjRef.current) {
+        showToast(`${node.name} reubicado`, 'success');
+        void loadMapData(activeProjRef.current);
+      }
+    });
+  }, [loadMapData, showToast]);
+
+  const handleGoogleCableClick = useCallback((cable: FtthCableDto) => {
+    setSelectedCableId(cable.id);
+    setSelectedNodeId(null);
+  }, []);
 
   async function finishDraft() {
     if (!activeProjectId) return;
@@ -1067,15 +609,72 @@ export function MapsPage() {
       setNewProjName('');
       await loadProjects();
       setActiveProjectId(res.data.id);
+      setViewMode('map');
     }
   }
+
+  const filteredProjects = useMemo(() => {
+    const q = gallerySearch.trim().toLowerCase();
+    if (!q) return projects;
+    return projects.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        (p.code ?? '').toLowerCase().includes(q) ||
+        (p.description ?? '').toLowerCase().includes(q),
+    );
+  }, [projects, gallerySearch]);
+
+  const newProjectModal = newProjOpen ? (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[2px]"
+      onClick={() => setNewProjOpen(false)}
+    >
+      <div
+        className="w-full max-w-sm rounded-2xl border p-5 shadow-2xl space-y-4"
+        style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h3 className="text-sm font-semibold">Nuevo proyecto de mapa FTTH</h3>
+        <input
+          type="text"
+          autoFocus
+          value={newProjName}
+          onChange={(e) => setNewProjName(e.target.value)}
+          placeholder="Ej: Sector Norte - Miraflores"
+          className="w-full h-10 px-3 rounded-xl border text-sm"
+          style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') void handleCreateProject();
+          }}
+        />
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setNewProjOpen(false)}
+            className="h-9 px-3 rounded-xl border text-xs cursor-pointer"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleCreateProject()}
+            className="h-9 px-4 rounded-xl text-xs font-medium text-white cursor-pointer"
+            style={{ backgroundColor: 'var(--brand-accent)' }}
+          >
+            Crear proyecto
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null;
 
   function focusNodeById(nodeId: string) {
     const n = nodes.find((x) => x.id === nodeId);
     if (!n || !mapRef.current) return;
     setSelectedNodeId(n.id);
     setSelectedCableId(null);
-    mapRef.current.flyTo({ center: [n.lng, n.lat], zoom: 18, duration: 500 });
+    mapRef.current.flyTo(n.lat, n.lng, 18);
   }
 
   const measureLength = useMemo(
@@ -1083,10 +682,293 @@ export function MapsPage() {
     [draftPoints],
   );
 
+  if (viewMode === 'gallery') {
+    return (
+      <div className="space-y-5">
+        {/* Clean Toolbar: Search + New Map */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="relative flex-1 min-w-[220px] max-w-md">
+            <Search
+              className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              style={{ color: 'var(--text-muted)' }}
+            />
+            <input
+              type="text"
+              value={gallerySearch}
+              onChange={(e) => setGallerySearch(e.target.value)}
+              placeholder="Buscar mapa o zona FTTH..."
+              className="w-full h-10 pl-10 pr-3.5 rounded-full border text-sm outline-none transition-colors focus:border-[var(--brand-accent)]"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)',
+              }}
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setNewProjOpen(true)}
+            className="h-10 px-5 rounded-full text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-all hover:brightness-95 active:scale-[0.98] shrink-0"
+            style={{
+              backgroundColor: 'var(--brand-primary)',
+              color: 'var(--brand-primary-foreground)',
+            }}
+          >
+            <Plus className="w-4 h-4" />
+            <span>Nuevo mapa</span>
+          </button>
+        </div>
+
+        {/* Modern Cards Grid */}
+        {loading && projects.length === 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {[1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className="h-56 rounded-3xl border animate-pulse"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              />
+            ))}
+          </div>
+        ) : filteredProjects.length === 0 ? (
+          <div
+            className="rounded-3xl border border-dashed p-12 text-center space-y-3"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              borderColor: 'var(--border-subtle)',
+            }}
+          >
+            <span
+              className="w-12 h-12 rounded-2xl mx-auto flex items-center justify-center"
+              style={{
+                backgroundColor: 'var(--md3-accent-container)',
+                color: 'var(--brand-accent)',
+              }}
+            >
+              <MapIcon className="w-5 h-5" />
+            </span>
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold">
+                {gallerySearch ? 'Sin coincidencias' : 'Aún no hay mapas FTTH'}
+              </h3>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                {gallerySearch
+                  ? 'Prueba con otro nombre o código de proyecto.'
+                  : 'Crea tu primer proyecto para diseñar nodos, cables y zonas en Google Maps 3D.'}
+              </p>
+            </div>
+            {!gallerySearch && (
+              <button
+                type="button"
+                onClick={() => setNewProjOpen(true)}
+                className="h-9 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--brand-accent)',
+                  color: '#ffffff',
+                }}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Crear mapa</span>
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {filteredProjects.map((proj) => {
+              const accent = proj.color || '#0ea5e9';
+              const nodeCount = proj._count?.nodes ?? 0;
+              const cableCount = proj._count?.cables ?? 0;
+              const zoneCount = proj._count?.zones ?? 0;
+              return (
+                <button
+                  key={proj.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveProjectId(proj.id);
+                    setSelectedNodeId(null);
+                    setSelectedCableId(null);
+                    setViewMode('map');
+                  }}
+                  className="group text-left rounded-3xl border overflow-hidden cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--brand-accent)] flex flex-col"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)',
+                    boxShadow: 'var(--md3-elevation-1)',
+                  }}
+                >
+                  {/* Visual Map Preview Header */}
+                  <div
+                    className="relative h-28 w-full p-4 flex flex-col justify-between overflow-hidden"
+                    style={{
+                      background: `radial-gradient(circle at 80% 25%, ${accent}28, transparent 62%), linear-gradient(135deg, ${accent}16, var(--bg-canvas))`,
+                    }}
+                  >
+                    <div
+                      className="absolute inset-0 opacity-30 pointer-events-none vercel-grid-bg"
+                    />
+                    <div className="relative flex items-center justify-between gap-2">
+                      <span
+                        className="w-10 h-10 rounded-2xl flex items-center justify-center shadow-sm border"
+                        style={{
+                          backgroundColor: 'var(--bg-surface)',
+                          borderColor: `${accent}44`,
+                          color: accent,
+                        }}
+                      >
+                        <MapIcon className="w-5 h-5" />
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {proj.isDefault && (
+                          <span
+                            className="px-2 py-0.5 rounded-full text-[10px] font-semibold"
+                            style={{
+                              backgroundColor: 'var(--md3-accent-container)',
+                              color: 'var(--brand-accent)',
+                            }}
+                          >
+                            Principal
+                          </span>
+                        )}
+                        <span
+                          className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border"
+                          style={{
+                            backgroundColor: 'color-mix(in srgb, var(--bg-surface) 85%, transparent)',
+                            borderColor: 'var(--border-subtle)',
+                            color: 'var(--text-muted)',
+                          }}
+                        >
+                          Z{proj.defaultZoom}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="relative flex items-center justify-between gap-2 text-[10px] font-mono" style={{ color: 'var(--text-muted)' }}>
+                      <span className="truncate">
+                        {proj.centerLat.toFixed(4)}, {proj.centerLng.toFixed(4)}
+                      </span>
+                      {proj.code && (
+                        <span className="px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 font-semibold">
+                          {proj.code}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Card Body */}
+                  <div className="p-4 flex-1 flex flex-col justify-between gap-4">
+                    <div className="space-y-1 min-w-0">
+                      <h3 className="text-sm font-semibold truncate group-hover:text-[var(--brand-accent)] transition-colors">
+                        {proj.name}
+                      </h3>
+                      <p className="text-xs line-clamp-2" style={{ color: 'var(--text-muted)' }}>
+                        {proj.description || 'Mapa interactivo Google Maps 2D / 3D para planta externa FTTH.'}
+                      </p>
+                    </div>
+
+                    {/* Mini Metrics */}
+                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                      <span
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-medium"
+                        style={{ backgroundColor: 'var(--bg-subtle)' }}
+                      >
+                        <MapPin className="w-3 h-3 text-sky-500" />
+                        {nodeCount} nodos
+                      </span>
+                      <span
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-medium"
+                        style={{ backgroundColor: 'var(--bg-subtle)' }}
+                      >
+                        <Cable className="w-3 h-3 text-blue-500" />
+                        {cableCount} cables
+                      </span>
+                      <span
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-medium"
+                        style={{ backgroundColor: 'var(--bg-subtle)' }}
+                      >
+                        <Pentagon className="w-3 h-3 text-emerald-500" />
+                        {zoneCount} zonas
+                      </span>
+                    </div>
+
+                    {/* Footer Action */}
+                    <div
+                      className="pt-3 border-t flex items-center justify-between text-xs font-semibold"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      <span style={{ color: 'var(--brand-accent)' }}>Abrir en Google Maps 3D</span>
+                      <ArrowRight
+                        className="w-4 h-4 transition-transform group-hover:translate-x-1"
+                        style={{ color: 'var(--brand-accent)' }}
+                      />
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+
+            {/* Add New Map Card */}
+            <button
+              type="button"
+              onClick={() => setNewProjOpen(true)}
+              className="rounded-3xl border border-dashed p-6 min-h-[240px] flex flex-col items-center justify-center gap-2.5 cursor-pointer transition-colors hover:border-[var(--brand-accent)]"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-muted)',
+              }}
+            >
+              <span
+                className="w-11 h-11 rounded-2xl flex items-center justify-center border"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  backgroundColor: 'var(--bg-canvas)',
+                }}
+              >
+                <Plus className="w-5 h-5" />
+              </span>
+              <span className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
+                Crear nuevo mapa FTTH
+              </span>
+            </button>
+          </div>
+        )}
+
+        {newProjectModal}
+      </div>
+    );
+  }
+
   return (
     <div className="relative w-full h-[calc(100vh-3rem)] sm:h-[calc(100vh-3rem)] rounded-3xl overflow-hidden border shadow-sm" style={{ borderColor: 'var(--border-subtle)' }}>
-      {/* Full Map Canvas */}
-      <div ref={mapContainerRef} className="w-full h-full" />
+      {/* Full Google Maps 2D / 3D Canvas */}
+      <FtthGoogleMapCanvas
+        ref={mapRef}
+        baseStyle={baseStyle}
+        terrain3d={terrain3d}
+        photorealistic3d={photorealistic3d}
+        onTogglePhotorealistic3d={setPhotorealistic3d}
+        nodes={nodes}
+        cables={cables}
+        zones={zones}
+        visibleNodeTypes={visibleNodeTypes}
+        searchText={searchText}
+        heatmapMode={heatmapMode}
+        showLabels={showLabels}
+        selectedNodeId={selectedNodeId}
+        selectedCableId={selectedCableId}
+        traceResult={traceResult}
+        tool={tool}
+        draftPoints={draftPoints}
+        viabilityPin={viabilityPin}
+        onMapClick={handleGoogleMapClick}
+        onNodeClick={handleGoogleNodeClick}
+        onNodeDragEnd={handleGoogleNodeDragEnd}
+        onCableClick={handleGoogleCableClick}
+      />
 
       {/* Top Floating Bar: Project Selector + KPIs + Search + Import/Export */}
       <div className="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
@@ -1098,6 +980,20 @@ export function MapsPage() {
             borderColor: 'var(--border-subtle)',
           }}
         >
+          <button
+            type="button"
+            onClick={() => setViewMode('gallery')}
+            title="Volver a la galería de mapas"
+            className="h-8 px-2.5 rounded-xl border inline-flex items-center gap-1 text-xs font-semibold cursor-pointer hover:border-[var(--brand-accent)] shrink-0"
+            style={{
+              borderColor: 'var(--border-subtle)',
+              backgroundColor: 'var(--bg-canvas)',
+            }}
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Mapas</span>
+          </button>
+          <div className="w-px h-5 opacity-20" style={{ backgroundColor: 'var(--text-primary)' }} />
           <select
             value={activeProjectId}
             onChange={(e) => setActiveProjectId(e.target.value)}
@@ -1167,8 +1063,13 @@ export function MapsPage() {
 
           <button
             type="button"
-            onClick={() => setTerrain3d((v) => !v)}
-            title="Activar relieve 3D real y altura (m s.n.m.)"
+            onClick={() => {
+              setTerrain3d((v) => {
+                if (v) setPhotorealistic3d(false);
+                return !v;
+              });
+            }}
+            title="Activar vista 3D de Google Maps (vectorial y fotorrealista)"
             className="h-7 px-2.5 rounded-lg border inline-flex items-center gap-1 cursor-pointer transition-colors"
             style={{
               borderColor: terrain3d ? '#10b981' : 'var(--border-subtle)',
@@ -1177,7 +1078,7 @@ export function MapsPage() {
             }}
           >
             <Mountain className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Relieve 3D</span>
+            <span className="hidden sm:inline">Vista 3D</span>
           </button>
 
           <button
@@ -1579,7 +1480,7 @@ export function MapsPage() {
             onSelectCandidate={focusNodeById}
             onClose={() => {
               setViability(null);
-              viabilityMarkerRef.current?.remove();
+              setViabilityPin(null);
             }}
           />
         </div>
@@ -1797,20 +1698,6 @@ export function MapsPage() {
       )}
 
       {/* Live Elevation Pill when 3D Terrain is enabled */}
-      {terrain3d && hoverElevationM !== null && (
-        <div
-          className="absolute bottom-12 left-3 z-20 px-3 py-1 rounded-full border shadow-md backdrop-blur-md text-[11px] font-mono font-semibold flex items-center gap-1.5"
-          style={{
-            backgroundColor: 'color-mix(in srgb, var(--bg-surface) 90%, transparent)',
-            borderColor: 'var(--border-subtle)',
-            color: '#10b981',
-          }}
-        >
-          <Mountain className="w-3.5 h-3.5" />
-          <span>{hoverElevationM.toLocaleString('es-PE')} m s.n.m.</span>
-        </div>
-      )}
-
       {/* Loading overlay badge */}
       {loading && (
         <div
@@ -1823,50 +1710,7 @@ export function MapsPage() {
       )}
 
       {/* New Project Modal */}
-      {newProjOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[2px]"
-          onClick={() => setNewProjOpen(false)}
-        >
-          <div
-            className="w-full max-w-sm rounded-2xl border p-5 shadow-2xl space-y-4"
-            style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="text-sm font-semibold">Nuevo proyecto de mapa FTTH</h3>
-            <input
-              type="text"
-              autoFocus
-              value={newProjName}
-              onChange={(e) => setNewProjName(e.target.value)}
-              placeholder="Ej: Sector Norte - Miraflores"
-              className="w-full h-10 px-3 rounded-xl border text-sm"
-              style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void handleCreateProject();
-              }}
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setNewProjOpen(false)}
-                className="h-9 px-3 rounded-xl border text-xs cursor-pointer"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleCreateProject()}
-                className="h-9 px-4 rounded-xl text-xs font-medium text-white cursor-pointer"
-                style={{ backgroundColor: 'var(--brand-accent)' }}
-              >
-                Crear proyecto
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {newProjectModal}
 
       {/* Box Splice / Splitter / Port Diagram Modal */}
       <BoxDiagramModal

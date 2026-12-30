@@ -33,15 +33,12 @@ import {
   Plus,
   Building2,
   Palette,
-  MessageSquare,
   Users,
   Plug,
   RefreshCw,
-  Database,
   Type,
   Check,
   Star,
-  Globe,
   FileSignature,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api.js';
@@ -64,19 +61,16 @@ import { UsersRolesSection } from '../components/UsersRolesSection.js';
 import { ApiConnectionsSection } from '../components/ApiConnectionsSection.js';
 import { ChatStylesSection } from '../components/ChatStylesSection.js';
 import { UpdatesSection } from '../components/UpdatesSection.js';
-import { BackupsSection } from '../components/BackupsSection.js';
 import { SeoSettingsSection } from '../components/SeoSettingsSection.js';
 import { BuildersSettingsSection } from '../components/BuildersSettingsSection.js';
+import { CompanyExtraCards } from '../components/CompanyExtraCards.js';
 
 const TABS = [
   { id: 'company', label: 'Empresa', icon: Building2 },
   { id: 'appearance', label: 'Personalización', icon: Palette },
   { id: 'builders', label: 'Constructores', icon: FileSignature },
-  { id: 'chat_styles', label: 'Estilos de chat', icon: MessageSquare },
-  { id: 'seo', label: 'SEO', icon: Globe },
   { id: 'users', label: 'Usuarios y Roles', icon: Users },
   { id: 'apis', label: 'Conexiones API', icon: Plug },
-  { id: 'backups', label: 'Backups', icon: Database },
   { id: 'updates', label: 'Actualizaciones', icon: RefreshCw },
 ] as const;
 
@@ -569,6 +563,7 @@ export function SettingsPage() {
 
       {/* TAB 1: EMPRESA (Multi-Tenant + Logos Claro/Oscuro + Favicon/PWA) */}
       {activeTab === 'company' && (
+        <div className="space-y-5">
         <form onSubmit={saveCompany} autoComplete="off" className="space-y-5">
           {/* Active Tenant Scope Header */}
           <div
@@ -781,7 +776,16 @@ export function SettingsPage() {
               </div>
             </div>
           </div>
-        </form>
+          </form>
+
+          <CompanyExtraCards
+            tenantId={activeTenant?.id}
+            tenantName={activeTenant?.name || companyForm.tradeName}
+            inputStyle={draft.inputStyle}
+          />
+
+          <SeoSettingsSection key={activeTenant?.id ?? 'default'} />
+        </div>
       )}
 
       <CreateTenantModal
@@ -1929,14 +1933,14 @@ export function SettingsPage() {
               />
             </div>
           </GlobalOffCanvas>
+
+          {/* Estilos de Chat (movido dentro de Personalización) */}
+          <ChatStylesSection />
         </div>
       )}
 
       {/* TAB: CONSTRUCTORES (Contratos y Recibos) */}
       {activeTab === 'builders' && <BuildersSettingsSection />}
-
-      {/* TAB: ESTILOS DE CHAT */}
-      {activeTab === 'chat_styles' && <ChatStylesSection />}
 
       {/* TAB 3: USUARIOS Y ROLES */}
       {activeTab === 'users' && <UsersRolesSection />}
@@ -1944,9 +1948,7 @@ export function SettingsPage() {
       {/* TAB 4: CONEXIONES API */}
       {activeTab === 'apis' && <ApiConnectionsSection />}
 
-      {/* TAB 5: ACTUALIZACIONES */}
-      {activeTab === 'seo' && <SeoSettingsSection />}
-      {activeTab === 'backups' && <BackupsSection />}
+      {/* TAB 5: ACTUALIZACIONES (incluye Backups de BD) */}
       {activeTab === 'updates' && <UpdatesSection />}
 
       {/* Floating Unsaved Changes Pill Bar (Responsive: mobile above dock, desktop bottom-right) */}

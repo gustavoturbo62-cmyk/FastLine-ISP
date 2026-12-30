@@ -377,25 +377,6 @@ export function UsersRolesSection() {
             onChange={setSubTab}
             ariaLabel="Separar usuarios y roles"
           />
-          {subTab === 'users' && (
-            <button
-              type="button"
-              onClick={() => {
-                setFormError(null);
-                setEditingUser(null);
-                setCreateOpen(true);
-                void ensureRolesLoaded();
-              }}
-              className="h-10 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-all hover:brightness-95 active:scale-[0.98] shrink-0"
-              style={{
-                backgroundColor: 'var(--brand-primary)',
-                color: 'var(--brand-primary-foreground)',
-              }}
-            >
-              <UserPlus className="w-4 h-4" />
-              <span>Nuevo usuario</span>
-            </button>
-          )}
         </div>
       </div>
 
@@ -439,7 +420,26 @@ export function UsersRolesSection() {
             loading={loading}
             searchPlaceholder="Buscar usuario o correo..."
             emptyMessage="Sin usuarios registrados."
-            csvFilename="usuarios.csv"
+            showCsv={false}
+            toolbarAction={
+              <button
+                type="button"
+                onClick={() => {
+                  setFormError(null);
+                  setEditingUser(null);
+                  setCreateOpen(true);
+                  void ensureRolesLoaded();
+                }}
+                className="h-10 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-all hover:brightness-95 active:scale-[0.98] shrink-0"
+                style={{
+                  backgroundColor: 'var(--brand-primary)',
+                  color: 'var(--brand-primary-foreground)',
+                }}
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>Nuevo usuario</span>
+              </button>
+            }
           />
         </div>
       )}
