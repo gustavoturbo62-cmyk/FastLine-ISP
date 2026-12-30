@@ -241,7 +241,14 @@ export function CreateStaffUserModal({
     return () => {
       cancelled = true;
     };
-  }, [open, editingUser, roles]);
+  }, [open, editingUser?.id]);
+
+  // If roles arrive asynchronously after opening in create mode and no role is chosen yet, pick the first one
+  useEffect(() => {
+    if (open && !editingUser && !roleId && roles.length > 0) {
+      setRoleId(roles[0].id);
+    }
+  }, [open, editingUser, roleId, roles]);
 
   if (!open) return null;
 
