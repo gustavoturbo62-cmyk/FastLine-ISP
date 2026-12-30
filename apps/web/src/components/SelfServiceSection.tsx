@@ -6,10 +6,15 @@ import {
   FileSignature,
   IdCard,
   Loader2,
+  MessageCircle,
+  Phone,
   Receipt,
   Search,
+  Wrench,
 } from 'lucide-react';
+import { useBranding } from '../providers/BrandingProvider.js';
 import {
+  buildWhatsAppUrl,
   formatBillingCycle,
   formatMoney,
   formatShortDate,
@@ -34,13 +39,23 @@ const INSTALL_BADGES: Record<string, { label: string; color: string; bg: string 
   CANCELLED: { label: 'Cancelada', color: '#64748b', bg: 'color-mix(in srgb, #64748b 14%, transparent)' },
 };
 
-export function SelfServiceSection() {
+interface SelfServiceSectionProps {
+  onOpenFault?: () => void;
+}
+
+export function SelfServiceSection({ onOpenFault }: SelfServiceSectionProps) {
+  const { company } = useBranding();
   const [dni, setDni] = useState('');
   const [mode, setMode] = useState<TabMode>('receipts');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ConsultaResult | null>(null);
   const adminUrl = getAdminBaseUrl();
+
+  const waUrl = buildWhatsAppUrl(
+    company.phone,
+    `Hola ${company.tradeName}, quiero información para contratar un plan de fibra óptica.`,
+  );
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -72,36 +87,157 @@ export function SelfServiceSection() {
   return (
     <section
       id="autoatencion"
-      className="py-16 md:py-24 border-t"
-      style={{
-        borderColor: 'var(--border-subtle)',
-        backgroundColor: 'color-mix(in srgb, var(--bg-subtle) 50%, var(--bg-canvas))',
-      }}
+      className="relative overflow-hidden isp-band-soft py-16 md:py-24"
     >
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-10">
+      <div className="absolute inset-0 isp-fiber-lines opacity-55 pointer-events-none" aria-hidden="true" />
+
+      <div className="relative max-w-6xl mx-auto px-4 sm:px-6 lg:px-10">
+        {/* Top Row: "Contrata ahora" */}
         <div className="text-center max-w-2xl mx-auto mb-10">
-          <p
-            className="font-mono-label text-[11px] uppercase tracking-wider mb-2.5"
-            style={{ color: 'var(--brand-accent)' }}
-          >
-            05 · Portal de autoatención
-          </p>
-          <h2 className="text-3xl sm:text-4xl font-semibold tracking-tight leading-tight">
-            Consulta tu contrato, recibos y actas con tu DNI.
+          <h2 className="font-display font-extrabold text-3xl sm:text-4xl lg:text-[2.75rem] tracking-tight text-white">
+            Contrata <span style={{ color: 'var(--isp-glow)' }}>ahora</span>
           </h2>
-          <p className="mt-2.5 text-sm sm:text-base" style={{ color: 'var(--text-muted)' }}>
-            Accede al instante a la información de tu servicio sin necesidad de contraseña.
+          <p className="mt-2 text-sm sm:text-base text-white/80">
+            Atención rápida para nuevas instalaciones, migraciones o soporte técnico directo.
           </p>
         </div>
 
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-3xl mx-auto mb-14 pb-12 border-b border-white/15">
+          {waUrl ? (
+            <a
+              href={waUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="group rounded-2xl border border-white/20 bg-white/10 hover:bg-white/15 backdrop-blur-md px-5 py-4 flex items-center gap-4 transition-all hover:-translate-y-0.5"
+            >
+              <span className="w-12 h-12 rounded-2xl isp-highlight-badge inline-flex items-center justify-center shrink-0 shadow-md">
+                <MessageCircle className="w-6 h-6" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--isp-soft-text)' }}>
+                  Escríbenos por
+                </p>
+                <p className="font-display font-bold text-lg text-white">
+                  WhatsApp directo
+                </p>
+              </div>
+            </a>
+          ) : (
+            <a
+              href="#planes"
+              className="group rounded-2xl border border-white/20 bg-white/10 hover:bg-white/15 backdrop-blur-md px-5 py-4 flex items-center gap-4 transition-all hover:-translate-y-0.5"
+            >
+              <span className="w-12 h-12 rounded-2xl isp-highlight-badge inline-flex items-center justify-center shrink-0 shadow-md">
+                <MessageCircle className="w-6 h-6" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--isp-soft-text)' }}>
+                  Nuevas instalaciones
+                </p>
+                <p className="font-display font-bold text-lg text-white">
+                  Ver planes disponibles
+                </p>
+              </div>
+            </a>
+          )}
+
+          <a
+            href={company.phone ? `tel:${company.phone.replace(/\s+/g, '')}` : '#cobertura'}
+            className="group rounded-2xl border border-white/20 bg-white/10 hover:bg-white/15 backdrop-blur-md px-5 py-4 flex items-center gap-4 transition-all hover:-translate-y-0.5"
+          >
+            <span className="w-12 h-12 rounded-2xl bg-white/15 border border-white/30 text-white inline-flex items-center justify-center shrink-0">
+              <Phone className="w-6 h-6" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--isp-soft-text)' }}>
+                Llámanos ahora
+              </p>
+              <p className="font-display font-bold text-lg text-white tabular-nums truncate">
+                {company.phone || 'Consulta cobertura'}
+              </p>
+            </div>
+          </a>
+        </div>
+
+        {/* Bottom Row: "Autoatención para clientes" */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center mb-10">
+          <div className="lg:col-span-4">
+            <h3 className="font-display font-extrabold text-2xl sm:text-3xl leading-tight text-white">
+              Autoatención <span style={{ color: 'var(--isp-glow)' }}>para clientes</span>
+            </h3>
+            <p className="mt-2 text-sm text-white/80 leading-relaxed">
+              Con pocos clics resuelves lo que necesitas: contrato, recibos, actas digitales o
+              reporte técnico.
+            </p>
+          </div>
+
+          <div className="lg:col-span-8 grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+            {[
+              {
+                icon: FileSignature,
+                label: 'Mi contrato',
+                href: `${adminUrl}/consulta/contrato`,
+              },
+              {
+                icon: Receipt,
+                label: 'Mis recibos',
+                href: `${adminUrl}/consulta/recibos`,
+              },
+              {
+                icon: ClipboardCheck,
+                label: 'Actas técnicas',
+                href: `${adminUrl}/consulta/actas`,
+              },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <a
+                  key={item.label}
+                  href={item.href}
+                  className="rounded-2xl p-4 sm:p-5 flex flex-col items-center justify-center text-center gap-2.5 min-h-[116px] isp-cta-btn"
+                >
+                  <Icon className="w-6 h-6" />
+                  <span className="text-xs sm:text-[13px] font-extrabold leading-tight">
+                    {item.label}
+                  </span>
+                </a>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={() => onOpenFault?.()}
+              className="rounded-2xl p-4 sm:p-5 flex flex-col items-center justify-center text-center gap-2.5 min-h-[116px] isp-cta-btn cursor-pointer"
+            >
+              <Wrench className="w-6 h-6" />
+              <span className="text-xs sm:text-[13px] font-extrabold leading-tight">
+                Reportar avería
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Inline DNI Lookup Card */}
         <div
           className="rounded-3xl border p-6 sm:p-8"
           style={{
             borderColor: 'var(--border-subtle)',
             backgroundColor: 'var(--bg-surface)',
-            boxShadow: 'var(--md3-elevation-2)',
+            color: 'var(--text-primary)',
+            boxShadow: 'var(--md3-elevation-3)',
           }}
         >
+          <div className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h4 className="font-display font-bold text-lg">
+                Consulta rápida con tu DNI
+              </h4>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                Accede al instante a tu estado de cuenta y documentos sin contraseña.
+              </p>
+            </div>
+          </div>
+
           <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-3" autoComplete="off">
             <div className="relative flex-1 min-w-0">
               <IdCard
@@ -116,23 +252,14 @@ export function SelfServiceSection() {
                 placeholder="Ingresa tu número de DNI"
                 aria-label="Número de DNI"
                 maxLength={20}
-                className="w-full min-w-0 h-12 pl-12 pr-4 rounded-full border text-sm sm:text-base outline-none transition-colors focus:border-[var(--brand-accent)]"
-                style={{
-                  borderColor: 'var(--border-subtle)',
-                  backgroundColor: 'var(--bg-canvas)',
-                  color: 'var(--text-primary)',
-                }}
+                className="ui-field w-full min-w-0 h-12 pl-12 pr-4 text-sm sm:text-base"
               />
             </div>
 
             <button
               type="submit"
               disabled={loading}
-              className="h-12 px-7 rounded-full inline-flex items-center justify-center gap-2 text-sm font-medium transition-all hover:opacity-90 active:scale-[0.98] disabled:opacity-60 cursor-pointer shrink-0"
-              style={{
-                backgroundColor: 'var(--brand-primary)',
-                color: 'var(--brand-primary-foreground)',
-              }}
+              className="h-12 px-7 rounded-full inline-flex items-center justify-center gap-2 text-sm font-bold pill-cta transition-all cursor-pointer shrink-0 disabled:opacity-60"
             >
               {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
               Consultar
@@ -154,63 +281,6 @@ export function SelfServiceSection() {
             </div>
           )}
 
-          {!result && !error && (
-            <div className="mt-7 grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {[
-                {
-                  id: 'contract' as const,
-                  icon: FileSignature,
-                  title: 'Mi contrato',
-                  desc: 'Plan contratado y datos del titular',
-                  href: `${adminUrl}/consulta/contrato`,
-                },
-                {
-                  id: 'receipts' as const,
-                  icon: Receipt,
-                  title: 'Mis recibos',
-                  desc: 'Historial de pagos y pendientes',
-                  href: `${adminUrl}/consulta/recibos`,
-                },
-                {
-                  id: 'installations' as const,
-                  icon: ClipboardCheck,
-                  title: 'Actas de instalación',
-                  desc: 'Documentos técnicos firmados',
-                  href: `${adminUrl}/consulta/actas`,
-                },
-              ].map((card) => {
-                const Icon = card.icon;
-                return (
-                  <a
-                    key={card.id}
-                    href={card.href}
-                    className="rounded-2xl border p-4 flex items-start gap-3 transition-colors hover:bg-[var(--bg-subtle)]"
-                    style={{ borderColor: 'var(--border-subtle)' }}
-                  >
-                    <div
-                      className="w-9 h-9 rounded-xl inline-flex items-center justify-center shrink-0"
-                      style={{
-                        backgroundColor: 'var(--md3-accent-container)',
-                        color: 'var(--brand-accent)',
-                      }}
-                    >
-                      <Icon className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold flex items-center gap-1">
-                        {card.title}
-                        <ExternalLink className="w-3 h-3 opacity-50" />
-                      </div>
-                      <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                        {card.desc}
-                      </p>
-                    </div>
-                  </a>
-                );
-              })}
-            </div>
-          )}
-
           {result && (
             <div className="mt-7 pt-6 border-t space-y-6" style={{ borderColor: 'var(--border-subtle)' }}>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -218,7 +288,7 @@ export function SelfServiceSection() {
                   <p className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
                     Titular verificado · {result.customer.documentType}: {result.customer.documentNumber}
                   </p>
-                  <h3 className="text-lg sm:text-xl font-semibold tracking-tight truncate">
+                  <h3 className="text-lg sm:text-xl font-bold tracking-tight truncate">
                     {result.customer.fullName}
                   </h3>
                   {result.customer.address && (
@@ -252,12 +322,12 @@ export function SelfServiceSection() {
                         role="tab"
                         aria-selected={active}
                         onClick={() => setMode(t.id)}
-                        className="px-3.5 h-9 rounded-full text-xs font-medium whitespace-nowrap transition-all cursor-pointer shrink-0 tabular-nums"
+                        className="px-3.5 h-9 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 tabular-nums"
                         style={
                           active
                             ? {
-                                backgroundColor: 'var(--brand-primary)',
-                                color: 'var(--brand-primary-foreground)',
+                                backgroundColor: 'var(--brand-accent)',
+                                color: 'var(--brand-accent-foreground)',
                               }
                             : { color: 'var(--text-muted)' }
                         }
@@ -279,11 +349,11 @@ export function SelfServiceSection() {
                 >
                   <div>
                     <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Plan contratado</p>
-                    <p className="text-sm font-semibold mt-1">{result.service?.name || 'Sin plan asignado'}</p>
+                    <p className="text-sm font-bold mt-1">{result.service?.name || 'Sin plan asignado'}</p>
                   </div>
                   <div>
                     <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Tarifa</p>
-                    <p className="text-sm font-semibold mt-1 tabular-nums">
+                    <p className="text-sm font-bold mt-1 tabular-nums">
                       {result.service
                         ? `${formatMoney(result.service.priceCents, result.service.currency)}${formatBillingCycle(result.service.billingCycle)}`
                         : '—'}
@@ -291,7 +361,7 @@ export function SelfServiceSection() {
                   </div>
                   <div>
                     <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Velocidad</p>
-                    <p className="text-sm font-semibold mt-1 tabular-nums">
+                    <p className="text-sm font-bold mt-1 tabular-nums">
                       {result.service?.downloadMbps
                         ? `${result.service.downloadMbps} / ${result.service.uploadMbps ?? result.service.downloadMbps} Mbps`
                         : '—'}
@@ -299,7 +369,7 @@ export function SelfServiceSection() {
                   </div>
                   <div>
                     <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Estado</p>
-                    <p className="text-sm font-semibold mt-1 text-emerald-600 dark:text-emerald-400">
+                    <p className="text-sm font-bold mt-1 text-emerald-600 dark:text-emerald-400">
                       {(
                         {
                           ACTIVE: 'Activo',
@@ -338,11 +408,11 @@ export function SelfServiceSection() {
                         >
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-mono text-sm font-semibold tabular-nums">
+                              <span className="font-mono text-sm font-bold tabular-nums">
                                 {rec.number}
                               </span>
                               <span
-                                className="px-2.5 py-0.5 rounded-full text-[11px] font-medium"
+                                className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold"
                                 style={{ color: badge.color, backgroundColor: badge.bg }}
                               >
                                 {badge.label}
@@ -354,7 +424,7 @@ export function SelfServiceSection() {
                           </div>
 
                           <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0">
-                            <span className="text-base font-semibold tabular-nums">
+                            <span className="text-base font-bold tabular-nums">
                               {formatMoney(rec.amountCents, rec.currency)}
                             </span>
                             {rec.shareToken && (
@@ -362,7 +432,7 @@ export function SelfServiceSection() {
                                 href={`${adminUrl}/recibos/${rec.shareToken}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="h-9 px-3.5 rounded-full border inline-flex items-center gap-1.5 text-xs font-medium hover:bg-[var(--bg-subtle)] transition-colors"
+                                className="h-9 px-3.5 rounded-full border inline-flex items-center gap-1.5 text-xs font-semibold hover:bg-[var(--bg-subtle)] transition-colors"
                                 style={{ borderColor: 'var(--border-subtle)' }}
                               >
                                 Ver recibo
@@ -401,11 +471,11 @@ export function SelfServiceSection() {
                         >
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-mono text-sm font-semibold">
+                              <span className="font-mono text-sm font-bold">
                                 {inst.code || 'Acta técnica'}
                               </span>
                               <span
-                                className="px-2.5 py-0.5 rounded-full text-[11px] font-medium"
+                                className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold"
                                 style={{ color: badge.color, backgroundColor: badge.bg }}
                               >
                                 {badge.label}
@@ -422,7 +492,7 @@ export function SelfServiceSection() {
                               href={`${adminUrl}/actas/${inst.shareToken}`}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="h-9 px-3.5 rounded-full border inline-flex items-center justify-center gap-1.5 text-xs font-medium hover:bg-[var(--bg-subtle)] transition-colors shrink-0"
+                              className="h-9 px-3.5 rounded-full border inline-flex items-center justify-center gap-1.5 text-xs font-semibold hover:bg-[var(--bg-subtle)] transition-colors shrink-0"
                               style={{ borderColor: 'var(--border-subtle)' }}
                             >
                               Ver acta

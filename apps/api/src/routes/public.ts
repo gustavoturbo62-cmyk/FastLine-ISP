@@ -401,10 +401,81 @@ const publicLeadSchema = z.object({
   fullName: z.string().trim().min(2, 'Ingresa tu nombre completo.').max(120),
   phone: z.string().trim().min(7, 'Ingresa un número de teléfono válido.').max(30),
   address: z.string().trim().min(5, 'Ingresa tu dirección o referencia.').max(250),
+  coordinates: z.string().trim().max(60).optional(),
   zone: z.string().trim().max(120).optional(),
   planName: z.string().trim().max(120).optional(),
   notes: z.string().trim().max(500).optional(),
   tenantSlug: z.string().trim().max(60).optional(),
+});
+
+async function resolvePublicGoogleMapsApiKey(): Promise<string | null> {
+  const envKey = process.env.GOOGLE_MAPS_API_KEY?.trim();
+  if (envKey) return envKey;
+  const conn = await prisma.apiConnection.findFirst({
+    where: { slug: 'google-maps', isEnabled: true },
+    select: { apiKeyEnc: true },
+  });
+  if (!conn?.apiKeyEnc) return null;
+  try {
+    return decryptSecret(conn.apiKeyEnc).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+publicRouter.get('/google-maps/config', async (_req, res) => {
+  const apiKey = await resolvePublicGoogleMapsApiKey();
+  return sendOk(res, {
+    configured: Boolean(apiKey),
+    apiKey: apiKey ?? null,
+  });
+});
+
+publicRouter.get('/google-maps/reverse', async (req, res) => {
+  const lat = Number(req.query.lat);
+  const lng = Number(req.query.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    return sendError(res, 400, 'INVALID_COORDS', 'Coordenadas inválidas.');
+  }
+  const apiKey = await resolvePublicGoogleMapsApiKey();
+  if (!apiKey) {
+    return sendError(res, 400, 'GOOGLE_MAPS_NOT_CONFIGURED', 'Google Maps API Key no configurada.');
+  }
+  try {
+    const url = `https://maps.googleapis.com/maps/api/geocode/json?latlng=${encodeURIComponent(`${lat},${lng}`)}&language=es&key=${encodeURIComponent(apiKey)}`;
+    const response = await fetch(url);
+    const data = (await response.json()) as {
+      results?: Array<{
+        formatted_address?: string;
+        address_components?: Array<{ long_name: string; types: string[] }>;
+      }>;
+    };
+    const top = data.results?.[0];
+    if (!top) {
+      return sendOk(res, { address: '', city: '', zone: '', formattedAddress: '' });
+    }
+    const comps = top.address_components ?? [];
+    const pick = (types: string[]) =>
+      comps.find((c) => types.some((t) => c.types.includes(t)))?.long_name ?? '';
+    const route = pick(['route']);
+    const streetNum = pick(['street_number']);
+    const street = [route, streetNum].filter(Boolean).join(' ').trim();
+    const zone = pick([
+      'sublocality_level_1',
+      'sublocality',
+      'neighborhood',
+      'administrative_area_level_3',
+    ]);
+    const city = pick(['locality', 'administrative_area_level_2', 'administrative_area_level_1']);
+    return sendOk(res, {
+      address: street || top.formatted_address?.split(',').slice(0, 2).join(', ').trim() || '',
+      city,
+      zone,
+      formattedAddress: top.formatted_address ?? '',
+    });
+  } catch {
+    return sendError(res, 502, 'GEOCODE_ERROR', 'No se pudo consultar Google Geocoding API.');
+  }
 });
 
 publicRouter.post('/leads', async (req, res) => {
@@ -422,11 +493,16 @@ publicRouter.post('/leads', async (req, res) => {
   try {
     const d = parsed.data;
     const tenant = await resolvePublicTenant(d.tenantSlug || '');
+    const mapLink = d.coordinates
+      ? `https://www.google.com/maps?q=${encodeURIComponent(d.coordinates.replace(/\s+/g, ''))}`
+      : null;
     const summaryLines = [
       '📋 NUEVA SOLICITUD DE INSTALACIÓN (WEB)',
       `• Nombre: ${d.fullName}`,
       `• Teléfono: ${d.phone}`,
       `• Dirección: ${d.address}`,
+      ...(d.coordinates ? [`• Coordenadas: ${d.coordinates}`] : []),
+      ...(mapLink ? [`• Mapa: ${mapLink}`] : []),
       ...(d.zone ? [`• Zona: ${d.zone}`] : []),
       ...(d.planName ? [`• Plan deseado: ${d.planName}`] : []),
       ...(d.notes ? [`• Comentarios: ${d.notes}`] : []),

@@ -77,13 +77,13 @@ export function PaymentMethodsSection() {
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
           {METHODS.map((m) => {
             const Icon = m.icon;
             return (
               <div
                 key={m.name}
-                className="rounded-3xl border p-6 flex flex-col justify-between transition-all hover:-translate-y-0.5"
+                className="rounded-2xl sm:rounded-3xl border p-4 sm:p-6 flex flex-col justify-between transition-all hover:-translate-y-0.5 min-w-0"
                 style={{
                   borderColor: 'var(--border-subtle)',
                   backgroundColor: 'var(--bg-surface)',
@@ -91,7 +91,7 @@ export function PaymentMethodsSection() {
                 }}
               >
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-5">
+                  <div className="flex items-center justify-between gap-1.5 sm:gap-2 mb-3.5 sm:mb-5">
                     {m.logoSrc ? (
                       <img
                         src={m.logoSrc}
@@ -100,28 +100,28 @@ export function PaymentMethodsSection() {
                         height={44}
                         loading="lazy"
                         decoding="async"
-                        className="w-11 h-11 rounded-2xl object-cover shrink-0 shadow-sm"
+                        className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl object-cover shrink-0 shadow-sm"
                       />
                     ) : Icon ? (
                       <span
-                        className="w-11 h-11 rounded-2xl inline-flex items-center justify-center shrink-0"
+                        className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl inline-flex items-center justify-center shrink-0"
                         style={{
                           backgroundColor: `color-mix(in srgb, ${m.accent} 14%, transparent)`,
                           color: m.accent,
                         }}
                       >
-                        <Icon className="w-5 h-5" />
+                        <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
                       </span>
                     ) : null}
                     <span
-                      className="px-2.5 py-0.5 rounded-full font-mono-label text-[10px] border"
+                      className="px-2 py-0.5 rounded-full font-mono-label text-[9px] sm:text-[10px] border truncate"
                       style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
                     >
                       {m.badge}
                     </span>
                   </div>
-                  <h3 className="text-lg font-semibold tracking-tight">{m.name}</h3>
-                  <p className="mt-2 text-sm leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                  <h3 className="text-sm sm:text-lg font-semibold tracking-tight leading-snug">{m.name}</h3>
+                  <p className="mt-1.5 sm:mt-2 text-[11px] sm:text-sm leading-relaxed" style={{ color: 'var(--text-muted)' }}>
                     {m.desc}
                   </p>
                 </div>

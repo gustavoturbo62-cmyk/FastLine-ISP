@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 :root {
-  --bg-canvas: #f8f9fb;
+  --bg-canvas: #ffffff;
   --bg-surface: #ffffff;
   --bg-elevated: #f1f3f7;
   --bg-subtle: #f3f4f6;
@@ -15,15 +15,27 @@
   --brand-accent: #2563eb;
   --brand-accent-foreground: #ffffff;
   --brand-danger: #dc2626;
-  --radius-base: 0.875rem;
-  --font-sans: 'Geist', 'Inter', system-ui, -apple-system, sans-serif;
-  --font-serif: 'Instrument Serif', Georgia, serif;
+  --radius-base: 1rem;
+  --font-sans: 'Plus Jakarta Sans', 'Geist', system-ui, -apple-system, sans-serif;
+  --font-display: 'Outfit', var(--font-sans);
   --font-mono: 'Geist Mono', ui-monospace, monospace;
+
+  /* ISP Campaign Band Tokens — dynamically derived from backend branding (--brand-accent) */
+  --isp-deep: color-mix(in srgb, var(--brand-accent) 22%, #05070c);
+  --isp-mid: color-mix(in srgb, var(--brand-accent) 44%, #090d16);
+  --isp-bright: color-mix(in srgb, var(--brand-accent) 72%, #0b1020);
+  --isp-glow: color-mix(in srgb, var(--brand-accent) 62%, #ffffff);
+  --isp-soft-text: color-mix(in srgb, var(--brand-accent) 22%, #ffffff);
+  --isp-ring: color-mix(in srgb, var(--brand-accent) 48%, rgba(255, 255, 255, 0.25));
+  --isp-cta: var(--brand-accent);
+  --isp-cta-hover: color-mix(in srgb, var(--brand-accent) 88%, #ffffff);
+  --isp-cta-fg: var(--brand-accent-foreground, #ffffff);
+
   --md3-accent-container: color-mix(in srgb, var(--brand-accent) 12%, transparent);
   --md3-danger-container: color-mix(in srgb, var(--brand-danger) 12%, transparent);
-  --md3-elevation-1: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(15, 23, 42, 0.04);
-  --md3-elevation-2: 0 6px 20px rgba(15, 23, 42, 0.07), 0 18px 40px rgba(15, 23, 42, 0.06);
-  --md3-elevation-3: 0 16px 48px rgba(15, 23, 42, 0.12), 0 4px 16px rgba(15, 23, 42, 0.05);
+  --md3-elevation-1: 0 2px 10px rgba(15, 23, 42, 0.05), 0 8px 28px rgba(15, 23, 42, 0.05);
+  --md3-elevation-2: 0 10px 30px rgba(15, 23, 42, 0.09), 0 20px 50px rgba(15, 23, 42, 0.07);
+  --md3-elevation-3: 0 20px 60px rgba(15, 23, 42, 0.16), 0 6px 20px rgba(15, 23, 42, 0.08);
   color-scheme: light;
 }
 
@@ -42,9 +54,12 @@
   --brand-accent: #60a5fa;
   --brand-accent-foreground: #090a0d;
   --brand-danger: #ff5c5c;
-  --md3-elevation-1: 0 1px 2px rgba(0, 0, 0, 0.5), 0 4px 18px rgba(0, 0, 0, 0.35);
-  --md3-elevation-2: 0 8px 28px rgba(0, 0, 0, 0.55), 0 2px 10px rgba(0, 0, 0, 0.35);
-  --md3-elevation-3: 0 22px 60px rgba(0, 0, 0, 0.72), 0 8px 20px rgba(0, 0, 0, 0.45);
+  --isp-deep: color-mix(in srgb, var(--brand-accent) 16%, #05070c);
+  --isp-mid: color-mix(in srgb, var(--brand-accent) 34%, #080b13);
+  --isp-bright: color-mix(in srgb, var(--brand-accent) 58%, #0a0f1c);
+  --md3-elevation-1: 0 2px 10px rgba(0, 0, 0, 0.45), 0 8px 24px rgba(0, 0, 0, 0.35);
+  --md3-elevation-2: 0 10px 32px rgba(0, 0, 0, 0.6), 0 4px 14px rgba(0, 0, 0, 0.4);
+  --md3-elevation-3: 0 24px 64px rgba(0, 0, 0, 0.75), 0 8px 24px rgba(0, 0, 0, 0.45);
   color-scheme: dark;
 }
 
@@ -62,8 +77,13 @@ body {
   overflow-x: clip;
 }
 
+.font-display {
+  font-family: var(--font-display);
+}
+
 .font-display-serif {
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
+  font-weight: 800;
 }
 
 .font-mono-label {
@@ -74,62 +94,198 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Awesmos-inspired atmospheric hero glow + BoardUI subtle vertical light streaks */
-.hero-aurora {
+/* Bold ISP gradient bands synced dynamically with backend branding */
+.isp-band {
+  position: relative;
+  background:
+    radial-gradient(60% 80% at 88% 18%, color-mix(in srgb, var(--brand-accent) 42%, transparent) 0%, transparent 65%),
+    radial-gradient(45% 65% at 8% 85%, color-mix(in srgb, var(--brand-accent) 32%, transparent) 0%, transparent 70%),
+    linear-gradient(135deg, var(--isp-deep) 0%, var(--isp-mid) 54%, var(--isp-bright) 100%);
+  color: #ffffff;
+}
+
+.isp-band-soft {
+  position: relative;
+  background:
+    radial-gradient(55% 75% at 90% 50%, color-mix(in srgb, var(--brand-accent) 36%, transparent) 0%, transparent 65%),
+    radial-gradient(40% 60% at 10% 20%, color-mix(in srgb, var(--brand-accent) 26%, transparent) 0%, transparent 70%),
+    linear-gradient(115deg, var(--isp-deep) 0%, var(--isp-mid) 62%, var(--isp-bright) 100%);
+  color: #ffffff;
+}
+
+/* High-impact glowing fiber wave curves */
+.isp-fiber-lines {
   background-image:
-    radial-gradient(65% 55% at 50% 0%, color-mix(in srgb, var(--brand-accent) 20%, transparent) 0%, transparent 70%),
-    radial-gradient(40% 45% at 85% 25%, color-mix(in srgb, var(--brand-accent) 14%, transparent) 0%, transparent 70%),
-    linear-gradient(
-      90deg,
-      transparent 0%,
-      color-mix(in srgb, var(--brand-accent) 5%, transparent) 22%,
-      transparent 44%,
-      color-mix(in srgb, var(--brand-accent) 4%, transparent) 68%,
-      transparent 100%
+    repeating-radial-gradient(
+      ellipse 80% 50% at 95% 95%,
+      transparent 0px,
+      transparent 22px,
+      color-mix(in srgb, var(--isp-glow) 22%, transparent) 23px,
+      transparent 25px
     );
 }
 
-.hero-grid-bg {
-  background-image:
-    linear-gradient(to right, color-mix(in srgb, var(--border-subtle) 45%, transparent) 1px, transparent 1px),
-    linear-gradient(to bottom, color-mix(in srgb, var(--border-subtle) 45%, transparent) 1px, transparent 1px);
-  background-size: 56px 56px;
-  mask-image: radial-gradient(ellipse 80% 70% at 50% 15%, black 20%, transparent 95%);
-  -webkit-mask-image: radial-gradient(ellipse 80% 70% at 50% 15%, black 20%, transparent 95%);
-}
-
-/* Awesmos-style glossy pill CTA with automatic WCAG foreground contrast */
-.pill-cta {
+/* Neon frame glow synced to backend accent */
+.isp-neon-card {
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--brand-accent) 100%, #ffffff 10%) 0%,
+    rgba(255, 255, 255, 0.10) 0%,
+    rgba(255, 255, 255, 0.04) 100%
+  );
+  border: 1.5px solid var(--isp-ring);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 12px 36px rgba(5, 7, 12, 0.35);
+}
+
+.isp-neon-card-featured {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--brand-accent) 32%, transparent) 0%,
+    color-mix(in srgb, var(--isp-mid) 55%, transparent) 100%
+  );
+  border: 2px solid var(--isp-glow);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 18px 48px color-mix(in srgb, var(--brand-accent) 38%, transparent);
+}
+
+/* High-contrast CTA button using backend accent + auto WCAG foreground */
+.isp-cta-btn {
+  background: linear-gradient(180deg, var(--isp-cta-hover) 0%, var(--isp-cta) 100%);
+  color: var(--isp-cta-fg);
+  font-weight: 800;
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--brand-accent) 32%, transparent);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+}
+.isp-cta-btn:hover {
+  filter: brightness(1.06);
+  transform: translateY(-2px);
+  box-shadow: 0 12px 30px color-mix(in srgb, var(--brand-accent) 44%, transparent);
+}
+.isp-cta-btn:active {
+  transform: translateY(0) scale(0.98);
+}
+
+/* Brand primary pill CTA (for light/neutral sections) */
+.pill-cta {
+  background: linear-gradient(
+    135deg,
+    var(--isp-bright) 0%,
     var(--brand-accent) 100%
   );
   color: var(--brand-accent-foreground, #ffffff);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    0 6px 18px color-mix(in srgb, var(--brand-accent) 22%, transparent);
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 8px 20px color-mix(in srgb, var(--brand-accent) 30%, transparent);
 }
 .pill-cta:hover {
-  filter: brightness(0.95);
-  transform: translateY(-1px);
-}
-.dark .pill-cta:hover {
   filter: brightness(1.06);
+  transform: translateY(-1px);
 }
 .pill-cta:active {
   transform: translateY(0) scale(0.98);
 }
 
-/* Smooth glass dock & card rim */
+/* Glass navigation bar synced with backend deep brand tone */
 .glass-panel {
-  background-color: color-mix(in srgb, var(--bg-surface) 78%, transparent);
+  background-color: color-mix(in srgb, var(--isp-deep) 78%, transparent);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-  border-color: color-mix(in srgb, var(--border-subtle) 85%, transparent);
+  border-color: color-mix(in srgb, var(--isp-glow) 28%, rgba(255, 255, 255, 0.14));
 }
 
-/* BoardUI-inspired click-origin circular reveal view transition */
+/* Soft highlight chip synced with backend accent */
+.isp-highlight-badge {
+  background-color: var(--brand-accent);
+  color: var(--brand-accent-foreground, #ffffff);
+}
+
+/* Spinning circular badge (inspired by "INTERNET ULTRA VELOZ" badge in refs 2 & 3) */
+@keyframes slowSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin-slow {
+  animation: slowSpin 18s linear infinite;
+}
+
+/* Floating subtle bob for decorative shapes */
+@keyframes softFloat {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+.float-soft {
+  animation: softFloat 5.5s ease-in-out infinite;
+}
+
+/* Animated fiber-optic light trails & sparks around hero portrait */
+@keyframes fiberFlow {
+  0% {
+    stroke-dashoffset: 320;
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.9;
+  }
+  70% {
+    opacity: 0.75;
+  }
+  100% {
+    stroke-dashoffset: -320;
+    opacity: 0;
+  }
+}
+
+@keyframes fiberSpark {
+  0%, 100% {
+    transform: scale(0.6);
+    opacity: 0.25;
+  }
+  50% {
+    transform: scale(1.25);
+    opacity: 1;
+  }
+}
+
+.fiber-trail {
+  stroke-dasharray: 120 260;
+  animation: fiberFlow 4.2s ease-in-out infinite;
+}
+.fiber-trail-slow {
+  stroke-dasharray: 95 280;
+  animation: fiberFlow 5.8s ease-in-out 1.4s infinite;
+}
+.fiber-spark {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fiberSpark 2.8s ease-in-out infinite;
+}
+.fiber-spark-delay-1 {
+  animation-delay: 0.9s;
+}
+.fiber-spark-delay-2 {
+  animation-delay: 1.8s;
+}
+.fiber-spark-delay-3 {
+  animation-delay: 0.4s;
+}
+
+/* View transition */
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;
@@ -197,7 +353,7 @@ dialog.mobile-drawer {
   box-shadow: var(--md3-elevation-3);
 }
 dialog.mobile-drawer::backdrop {
-  background: rgba(0, 0, 0, 0.52);
+  background: color-mix(in srgb, var(--isp-deep) 72%, transparent);
   backdrop-filter: blur(6px);
 }
 
@@ -230,7 +386,6 @@ dialog.mobile-drawer::backdrop {
   animation: backdropFadeIn 0.22s ease both;
 }
 
-/* Sleek modal internal scrollbar */
 .modal-scroll {
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -245,30 +400,6 @@ dialog.mobile-drawer::backdrop {
 .modal-scroll::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--border-strong) 75%, transparent);
   border-radius: 999px;
-}
-
-/* Distinct subtle section atmospheres */
-.bg-dots-subtle {
-  background-image: radial-gradient(color-mix(in srgb, var(--border-strong) 55%, transparent) 1px, transparent 1px);
-  background-size: 22px 22px;
-}
-
-.bg-diagonal-subtle {
-  background-image: repeating-linear-gradient(
-    -45deg,
-    transparent,
-    transparent 24px,
-    color-mix(in srgb, var(--border-subtle) 55%, transparent) 24px,
-    color-mix(in srgb, var(--border-subtle) 55%, transparent) 25px
-  );
-}
-
-.bg-glow-center {
-  background-image: radial-gradient(
-    55% 60% at 50% 0%,
-    color-mix(in srgb, var(--brand-accent) 9%, transparent) 0%,
-    transparent 75%
-  );
 }
 
 /* Full-bleed smooth infinite marquee */
@@ -305,6 +436,59 @@ dialog.mobile-drawer::backdrop {
   animation-play-state: paused;
 }
 
+/* Dynamic field style synced with backend Personalización -> inputStyle */
+.ui-field {
+  background-color: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-base, 0.75rem);
+  color: var(--text-primary);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+}
+.ui-field:focus {
+  outline: none;
+  border-color: var(--brand-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-accent) 20%, transparent);
+}
+
+:root[data-input-style='FILLED_TONAL'] .ui-field {
+  background-color: var(--bg-subtle);
+  border: none;
+  border-bottom: 2px solid var(--border-strong);
+  border-radius: var(--radius-base, 0.75rem) var(--radius-base, 0.75rem) 0 0;
+}
+:root[data-input-style='FILLED_TONAL'] .ui-field:focus {
+  border-bottom-color: var(--brand-accent);
+  box-shadow: none;
+}
+
+:root[data-input-style='UNDERLINE_MINIMAL'] .ui-field {
+  background-color: transparent;
+  border: none;
+  border-bottom: 1.5px solid var(--border-strong);
+  border-radius: 0;
+}
+:root[data-input-style='UNDERLINE_MINIMAL'] .ui-field:focus {
+  border-bottom-color: var(--brand-accent);
+  box-shadow: none;
+}
+
+:root[data-input-style='PILL_SOFT'] .ui-field {
+  background-color: var(--bg-subtle);
+  border: 1px solid transparent;
+  border-radius: 9999px;
+}
+:root[data-input-style='PILL_SOFT'] .ui-field:focus {
+  background-color: var(--bg-surface);
+  border-color: var(--brand-accent);
+}
+
+:root[data-input-style='SHADOW_CARD'] .ui-field {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-base, 0.875rem);
+  box-shadow: var(--md3-elevation-1);
+}
+
 /* Reduced motion */
 @media (prefers-reduced-motion: reduce) {
   html {
@@ -316,7 +500,12 @@ dialog.mobile-drawer::backdrop {
   .animate-rise-delay-3,
   .faq-chevron,
   .marquee-track,
-  .marquee-track-slow {
+  .marquee-track-slow,
+  .spin-slow,
+  .float-soft,
+  .fiber-trail,
+  .fiber-trail-slow,
+  .fiber-spark {
     animation: none !important;
     transition: none !important;
   }

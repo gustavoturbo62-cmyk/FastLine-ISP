@@ -65,6 +65,7 @@ export interface PublicAppearance {
   fontFamily?: string;
   fontScale?: string;
   borderRadius?: string;
+  inputStyle?: string;
 }
 
 export interface PublicService {

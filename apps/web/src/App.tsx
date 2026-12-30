@@ -2,9 +2,8 @@ import { lazy, Suspense, useState } from 'react';
 import { BrandingProvider } from './providers/BrandingProvider.js';
 import { Navbar } from './components/Navbar.js';
 import { HeroSection } from './components/HeroSection.js';
-import { NetworkBentoSection } from './components/NetworkBentoSection.js';
 import { PlansSection } from './components/PlansSection.js';
-import { SpeedTestSection } from './components/SpeedTestSection.js';
+import { BenefitsSection } from './components/BenefitsSection.js';
 import { CoverageSection } from './components/CoverageSection.js';
 import { PaymentMethodsSection } from './components/PaymentMethodsSection.js';
 import { SelfServiceSection } from './components/SelfServiceSection.js';
@@ -71,12 +70,11 @@ export default function App() {
 
         <main id="contenido-principal" className="flex-1">
           <HeroSection onOpenConsulta={() => openConsulta('receipts')} />
-          <Reveal><NetworkBentoSection /></Reveal>
           <Reveal><PlansSection onRequestPlan={openInstall} /></Reveal>
-          <Reveal><SpeedTestSection onRequestPlan={openInstall} /></Reveal>
+          <Reveal><BenefitsSection /></Reveal>
+          <Reveal><SelfServiceSection onOpenFault={() => setFaultOpen(true)} /></Reveal>
           <Reveal><CoverageSection onRequestInstall={openInstall} /></Reveal>
           <Reveal><PaymentMethodsSection /></Reveal>
-          <Reveal><SelfServiceSection /></Reveal>
           <Reveal><TestimonialsSection /></Reveal>
           <Reveal><FaqSection onOpenFault={() => setFaultOpen(true)} /></Reveal>
         </main>

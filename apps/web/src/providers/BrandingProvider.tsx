@@ -226,6 +226,8 @@ function applyAppearanceTokens(
     root.style.setProperty('--radius-base', appearance.borderRadius);
   }
 
+  root.dataset.inputStyle = appearance.inputStyle || 'OUTLINED_CLEAN';
+
   if (appearance.fontFamily) {
     const stack =
       appearance.fontFamily === 'System UI'
