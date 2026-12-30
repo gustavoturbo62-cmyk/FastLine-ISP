@@ -271,7 +271,7 @@ export function InventoryPage() {
           if (first) setHistoryQuery((q) => q || first.code);
           return first;
         });
-      } else {
+      } else if (prodRes.error.code !== 'ABORTED') {
         showToast({
           variant: 'error',
           title: 'Error cargando inventario',

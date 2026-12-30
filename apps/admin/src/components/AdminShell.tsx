@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   Users,
@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../providers/AuthProvider.js';
 import { useSystemConfig } from '../providers/SystemConfigProvider.js';
-import { apiFetch } from '../lib/api.js';
+import { abortPendingPageRequests, apiFetch } from '../lib/api.js';
 import type { SystemAppearanceConfig } from '@fastline/shared';
 import { CommandPalette } from './CommandPalette.js';
 import { TenantSwitcher } from './TenantSwitcher.js';
@@ -60,7 +60,17 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const { company, isDark, toggleTheme, setThemeMode, updateCompanyLocal, updateAppearanceLocal } =
     useSystemConfig();
   const navigate = useNavigate();
+  const location = useLocation();
+  const prevPathRef = useRef(location.pathname);
   const activeTenantId = user?.activeTenant?.id ?? null;
+
+  // Cancel in-flight GET requests from the previous module immediately on navigation
+  useEffect(() => {
+    if (prevPathRef.current !== location.pathname) {
+      prevPathRef.current = location.pathname;
+      abortPendingPageRequests();
+    }
+  }, [location.pathname]);
 
   // Keep branding (logos, favicon/PWA) & appearance in sync when switching tenants
   useEffect(() => {

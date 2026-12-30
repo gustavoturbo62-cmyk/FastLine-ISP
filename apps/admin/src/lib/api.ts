@@ -30,6 +30,33 @@ export function isSseSupported(): Promise<boolean> {
 }
 
 const DEFAULT_TIMEOUT_MS = 25_000;
+const pendingPageControllers = new Set<AbortController>();
+
+function shouldAbortOnNavigation(path: string, init: RequestInit): boolean {
+  const method = (init.method ?? 'GET').toUpperCase();
+  if (method !== 'GET') return false;
+  if (
+    path.includes('/auth/') ||
+    path.includes('/health') ||
+    path.includes('/settings/public') ||
+    path.includes('/settings/company') ||
+    path.includes('/settings/appearance')
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Cancels all in-flight module GET requests when the user navigates away,
+ * immediately freeing HTTP/1.1 connection slots and stopping background work.
+ */
+export function abortPendingPageRequests(): void {
+  for (const controller of pendingPageControllers) {
+    controller.abort();
+  }
+  pendingPageControllers.clear();
+}
 
 export async function apiFetch<T>(
   path: string,
@@ -44,8 +71,15 @@ export async function apiFetch<T>(
   }
 
   const controller = init.signal ? null : new AbortController();
+  const trackForNavigation = controller !== null && shouldAbortOnNavigation(path, init);
+  if (trackForNavigation) pendingPageControllers.add(controller);
+
+  let timedOut = false;
   const timeoutId = controller
-    ? setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS)
+    ? setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, DEFAULT_TIMEOUT_MS)
     : null;
 
   try {
@@ -66,6 +100,12 @@ export async function apiFetch<T>(
     return json;
   } catch (err) {
     const isAbort = err instanceof DOMException && err.name === 'AbortError';
+    if (isAbort && !timedOut) {
+      return {
+        ok: false,
+        error: { code: 'ABORTED', message: '' },
+      };
+    }
     return {
       ok: false,
       error: {
@@ -77,5 +117,6 @@ export async function apiFetch<T>(
     };
   } finally {
     if (timeoutId !== null) clearTimeout(timeoutId);
+    if (trackForNavigation && controller) pendingPageControllers.delete(controller);
   }
 }

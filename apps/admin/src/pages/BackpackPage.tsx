@@ -103,7 +103,7 @@ export function BackpackPage() {
           const withItems = res.data.backpacks.find((b) => b.totalItems > 0);
           return withItems?.userId || res.data.backpacks[0]?.userId || '';
         });
-      } else if (!silent) {
+      } else if (!silent && res.error.code !== 'ABORTED') {
         showToast({
           variant: 'error',
           title: 'No se pudo cargar mochilas',
