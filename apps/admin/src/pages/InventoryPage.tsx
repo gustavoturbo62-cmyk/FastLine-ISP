@@ -111,20 +111,20 @@ interface StaffUser {
 
 interface BackpackHeldItem {
   productId: string;
-  productCode: string;
-  productName: string;
+  code: string;
+  name: string;
   unit: string;
   variantName: string;
   serialMac: string;
   quantity: number;
   unitCost: number;
-  totalCost: number;
+  totalValue: number;
   currency: string;
 }
 
 interface BackpackSummary {
   userId: string;
-  userName: string;
+  name: string;
   totalItems: number;
   totalValue: number;
   items: BackpackHeldItem[];
@@ -140,9 +140,11 @@ const MOVEMENT_LABELS: Record<string, { label: string; color: string }> = {
   ADJUSTMENT: { label: 'Ajuste', color: 'var(--text-muted)' },
 };
 
-function formatCurrency(val: number, currency = 'PEN') {
+function formatCurrency(val: number | null | undefined, currency = 'PEN') {
   const sym = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : 'S/';
-  return `${sym} ${val.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const num = Number(val);
+  const safe = Number.isFinite(num) ? num : 0;
+  return `${sym} ${safe.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function getInitials(name: string) {
@@ -479,9 +481,9 @@ export function InventoryPage() {
     if (!q) return items;
     return items.filter(
       (i) =>
-        i.productName.toLowerCase().includes(q) ||
-        i.productCode.toLowerCase().includes(q) ||
-        i.serialMac.toLowerCase().includes(q),
+        (i.name || '').toLowerCase().includes(q) ||
+        (i.code || '').toLowerCase().includes(q) ||
+        (i.serialMac || '').toLowerCase().includes(q),
     );
   }, [selectedBackpack, assignProductSearch]);
 
@@ -1821,9 +1823,9 @@ export function InventoryPage() {
                         }}
                       >
                         <div className="min-w-0">
-                          <div className="text-xs font-semibold truncate">{item.productName}</div>
+                          <div className="text-xs font-semibold truncate">{item.name}</div>
                           <div className="text-[10px] font-mono" style={{ color: 'var(--text-muted)' }}>
-                            {item.productCode} {item.serialMac ? `· SN ${item.serialMac}` : ''}
+                            {item.code} {item.serialMac ? `· SN ${item.serialMac}` : ''}
                           </div>
                         </div>
                         <span className="text-xs font-bold tabular-nums shrink-0">
@@ -1946,9 +1948,9 @@ export function InventoryPage() {
                     style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
                   >
                     <div className="min-w-0">
-                      <div className="font-semibold truncate">{item.productName}</div>
+                      <div className="font-semibold truncate">{item.name}</div>
                       <div className="text-[10px] font-mono" style={{ color: 'var(--text-muted)' }}>
-                        {item.productCode} {item.serialMac ? `· ${item.serialMac}` : ''}
+                        {item.code} {item.serialMac ? `· ${item.serialMac}` : ''}
                       </div>
                     </div>
                     <div className="text-right shrink-0">
@@ -1956,7 +1958,7 @@ export function InventoryPage() {
                         {item.quantity} {item.unit}
                       </div>
                       <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                        {formatCurrency(item.totalCost, item.currency)}
+                        {formatCurrency(item.totalValue, item.currency)}
                       </div>
                     </div>
                   </div>
