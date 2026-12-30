@@ -53,6 +53,21 @@ function isSmartOltConn(c: { slug?: string; name?: string; baseUrl?: string; ext
   return kind === 'smartolt' || s.includes('smartolt') || n.includes('smartolt') || b.includes('smartolt.com');
 }
 
+function connMatchesTenant(
+  c: { extraConfig?: unknown },
+  tenantId: string | null | undefined,
+): boolean {
+  if (!tenantId) return true;
+  const extra = (c.extraConfig ?? null) as Record<string, unknown> | null;
+  const connTenantId = typeof extra?.tenantId === 'string' && extra.tenantId.trim()
+    ? extra.tenantId.trim()
+    : null;
+  // Connections explicitly bound to a tenant are strictly isolated to that tenant
+  if (connTenantId) return connTenantId === tenantId;
+  // Legacy unbound connections stay accessible only when no tenant-specific restriction exists
+  return true;
+}
+
 function decryptOptional(enc?: string | null): string {
   if (!enc) return '';
   try {
@@ -174,7 +189,8 @@ networkRouter.get(
   '/network/devices',
   requireAuth,
   requireAnyPermission('network.read', 'network.manage', 'settings.read'),
-  async (_req, res) => {
+  async (req, res) => {
+    const activeTenantId = req.auth?.tenantId ?? null;
     const all = await prisma.apiConnection.findMany({
       orderBy: { createdAt: 'desc' },
       select: {
@@ -192,6 +208,8 @@ networkRouter.get(
       },
     });
 
+    const tenantScoped = all.filter((c) => connMatchesTenant(c, activeTenantId));
+
     const mapConn = (c: (typeof all)[number]) => ({
       id: c.id,
       slug: c.slug,
@@ -205,8 +223,8 @@ networkRouter.get(
       updatedAt: c.updatedAt,
     });
 
-    const mikrotik = all.filter(isMikroTikConn).map(mapConn);
-    const smartolt = all.filter(isSmartOltConn).map(mapConn);
+    const mikrotik = tenantScoped.filter(isMikroTikConn).map(mapConn);
+    const smartolt = tenantScoped.filter(isSmartOltConn).map(mapConn);
 
     return sendOk(res, { mikrotik, smartolt });
   },
@@ -219,7 +237,9 @@ networkRouter.post(
   async (req, res) => {
     const id = String(req.params.id);
     const conn = await prisma.apiConnection.findUnique({ where: { id } });
-    if (!conn) return sendError(res, 404, 'NOT_FOUND', 'Equipo MikroTik no encontrado.');
+    if (!conn || !connMatchesTenant(conn, req.auth?.tenantId)) {
+      return sendError(res, 404, 'NOT_FOUND', 'Equipo MikroTik no encontrado.');
+    }
 
     const cfg = parseMikroTikConnection({
       name: conn.name,
@@ -252,7 +272,9 @@ networkRouter.post(
     }
 
     const conn = await prisma.apiConnection.findUnique({ where: { id } });
-    if (!conn) return sendError(res, 404, 'NOT_FOUND', 'Equipo MikroTik no encontrado.');
+    if (!conn || !connMatchesTenant(conn, req.auth?.tenantId)) {
+      return sendError(res, 404, 'NOT_FOUND', 'Equipo MikroTik no encontrado.');
+    }
 
     const cfg = parseMikroTikConnection({
       name: conn.name,
@@ -283,7 +305,9 @@ networkRouter.post(
     }
 
     const conn = await prisma.apiConnection.findUnique({ where: { id } });
-    if (!conn) return sendError(res, 404, 'NOT_FOUND', 'Equipo MikroTik no encontrado.');
+    if (!conn || !connMatchesTenant(conn, req.auth?.tenantId)) {
+      return sendError(res, 404, 'NOT_FOUND', 'Equipo MikroTik no encontrado.');
+    }
 
     const result = await suspendPppoeUser(
       parseMikroTikConnection({
@@ -313,7 +337,9 @@ networkRouter.post(
     }
 
     const conn = await prisma.apiConnection.findUnique({ where: { id } });
-    if (!conn) return sendError(res, 404, 'NOT_FOUND', 'Equipo MikroTik no encontrado.');
+    if (!conn || !connMatchesTenant(conn, req.auth?.tenantId)) {
+      return sendError(res, 404, 'NOT_FOUND', 'Equipo MikroTik no encontrado.');
+    }
 
     const result = await reactivatePppoeUser(
       parseMikroTikConnection({
@@ -338,7 +364,9 @@ networkRouter.post(
   async (req, res) => {
     const id = String(req.params.id);
     const conn = await prisma.apiConnection.findUnique({ where: { id } });
-    if (!conn) return sendError(res, 404, 'NOT_FOUND', 'Conexión SmartOLT no encontrada.');
+    if (!conn || !connMatchesTenant(conn, req.auth?.tenantId)) {
+      return sendError(res, 404, 'NOT_FOUND', 'Conexión SmartOLT no encontrada.');
+    }
 
     try {
       const result = await testSmartOltConnection(conn.baseUrl, decryptOptional(conn.apiKeyEnc));
@@ -365,7 +393,9 @@ networkRouter.get(
   async (req, res) => {
     const id = String(req.params.id);
     const conn = await prisma.apiConnection.findUnique({ where: { id } });
-    if (!conn) return sendError(res, 404, 'NOT_FOUND', 'Conexión SmartOLT no encontrada.');
+    if (!conn || !connMatchesTenant(conn, req.auth?.tenantId)) {
+      return sendError(res, 404, 'NOT_FOUND', 'Conexión SmartOLT no encontrada.');
+    }
 
     try {
       const olts = await getSmartOltOlts(conn.baseUrl, decryptOptional(conn.apiKeyEnc));
@@ -383,7 +413,9 @@ networkRouter.get(
   async (req, res) => {
     const id = String(req.params.id);
     const conn = await prisma.apiConnection.findUnique({ where: { id } });
-    if (!conn) return sendError(res, 404, 'NOT_FOUND', 'Conexión SmartOLT no encontrada.');
+    if (!conn || !connMatchesTenant(conn, req.auth?.tenantId)) {
+      return sendError(res, 404, 'NOT_FOUND', 'Conexión SmartOLT no encontrada.');
+    }
 
     try {
       const data = await getSmartOltOnusOverview(conn.baseUrl, decryptOptional(conn.apiKeyEnc));
@@ -401,7 +433,9 @@ networkRouter.get(
   async (req, res) => {
     const id = String(req.params.id);
     const conn = await prisma.apiConnection.findUnique({ where: { id } });
-    if (!conn) return sendError(res, 404, 'NOT_FOUND', 'Conexión SmartOLT no encontrada.');
+    if (!conn || !connMatchesTenant(conn, req.auth?.tenantId)) {
+      return sendError(res, 404, 'NOT_FOUND', 'Conexión SmartOLT no encontrada.');
+    }
 
     try {
       const onus = await getSmartOltUnconfigured(conn.baseUrl, decryptOptional(conn.apiKeyEnc));

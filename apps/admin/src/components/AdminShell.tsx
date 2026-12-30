@@ -527,7 +527,13 @@ export function AdminShell({ children }: { children: ReactNode }) {
         >
           Saltar al contenido principal
         </a>
-        <main id="admin-main-content" className="flex-1 w-full min-w-0 px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-8">{children}</main>
+        <main
+          key={activeTenantId ?? 'default'}
+          id="admin-main-content"
+          className="flex-1 w-full min-w-0 px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-8"
+        >
+          {children}
+        </main>
       </div>
 
       {/* Mobile Split Floating Capsule Navbar + Detached Menu FAB (Material Design 3 Expressive) */}
