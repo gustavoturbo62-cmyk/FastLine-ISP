@@ -456,6 +456,27 @@ export function MessagesPage() {
     activeIdRef.current = activeId;
   }, [activeId]);
 
+  // Disable native browser & APK pull-to-refresh while inside Messages/Chat
+  useEffect(() => {
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtmlY = html.style.overscrollBehaviorY;
+    const prevBodyY = body.style.overscrollBehaviorY;
+    html.style.overscrollBehaviorY = 'none';
+    body.style.overscrollBehaviorY = 'none';
+
+    const bridge = (
+      window as unknown as { FastlineApp?: { setPullToRefreshEnabled?: (enabled: boolean) => void } }
+    ).FastlineApp;
+    bridge?.setPullToRefreshEnabled?.(false);
+
+    return () => {
+      html.style.overscrollBehaviorY = prevHtmlY;
+      body.style.overscrollBehaviorY = prevBodyY;
+      bridge?.setPullToRefreshEnabled?.(true);
+    };
+  }, []);
+
   // Lock background page scroll & hide mobile navbar behind fullscreen chat on mobile
   useEffect(() => {
     if (!activeId) return;
