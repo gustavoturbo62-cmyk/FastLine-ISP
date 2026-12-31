@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Landmark,
+  Loader2,
   Plus,
   Save,
   Share2,
   Trash2,
 } from 'lucide-react';
-import type { InputStyle } from '@fastline/shared';
+import type { BankAccountItem, InputStyle } from '@fastline/shared';
+import { apiFetch } from '../lib/api.js';
 import { useToast } from '../providers/GlobalToastProvider.js';
 import { GlobalInputField } from './GlobalInputField.js';
 
@@ -66,14 +68,34 @@ export function CompanyExtraCards({
 
   const [accounts, setAccounts] = useState<TenantBankAccount[]>([]);
   const [socials, setSocials] = useState<TenantSocialLinks>(EMPTY_SOCIALS);
+  const [savingBanks, setSavingBanks] = useState(false);
 
-  useEffect(() => {
+  const loadBanksFromApi = useCallback(async () => {
+    const res = await apiFetch<{ accounts: BankAccountItem[] }>('/admin/api/v1/settings/bank-accounts');
+    if (res.ok && res.data.accounts.length > 0) {
+      setAccounts(
+        res.data.accounts.map((a) => ({
+          id: a.id,
+          bankName: a.bankName,
+          accountType: a.accountType,
+          currency: a.currency,
+          accountNumber: a.accountNumber,
+          cci: a.cci || '',
+          holderName: a.holderName,
+        })),
+      );
+      return;
+    }
     try {
       const rawBanks = localStorage.getItem(getStorageKey('banks', tenantId));
       setAccounts(rawBanks ? (JSON.parse(rawBanks) as TenantBankAccount[]) : []);
     } catch {
       setAccounts([]);
     }
+  }, [tenantId]);
+
+  useEffect(() => {
+    void loadBanksFromApi();
 
     try {
       const rawSocials = localStorage.getItem(getStorageKey('socials', tenantId));
@@ -85,7 +107,7 @@ export function CompanyExtraCards({
     } catch {
       setSocials(EMPTY_SOCIALS);
     }
-  }, [tenantId]);
+  }, [tenantId, loadBanksFromApi]);
 
   function addAccount() {
     setAccounts((prev) => [
@@ -106,23 +128,55 @@ export function CompanyExtraCards({
     setAccounts((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
   }
 
-  function removeAccount(id: string) {
+  async function removeAccount(id: string) {
     setAccounts((prev) => prev.filter((a) => a.id !== id));
+    if (!id.startsWith('bank-')) {
+      await apiFetch(`/admin/api/v1/settings/bank-accounts/${id}`, { method: 'DELETE' });
+    }
   }
 
-  function saveBanks() {
+  async function saveBanks() {
+    setSavingBanks(true);
     try {
+      for (const acc of accounts) {
+        if (!acc.bankName.trim() || !acc.accountNumber.trim()) continue;
+        const isWallet = /yape|plin|billetera/i.test(`${acc.bankName} ${acc.accountType}`);
+        const payload = {
+          bankName: acc.bankName.trim(),
+          accountType: acc.accountType,
+          currency: acc.currency.split(' ')[0] || 'PEN',
+          accountNumber: acc.accountNumber.trim(),
+          cci: acc.cci.trim() || null,
+          holderName: acc.holderName.trim() || acc.bankName.trim(),
+          isWallet,
+          isActive: true,
+        };
+        if (acc.id.startsWith('bank-')) {
+          await apiFetch('/admin/api/v1/settings/bank-accounts', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
+        } else {
+          await apiFetch(`/admin/api/v1/settings/bank-accounts/${acc.id}`, {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+          });
+        }
+      }
       localStorage.setItem(getStorageKey('banks', tenantId), JSON.stringify(accounts));
+      await loadBanksFromApi();
       showToast({
         variant: 'success',
-        title: 'Cuentas bancarias guardadas',
-        description: tenantName ? `Actualizadas para ${tenantName}.` : undefined,
+        title: 'Cuentas bancarias guardadas en servidor',
+        description: tenantName ? `Actualizadas para ${tenantName} y portal de corte.` : undefined,
       });
     } catch {
       showToast({
         variant: 'error',
         title: 'No se pudo guardar las cuentas bancarias',
       });
+    } finally {
+      setSavingBanks(false);
     }
   }
 
@@ -197,14 +251,15 @@ export function CompanyExtraCards({
             </button>
             <button
               type="button"
-              onClick={saveBanks}
-              className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg text-xs font-medium cursor-pointer"
+              disabled={savingBanks}
+              onClick={() => void saveBanks()}
+              className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-50"
               style={{
                 backgroundColor: 'var(--brand-primary)',
                 color: 'var(--brand-primary-foreground)',
               }}
             >
-              <Save className="w-3.5 h-3.5" />
+              {savingBanks ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
               <span>Guardar</span>
             </button>
           </div>

@@ -1,12 +1,17 @@
 import type {
   BillingCycle,
+  CableServiceType,
   ConversationChannel,
   ConversationStatus,
+  CpeOwnershipType,
   CustomerStatus,
   CustomerType,
   InstallationStatus,
   MessageSenderType,
+  NetworkAccessType,
+  NetworkHostStatus,
   ServiceCategory,
+  ServiceQosMode,
   ServiceStatus,
 } from './enums.js';
 import type { SystemAppearanceConfig } from './schemas.js';
@@ -91,9 +96,32 @@ export interface CustomerItem {
   } | null;
   notes: string | null;
   pppoeUsername?: string | null;
+  hasPppoePassword?: boolean;
   onuSerial?: string | null;
   mikrotikConnectionId?: string | null;
   smartoltConnectionId?: string | null;
+  networkAccessType?: NetworkAccessType | null;
+  subnetId?: string | null;
+  ipAddress?: string | null;
+  macAddress?: string | null;
+  cpeModel?: string | null;
+  cpeOwnership?: CpeOwnershipType | null;
+  installationPriceCents?: number | null;
+  routerIp?: string | null;
+  wifiSsid?: string | null;
+  hasWifiPassword?: boolean;
+  ttlChange?: boolean;
+  dnsFilter?: boolean;
+  accessPorts?: {
+    http?: number | null;
+    https?: number | null;
+    ssh?: number | null;
+    winbox?: number | null;
+    telnet?: number | null;
+    api?: number | null;
+    apiSsl?: number | null;
+    ftp?: number | null;
+  } | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -176,15 +204,148 @@ export interface ServiceItem {
   category: ServiceCategory;
   categories: ServiceCategory[];
   priceCents: number;
+  basePriceCents?: number | null;
+  taxPercent?: number | null;
   currency: string;
   billingCycle: BillingCycle;
   downloadMbps: number | null;
   uploadMbps: number | null;
+  qosMode?: ServiceQosMode;
+  downloadKbps?: number | null;
+  uploadKbps?: number | null;
+  burstLimitDownKbps?: number | null;
+  burstLimitUpKbps?: number | null;
+  burstThresholdDownKbps?: number | null;
+  burstThresholdUpKbps?: number | null;
+  burstTimeDownSec?: number | null;
+  burstTimeUpSec?: number | null;
+  speedtestControlEnabled?: boolean;
+  speedtestDownKbps?: number | null;
+  speedtestUpKbps?: number | null;
+  smartoltDownProfile?: string | null;
+  smartoltUpProfile?: string | null;
+  cableType?: CableServiceType | null;
+  channelCount?: number | null;
+  mikrotikProfileName?: string | null;
+  applyToAllRouters?: boolean;
   features: string[];
   isFeatured: boolean;
   status: ServiceStatus;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface NetworkInterfaceItem {
+  id: string;
+  routerConnectionId: string;
+  name: string;
+  type: string;
+  isWan: boolean;
+  comment: string | null;
+  syncedFromRouter: boolean;
+  vlans: NetworkVlanItem[];
+  _count?: { subnets: number };
+}
+
+export interface NetworkVlanItem {
+  id: string;
+  routerConnectionId: string;
+  interfaceId: string;
+  vlanId: number;
+  name: string;
+  comment: string | null;
+  syncedFromRouter: boolean;
+}
+
+export interface NetworkSubnetItem {
+  id: string;
+  routerConnectionId: string;
+  accessType: NetworkAccessType;
+  networkId: string;
+  prefix: number;
+  includeNetworkAndBroadcast: boolean;
+  gatewayIp: string | null;
+  interfaceId: string | null;
+  interface?: { id: string; name: string; type: string } | null;
+  vlanId: string | null;
+  vlan?: { id: string; name: string; vlanId: number } | null;
+  comment: string | null;
+  autoSyncRouter: boolean;
+  stats: {
+    total: number;
+    available: number;
+    assigned: number;
+    excluded: number;
+    reserved: number;
+    usagePct: number;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NetworkHostItem {
+  id: string;
+  subnetId: string;
+  ipAddress: string;
+  ipInt: number;
+  status: NetworkHostStatus;
+  customerId: string | null;
+  customer?: { id: string; fullName: string; code: string | null; status: CustomerStatus } | null;
+  macAddress: string | null;
+  pppoeUsername: string | null;
+  label: string | null;
+  excludeReason: string | null;
+  isNetworkOrBroadcast: boolean;
+  syncedWithRouter: boolean;
+}
+
+export interface NetworkSuspensionPolicyItem {
+  id?: string;
+  uploadLimitKbps: number;
+  downloadLimitKbps: number;
+  redirectUrl: string | null;
+  pageTitleHtml: string;
+  pageMessageHtml: string;
+  autoSuspendEnabled: boolean;
+  graceDays: number;
+  qosControlEnabled: boolean;
+  speedtestSpeedtest: boolean;
+  speedtestNperf: boolean;
+  speedtestFast: boolean;
+}
+
+export interface BankAccountItem {
+  id: string;
+  bankName: string;
+  shortName: string | null;
+  accountType: string;
+  currency: string;
+  accountNumber: string;
+  cci: string | null;
+  holderName: string;
+  isWallet: boolean;
+  logoUrl: string | null;
+  qrImageUrl: string | null;
+  isActive: boolean;
+  sortOrder: number;
+}
+
+export interface BackupScheduleItem {
+  isEnabled: boolean;
+  intervalDays: number;
+  runHour: number;
+  runMinute: number;
+  retentionCount: number;
+  sendByEmail: boolean;
+  recipientEmail: string | null;
+  mailAccountId: string | null;
+  customSmtpHost: string | null;
+  customSmtpPort: number | null;
+  customSmtpTls: boolean;
+  customSmtpUser: string | null;
+  hasCustomSmtpPass: boolean;
+  lastRunAt: string | null;
+  lastStatus: string | null;
 }
 
 export interface ServiceSummaryStats {

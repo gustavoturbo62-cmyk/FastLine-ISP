@@ -193,3 +193,18 @@ export type MailAccountProvider = (typeof MAIL_ACCOUNT_PROVIDERS)[number];
 
 export const MAIL_SYNC_STATUSES = ['IDLE', 'SYNCING', 'OK', 'ERROR'] as const;
 export type MailSyncStatus = (typeof MAIL_SYNC_STATUSES)[number];
+
+export const NETWORK_ACCESS_TYPES = ['PPPOE', 'ARP', 'STATIC'] as const;
+export type NetworkAccessType = (typeof NETWORK_ACCESS_TYPES)[number];
+
+export const NETWORK_HOST_STATUSES = ['AVAILABLE', 'ASSIGNED', 'EXCLUDED', 'RESERVED'] as const;
+export type NetworkHostStatus = (typeof NETWORK_HOST_STATUSES)[number];
+
+export const SERVICE_QOS_MODES = ['NONE', 'SIMPLE_QUEUE', 'QUEUE_TREE', 'OLT_PROFILE'] as const;
+export type ServiceQosMode = (typeof SERVICE_QOS_MODES)[number];
+
+export const CABLE_SERVICE_TYPES = ['CATV', 'IPTV'] as const;
+export type CableServiceType = (typeof CABLE_SERVICE_TYPES)[number];
+
+export const CPE_OWNERSHIP_TYPES = ['ISP', 'CLIENT'] as const;
+export type CpeOwnershipType = (typeof CPE_OWNERSHIP_TYPES)[number];

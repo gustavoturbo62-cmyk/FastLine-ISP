@@ -404,3 +404,329 @@ export async function reactivatePppoeUser(
     message: `Servicio PPPoE "${user}" reactivado correctamente.`,
   };
 }
+
+export async function createMikroTikVlan(
+  config: MikroTikConfig,
+  params: { name: string; vlanId: number; interfaceName: string; comment?: string },
+): Promise<{ success: boolean; message: string }> {
+  const existing = await queryMikroTikRows(
+    config,
+    ['/interface/vlan/print', `?name=${params.name}`],
+    7000,
+  );
+  if (existing.success && existing.rows.length > 0) {
+    return { success: true, message: `VLAN "${params.name}" ya existe en el MikroTik.` };
+  }
+  const cmd = [
+    '/interface/vlan/add',
+    `=name=${params.name}`,
+    `=vlan-id=${params.vlanId}`,
+    `=interface=${params.interfaceName}`,
+  ];
+  if (params.comment) cmd.push(`=comment=${params.comment}`);
+  const exec = await executeRouterOsCommands(config, [cmd], 8000);
+  if (!exec.success) return { success: false, message: exec.error || 'Error creando VLAN.' };
+  const trap = extractTrapError(exec.sentences);
+  if (trap) return { success: false, message: trap };
+  return { success: true, message: `VLAN "${params.name}" (ID ${params.vlanId}) creada en MikroTik.` };
+}
+
+export async function upsertMikroTikPppProfile(
+  config: MikroTikConfig,
+  params: { name: string; rateLimit?: string | null; localAddress?: string | null; comment?: string },
+): Promise<{ success: boolean; action: 'created' | 'updated'; message: string }> {
+  const existing = await queryMikroTikRows(
+    config,
+    ['/ppp/profile/print', `?name=${params.name}`],
+    7000,
+  );
+  if (!existing.success) {
+    return { success: false, action: 'created', message: existing.error || 'Error consultando perfiles PPP.' };
+  }
+
+  const row = existing.rows[0];
+  const cmd = row?.['.id']
+    ? ['/ppp/profile/set', `=.id=${row['.id']}`]
+    : ['/ppp/profile/add', `=name=${params.name}`];
+  if (params.rateLimit) cmd.push(`=rate-limit=${params.rateLimit}`);
+  if (params.localAddress) cmd.push(`=local-address=${params.localAddress}`);
+  if (params.comment) cmd.push(`=comment=${params.comment}`);
+
+  const exec = await executeRouterOsCommands(config, [cmd], 8000);
+  if (!exec.success) {
+    return { success: false, action: row?.['.id'] ? 'updated' : 'created', message: exec.error || 'Error sincronizando perfil PPP.' };
+  }
+  const trap = extractTrapError(exec.sentences);
+  if (trap) {
+    return { success: false, action: row?.['.id'] ? 'updated' : 'created', message: trap };
+  }
+  return {
+    success: true,
+    action: row?.['.id'] ? 'updated' : 'created',
+    message: `Perfil PPP "${params.name}" ${row?.['.id'] ? 'actualizado' : 'creado'} en MikroTik.`,
+  };
+}
+
+export async function upsertMikroTikPppoeSecret(
+  config: MikroTikConfig,
+  params: {
+    username: string;
+    password?: string | null;
+    remoteAddress?: string | null;
+    profile?: string | null;
+    comment?: string | null;
+    disabled?: boolean;
+  },
+): Promise<{ success: boolean; action: 'created' | 'updated'; message: string }> {
+  const username = params.username.trim();
+  if (!username) return { success: false, action: 'created', message: 'Usuario PPPoE requerido.' };
+
+  const existing = await queryMikroTikRows(config, ['/ppp/secret/print', `?name=${username}`], 7000);
+  if (!existing.success) {
+    return { success: false, action: 'created', message: existing.error || 'Error consultando PPPoE secret.' };
+  }
+
+  const row = existing.rows[0];
+  const cmd = row?.['.id']
+    ? ['/ppp/secret/set', `=.id=${row['.id']}`]
+    : ['/ppp/secret/add', `=name=${username}`, '=service=pppoe'];
+
+  if (params.password) cmd.push(`=password=${params.password}`);
+  if (params.remoteAddress) cmd.push(`=remote-address=${params.remoteAddress}`);
+  if (params.profile) cmd.push(`=profile=${params.profile}`);
+  if (params.comment !== undefined && params.comment !== null) cmd.push(`=comment=${params.comment}`);
+  if (params.disabled !== undefined) cmd.push(`=disabled=${params.disabled ? 'yes' : 'no'}`);
+
+  const exec = await executeRouterOsCommands(config, [cmd], 8000);
+  if (!exec.success) {
+    return { success: false, action: row?.['.id'] ? 'updated' : 'created', message: exec.error || 'Error guardando secret PPPoE.' };
+  }
+  const trap = extractTrapError(exec.sentences);
+  if (trap) return { success: false, action: row?.['.id'] ? 'updated' : 'created', message: trap };
+
+  return {
+    success: true,
+    action: row?.['.id'] ? 'updated' : 'created',
+    message: `Secret PPPoE "${username}" ${row?.['.id'] ? 'actualizado' : 'creado'} en MikroTik.`,
+  };
+}
+
+export async function upsertMikroTikSimpleQueue(
+  config: MikroTikConfig,
+  params: {
+    name: string;
+    target: string;
+    maxLimit: string;
+    burstLimit?: string | null;
+    burstThreshold?: string | null;
+    burstTime?: string | null;
+    comment?: string | null;
+  },
+): Promise<{ success: boolean; action: 'created' | 'updated'; message: string }> {
+  const existing = await queryMikroTikRows(
+    config,
+    ['/queue/simple/print', `?name=${params.name}`],
+    7000,
+  );
+  if (!existing.success) {
+    return { success: false, action: 'created', message: existing.error || 'Error consultando colas simples.' };
+  }
+
+  const row = existing.rows[0];
+  const cmd = row?.['.id']
+    ? ['/queue/simple/set', `=.id=${row['.id']}`]
+    : ['/queue/simple/add', `=name=${params.name}`];
+  cmd.push(`=target=${params.target.includes('/') ? params.target : `${params.target}/32`}`);
+  cmd.push(`=max-limit=${params.maxLimit}`);
+  if (params.burstLimit) cmd.push(`=burst-limit=${params.burstLimit}`);
+  if (params.burstThreshold) cmd.push(`=burst-threshold=${params.burstThreshold}`);
+  if (params.burstTime) cmd.push(`=burst-time=${params.burstTime}`);
+  if (params.comment) cmd.push(`=comment=${params.comment}`);
+
+  const exec = await executeRouterOsCommands(config, [cmd], 8000);
+  if (!exec.success) {
+    return { success: false, action: row?.['.id'] ? 'updated' : 'created', message: exec.error || 'Error guardando cola simple.' };
+  }
+  const trap = extractTrapError(exec.sentences);
+  if (trap) return { success: false, action: row?.['.id'] ? 'updated' : 'created', message: trap };
+
+  return {
+    success: true,
+    action: row?.['.id'] ? 'updated' : 'created',
+    message: `Cola simple "${params.name}" ${row?.['.id'] ? 'actualizada' : 'creada'} en MikroTik.`,
+  };
+}
+
+export async function upsertMikroTikArpEntry(
+  config: MikroTikConfig,
+  params: { address: string; macAddress: string; interfaceName: string; comment?: string | null },
+): Promise<{ success: boolean; action: 'created' | 'updated'; message: string }> {
+  const existing = await queryMikroTikRows(
+    config,
+    ['/ip/arp/print', `?address=${params.address}`],
+    7000,
+  );
+  if (!existing.success) {
+    return { success: false, action: 'created', message: existing.error || 'Error consultando tabla ARP.' };
+  }
+
+  const row = existing.rows[0];
+  const cmd = row?.['.id']
+    ? ['/ip/arp/set', `=.id=${row['.id']}`]
+    : ['/ip/arp/add', `=address=${params.address}`];
+  cmd.push(`=mac-address=${params.macAddress}`);
+  cmd.push(`=interface=${params.interfaceName}`);
+  if (params.comment) cmd.push(`=comment=${params.comment}`);
+
+  const exec = await executeRouterOsCommands(config, [cmd], 8000);
+  if (!exec.success) {
+    return { success: false, action: row?.['.id'] ? 'updated' : 'created', message: exec.error || 'Error guardando entrada ARP.' };
+  }
+  const trap = extractTrapError(exec.sentences);
+  if (trap) return { success: false, action: row?.['.id'] ? 'updated' : 'created', message: trap };
+
+  return {
+    success: true,
+    action: row?.['.id'] ? 'updated' : 'created',
+    message: `Entrada ARP ${params.address} ${row?.['.id'] ? 'actualizada' : 'creada'} en MikroTik.`,
+  };
+}
+
+export async function applySuspensionAddressList(
+  config: MikroTikConfig,
+  params: { ipAddress: string; listName?: string; suspend: boolean; comment?: string },
+): Promise<{ success: boolean; message: string }> {
+  const listName = params.listName || 'FASTLINE_SUSPENDIDOS';
+  const existing = await queryMikroTikRows(
+    config,
+    ['/ip/firewall/address-list/print', `?list=${listName}`, `?address=${params.ipAddress}`],
+    7000,
+  );
+  if (!existing.success) {
+    return { success: false, message: existing.error || 'Error consultando address-list.' };
+  }
+
+  const cmds: string[][] = [];
+  if (params.suspend) {
+    if (existing.rows.length === 0) {
+      const cmd = ['/ip/firewall/address-list/add', `=list=${listName}`, `=address=${params.ipAddress}`];
+      if (params.comment) cmd.push(`=comment=${params.comment}`);
+      cmds.push(cmd);
+    }
+  } else {
+    for (const row of existing.rows) {
+      if (row['.id']) cmds.push(['/ip/firewall/address-list/remove', `=.id=${row['.id']}`]);
+    }
+  }
+
+  if (cmds.length === 0) {
+    return {
+      success: true,
+      message: params.suspend
+        ? `La IP ${params.ipAddress} ya estaba en ${listName}.`
+        : `La IP ${params.ipAddress} no estaba en ${listName}.`,
+    };
+  }
+
+  const exec = await executeRouterOsCommands(config, cmds, 8000);
+  if (!exec.success) return { success: false, message: exec.error || 'Error aplicando address-list.' };
+  const trap = extractTrapError(exec.sentences);
+  if (trap) return { success: false, message: trap };
+
+  return {
+    success: true,
+    message: params.suspend
+      ? `IP ${params.ipAddress} agregada a ${listName}.`
+      : `IP ${params.ipAddress} removida de ${listName}.`,
+  };
+}
+
+export interface RouterIpUsageEntry {
+  ipAddress: string;
+  source: 'ppp_secret' | 'ppp_active' | 'arp' | 'ip_address';
+  username?: string;
+  macAddress?: string;
+  interfaceName?: string;
+  comment?: string;
+}
+
+export async function syncRouterSubnetsUsage(
+  config: MikroTikConfig,
+): Promise<{ success: boolean; entries: RouterIpUsageEntry[]; error?: string }> {
+  const [secrets, actives, arps, addresses] = await Promise.all([
+    queryMikroTikRows(config, ['/ppp/secret/print'], 9000),
+    queryMikroTikRows(config, ['/ppp/active/print'], 9000),
+    queryMikroTikRows(config, ['/ip/arp/print'], 9000),
+    queryMikroTikRows(config, ['/ip/address/print'], 9000),
+  ]);
+
+  if (!secrets.success && !actives.success && !arps.success && !addresses.success) {
+    return {
+      success: false,
+      entries: [],
+      error: secrets.error || actives.error || arps.error || addresses.error || 'No se pudo conectar al MikroTik.',
+    };
+  }
+
+  const entries: RouterIpUsageEntry[] = [];
+  if (secrets.success) {
+    for (const r of secrets.rows) {
+      if (r['remote-address']) {
+        entries.push({
+          ipAddress: r['remote-address'].trim(),
+          source: 'ppp_secret',
+          username: r.name,
+          comment: r.comment,
+        });
+      }
+      if (r['local-address']) {
+        entries.push({
+          ipAddress: r['local-address'].trim(),
+          source: 'ppp_secret',
+          username: r.name,
+          comment: `Local address de ${r.name || 'PPPoE'}`,
+        });
+      }
+    }
+  }
+  if (actives.success) {
+    for (const r of actives.rows) {
+      if (r.address) {
+        entries.push({
+          ipAddress: r.address.trim(),
+          source: 'ppp_active',
+          username: r.name,
+          macAddress: r['caller-id'],
+        });
+      }
+    }
+  }
+  if (arps.success) {
+    for (const r of arps.rows) {
+      if (r.address) {
+        entries.push({
+          ipAddress: r.address.trim(),
+          source: 'arp',
+          macAddress: r['mac-address'],
+          interfaceName: r.interface,
+          comment: r.comment,
+        });
+      }
+    }
+  }
+  if (addresses.success) {
+    for (const r of addresses.rows) {
+      const cleanIp = String(r.address || '').split('/')[0].trim();
+      if (cleanIp) {
+        entries.push({
+          ipAddress: cleanIp,
+          source: 'ip_address',
+          interfaceName: r.interface,
+          comment: r.comment || `Interfaz ${r.interface || ''}`,
+        });
+      }
+    }
+  }
+
+  return { success: true, entries };
+}

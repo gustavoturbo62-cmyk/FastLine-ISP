@@ -292,6 +292,13 @@ model Tenant {
   inventoryCategories InventoryCategory[]
   inventoryRequests   InventoryRequest[]
   backupLogs          BackupLog[]
+  networkInterfaces   NetworkInterface[]
+  networkVlans        NetworkVlan[]
+  networkSubnets      NetworkSubnet[]
+  networkHosts        NetworkHost[]
+  suspensionPolicy    NetworkSuspensionPolicy?
+  bankAccounts        BankAccount[]
+  backupSchedule      BackupSchedule?
 }
 
 model TenantMember {
@@ -493,6 +500,7 @@ model Customer {
   ftthPorts      FtthPort[]
   refreshTokens  RefreshToken[]
   receipts       Receipt[]
+  networkHosts   NetworkHost[]
   createdAt      DateTime             @default(now())
   updatedAt      DateTime       @updatedAt
 
@@ -504,27 +512,47 @@ model Customer {
 }
 
 model Service {
-  id           String          @id @default(cuid())
-  tenantId     String?
-  tenant       Tenant?         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  code         String?
-  name         String
-  description  String?         @db.Text
-  category     ServiceCategory   @default(INTERNET)
-  categories   ServiceCategory[] @default([INTERNET])
-  priceCents   Int               @default(0)
-  currency     String          @default("PEN")
-  billingCycle BillingCycle    @default(MONTHLY)
-  downloadMbps Int?
-  uploadMbps   Int?
-  features     String[]        @default([])
-  isFeatured   Boolean           @default(false)
-  status       ServiceStatus     @default(ACTIVE)
-  customers    Customer[]
-  installations InstallationRecord[]
-  receipts     Receipt[]
-  createdAt    DateTime          @default(now())
-  updatedAt    DateTime        @updatedAt
+  id                      String           @id @default(cuid())
+  tenantId                String?
+  tenant                  Tenant?          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  code                    String?
+  name                    String
+  description             String?          @db.Text
+  category                ServiceCategory  @default(INTERNET)
+  categories              ServiceCategory[] @default([INTERNET])
+  priceCents              Int              @default(0)
+  basePriceCents          Int?
+  taxPercent              Decimal?         @db.Decimal(5, 2)
+  currency                String           @default("PEN")
+  billingCycle            BillingCycle     @default(MONTHLY)
+  downloadMbps            Int?
+  uploadMbps              Int?
+  qosMode                 ServiceQosMode   @default(NONE)
+  downloadKbps            Int?
+  uploadKbps              Int?
+  burstLimitDownKbps      Int?
+  burstLimitUpKbps        Int?
+  burstThresholdDownKbps  Int?
+  burstThresholdUpKbps    Int?
+  burstTimeDownSec        Int?
+  burstTimeUpSec          Int?
+  speedtestControlEnabled Boolean          @default(false)
+  speedtestDownKbps       Int?
+  speedtestUpKbps         Int?
+  smartoltDownProfile     String?
+  smartoltUpProfile       String?
+  cableType               CableServiceType?
+  channelCount            Int?
+  mikrotikProfileName     String?
+  applyToAllRouters       Boolean          @default(false)
+  features                String[]         @default([])
+  isFeatured              Boolean          @default(false)
+  status                  ServiceStatus    @default(ACTIVE)
+  customers               Customer[]
+  installations           InstallationRecord[]
+  receipts                Receipt[]
+  createdAt               DateTime         @default(now())
+  updatedAt               DateTime         @updatedAt
 
   @@unique([tenantId, code])
   @@index([tenantId, status])
@@ -1172,4 +1200,179 @@ model BackupLog {
   createdAt DateTime @default(now())
 
   @@index([tenantId])
+}
+
+enum NetworkAccessType {
+  PPPOE
+  ARP
+  STATIC
+}
+
+enum NetworkHostStatus {
+  AVAILABLE
+  ASSIGNED
+  EXCLUDED
+  RESERVED
+}
+
+enum ServiceQosMode {
+  NONE
+  SIMPLE_QUEUE
+  QUEUE_TREE
+  OLT_PROFILE
+}
+
+enum CableServiceType {
+  CATV
+  IPTV
+}
+
+model NetworkInterface {
+  id                 String          @id @default(cuid())
+  tenantId           String?
+  tenant             Tenant?         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  routerConnectionId String
+  name               String
+  type               String          @default("ether") // ether | sfp | bridge | bonding | wlan | vlan | other
+  isWan              Boolean         @default(false)
+  comment            String?
+  syncedFromRouter   Boolean         @default(false)
+  vlans              NetworkVlan[]
+  subnets            NetworkSubnet[]
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  @@unique([routerConnectionId, name])
+  @@index([tenantId, routerConnectionId])
+}
+
+model NetworkVlan {
+  id                 String           @id @default(cuid())
+  tenantId           String?
+  tenant             Tenant?          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  routerConnectionId String
+  interfaceId        String
+  interface          NetworkInterface @relation(fields: [interfaceId], references: [id], onDelete: Cascade)
+  vlanId             Int
+  name               String
+  comment            String?
+  syncedFromRouter   Boolean          @default(false)
+  subnets            NetworkSubnet[]
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  @@unique([routerConnectionId, interfaceId, vlanId])
+  @@index([tenantId, routerConnectionId])
+}
+
+model NetworkSubnet {
+  id                         String            @id @default(cuid())
+  tenantId                   String?
+  tenant                     Tenant?           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  routerConnectionId         String
+  accessType                 NetworkAccessType @default(PPPOE)
+  networkId                  String
+  prefix                     Int
+  includeNetworkAndBroadcast Boolean           @default(false)
+  gatewayIp                  String?
+  interfaceId                String?
+  interface                  NetworkInterface? @relation(fields: [interfaceId], references: [id], onDelete: SetNull)
+  vlanId                     String?
+  vlan                       NetworkVlan?      @relation(fields: [vlanId], references: [id], onDelete: SetNull)
+  comment                    String?
+  autoSyncRouter             Boolean           @default(false)
+  hosts                      NetworkHost[]
+  createdAt                  DateTime          @default(now())
+  updatedAt                  DateTime          @updatedAt
+
+  @@unique([routerConnectionId, networkId, prefix])
+  @@index([tenantId, routerConnectionId])
+}
+
+model NetworkHost {
+  id                   String            @id @default(cuid())
+  tenantId             String?
+  tenant               Tenant?           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  subnetId             String
+  subnet               NetworkSubnet     @relation(fields: [subnetId], references: [id], onDelete: Cascade)
+  ipAddress            String
+  ipInt                BigInt
+  status               NetworkHostStatus @default(AVAILABLE)
+  customerId           String?
+  customer             Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  macAddress           String?
+  pppoeUsername        String?
+  label                String?
+  excludeReason        String?
+  isNetworkOrBroadcast Boolean           @default(false)
+  syncedWithRouter     Boolean           @default(false)
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+
+  @@unique([subnetId, ipAddress])
+  @@index([subnetId, status])
+  @@index([subnetId, ipInt])
+  @@index([customerId])
+}
+
+model NetworkSuspensionPolicy {
+  id                 String   @id @default(cuid())
+  tenantId           String?  @unique
+  tenant             Tenant?  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  uploadLimitKbps    Int      @default(64)
+  downloadLimitKbps  Int      @default(64)
+  redirectUrl        String?
+  pageTitleHtml      String   @default("Servicio Suspendido")
+  pageMessageHtml    String   @default("Tu servicio se encuentra temporalmente suspendido por saldo pendiente. Realiza tu pago para reconectar de inmediato.") @db.Text
+  autoSuspendEnabled Boolean  @default(false)
+  graceDays          Int      @default(3)
+  qosControlEnabled  Boolean  @default(false)
+  speedtestSpeedtest Boolean  @default(false)
+  speedtestNperf     Boolean  @default(false)
+  speedtestFast      Boolean  @default(false)
+  updatedAt          DateTime @updatedAt
+}
+
+model BankAccount {
+  id            String   @id @default(cuid())
+  tenantId      String?
+  tenant        Tenant?  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  bankName      String
+  shortName     String?
+  accountType   String   @default("Cuenta Corriente")
+  currency      String   @default("PEN")
+  accountNumber String
+  cci           String?
+  holderName    String
+  isWallet      Boolean  @default(false)
+  logoUrl       String?  @db.Text
+  qrImageUrl    String?  @db.Text
+  isActive      Boolean  @default(true)
+  sortOrder     Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([tenantId, isActive])
+}
+
+model BackupSchedule {
+  id                String    @id @default(cuid())
+  tenantId          String?   @unique
+  tenant            Tenant?   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  isEnabled         Boolean   @default(false)
+  intervalDays      Int       @default(1)
+  runHour           Int       @default(3)
+  runMinute         Int       @default(0)
+  retentionCount    Int       @default(14)
+  sendByEmail       Boolean   @default(false)
+  recipientEmail    String?
+  mailAccountId     String?
+  customSmtpHost    String?
+  customSmtpPort    Int?
+  customSmtpTls     Boolean   @default(true)
+  customSmtpUser    String?
+  customSmtpPassEnc String?
+  lastRunAt         DateTime?
+  lastStatus        String?
+  updatedAt         DateTime  @updatedAt
 }

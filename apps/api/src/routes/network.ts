@@ -1,17 +1,25 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
-import { extractOnuSerialFromNotes, getCustomerNetworkFields } from '../lib/customerNetwork.js';
+import {
+  decryptCustomerSecret,
+  extractOnuSerialFromNotes,
+  getCustomerNetworkFields,
+} from '../lib/customerNetwork.js';
 import { decryptSecret } from '../lib/crypto.js';
 import { verifyAccessToken } from '../lib/jwt.js';
 import { requireAuth, requireAnyPermission } from '../middlewares/auth.js';
 import { sendError, sendOk } from '../lib/response.js';
+import { buildMikroTikRateLimit, formatSpeedLimitKbps } from '../lib/ipam.js';
 import {
   parseMikroTikConnection,
   queryMikroTikRows,
   reactivatePppoeUser,
   suspendPppoeUser,
   testMikroTikConnection,
+  upsertMikroTikArpEntry,
+  upsertMikroTikPppoeSecret,
+  upsertMikroTikSimpleQueue,
 } from '../lib/mikrotik.js';
 import {
   authorizeSmartOltOnu,
@@ -985,6 +993,177 @@ networkRouter.get(
       verdict,
       olt: oltResult,
       mikrotik: mkResult,
+    });
+  },
+);
+
+// One-click provisioning (preview or apply) to MikroTik
+networkRouter.post(
+  '/network/customers/:id/provision',
+  requireAuth,
+  requireAnyPermission('network.manage', 'settings.write'),
+  async (req, res) => {
+    const customerId = String(req.params.id);
+    const mode = req.body?.mode === 'apply' ? 'apply' : 'preview';
+    const tenantId = req.auth?.tenantId ?? null;
+
+    const customer = await prisma.customer.findFirst({
+      where: { id: customerId, ...(tenantId ? { tenantId } : {}) },
+      include: { service: true },
+    });
+    if (!customer) return sendError(res, 404, 'NOT_FOUND', 'Cliente no encontrado.');
+
+    const net = await getCustomerNetworkFields(customer.id, true);
+    if (!net.mikrotikConnectionId) {
+      return sendError(res, 400, 'NO_ROUTER', 'Asigna primero un router MikroTik al cliente.');
+    }
+
+    const conn = await prisma.apiConnection.findUnique({ where: { id: net.mikrotikConnectionId } });
+    if (!conn || !connMatchesTenant(conn, tenantId)) {
+      return sendError(res, 404, 'NOT_FOUND', 'Router MikroTik no encontrado.');
+    }
+
+    const subnet = net.subnetId
+      ? await prisma.networkSubnet.findUnique({
+          where: { id: net.subnetId },
+          include: { interface: true, vlan: true },
+        })
+      : null;
+
+    const accessType = net.networkAccessType || subnet?.accessType || 'PPPOE';
+    const svc = customer.service;
+    const profileName =
+      svc?.mikrotikProfileName?.trim() ||
+      (svc ? svc.name.replace(/[^a-zA-Z0-9_-]/g, '_').toUpperCase().slice(0, 48) : null);
+
+    const upKbps = svc?.uploadKbps ?? (svc?.uploadMbps ? svc.uploadMbps * 1000 : null);
+    const downKbps = svc?.downloadKbps ?? (svc?.downloadMbps ? svc.downloadMbps * 1000 : null);
+    const rateLimit = buildMikroTikRateLimit({
+      uploadKbps: upKbps,
+      downloadKbps: downKbps,
+      burstLimitUpKbps: svc?.burstLimitUpKbps,
+      burstLimitDownKbps: svc?.burstLimitDownKbps,
+      burstThresholdUpKbps: svc?.burstThresholdUpKbps,
+      burstThresholdDownKbps: svc?.burstThresholdDownKbps,
+      burstTimeUpSec: svc?.burstTimeUpSec,
+      burstTimeDownSec: svc?.burstTimeDownSec,
+    });
+    const maxLimit = `${formatSpeedLimitKbps(upKbps) || '0'}/${formatSpeedLimitKbps(downKbps) || '0'}`;
+    const pppPass = decryptCustomerSecret(net.pppoePasswordEnc);
+    const comment = `FASTLINE ${customer.code || ''} · ${customer.fullName}`.trim();
+
+    const commandsPreview: string[] = [];
+    if (accessType === 'PPPOE') {
+      if (!net.pppoeUsername) {
+        return sendError(res, 400, 'NO_PPPOE_USER', 'Falta el usuario PPPoE del cliente.');
+      }
+      commandsPreview.push(
+        `/ppp/secret add/set name="${net.pppoeUsername}" service=pppoe` +
+          (pppPass ? ' password="***"' : '') +
+          (net.ipAddress ? ` remote-address=${net.ipAddress}` : '') +
+          (profileName ? ` profile="${profileName}"` : '') +
+          ` disabled=${customer.status === 'SUSPENDED' ? 'yes' : 'no'} comment="${comment}"`,
+      );
+    } else {
+      if (net.ipAddress && net.macAddress && (subnet?.vlan?.name || subnet?.interface?.name)) {
+        commandsPreview.push(
+          `/ip/arp add/set address=${net.ipAddress} mac-address=${net.macAddress} interface="${subnet?.vlan?.name || subnet?.interface?.name}" comment="${comment}"`,
+        );
+      }
+      if (net.ipAddress && (upKbps || downKbps)) {
+        commandsPreview.push(
+          `/queue/simple add/set name="${customer.code || customer.id}" target=${net.ipAddress}/32 max-limit=${maxLimit} comment="${comment}"`,
+        );
+      }
+    }
+
+    if (mode === 'preview') {
+      return sendOk(res, {
+        mode: 'preview',
+        routerName: conn.name,
+        accessType,
+        ipAddress: net.ipAddress,
+        commands: commandsPreview,
+        rateLimit,
+      });
+    }
+
+    const cfg = parseMikroTikConnection({
+      name: conn.name,
+      baseUrl: conn.baseUrl,
+      apiKey: decryptOptional(conn.apiKeyEnc),
+      apiSecret: decryptOptional(conn.apiSecretEnc),
+    });
+
+    const results: Array<{ step: string; success: boolean; message: string }> = [];
+    if (accessType === 'PPPOE') {
+      const r = await upsertMikroTikPppoeSecret(cfg, {
+        username: net.pppoeUsername!,
+        password: pppPass,
+        remoteAddress: net.ipAddress,
+        profile: profileName,
+        comment,
+        disabled: customer.status === 'SUSPENDED',
+      });
+      results.push({ step: 'ppp_secret', success: r.success, message: r.message });
+    } else {
+      const ifaceName = subnet?.vlan?.name || subnet?.interface?.name || null;
+      if (net.ipAddress && net.macAddress && ifaceName) {
+        const rArp = await upsertMikroTikArpEntry(cfg, {
+          address: net.ipAddress,
+          macAddress: net.macAddress,
+          interfaceName: ifaceName,
+          comment,
+        });
+        results.push({ step: 'ip_arp', success: rArp.success, message: rArp.message });
+      }
+      if (net.ipAddress && (upKbps || downKbps)) {
+        const rQ = await upsertMikroTikSimpleQueue(cfg, {
+          name: `${customer.code || customer.id}_${customer.fullName}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48),
+          target: net.ipAddress,
+          maxLimit,
+          burstLimit:
+            svc?.burstLimitUpKbps || svc?.burstLimitDownKbps
+              ? `${formatSpeedLimitKbps(svc?.burstLimitUpKbps ?? upKbps) || '0'}/${formatSpeedLimitKbps(svc?.burstLimitDownKbps ?? downKbps) || '0'}`
+              : null,
+          burstThreshold:
+            svc?.burstThresholdUpKbps || svc?.burstThresholdDownKbps
+              ? `${formatSpeedLimitKbps(svc?.burstThresholdUpKbps ?? upKbps) || '0'}/${formatSpeedLimitKbps(svc?.burstThresholdDownKbps ?? downKbps) || '0'}`
+              : null,
+          burstTime:
+            svc?.burstTimeUpSec || svc?.burstTimeDownSec
+              ? `${svc?.burstTimeUpSec || 8}s/${svc?.burstTimeDownSec || 8}s`
+              : null,
+          comment,
+        });
+        results.push({ step: 'simple_queue', success: rQ.success, message: rQ.message });
+      }
+    }
+
+    const allOk = results.length > 0 && results.every((r) => r.success);
+    if (allOk && net.subnetId && net.ipAddress) {
+      await prisma.networkHost.updateMany({
+        where: { subnetId: net.subnetId, ipAddress: net.ipAddress, customerId: customer.id },
+        data: { syncedWithRouter: true },
+      });
+    }
+
+    if (!allOk) {
+      return sendError(
+        res,
+        502,
+        'PROVISION_ERROR',
+        results.find((r) => !r.success)?.message || 'No se pudo aprovisionar el cliente en MikroTik.',
+        { results },
+      );
+    }
+
+    return sendOk(res, {
+      mode: 'apply',
+      routerName: conn.name,
+      accessType,
+      results,
+      commands: commandsPreview,
     });
   },
 );

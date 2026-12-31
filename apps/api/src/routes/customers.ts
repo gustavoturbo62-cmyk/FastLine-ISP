@@ -13,6 +13,7 @@ import { decryptSecret } from '../lib/crypto.js';
 import { requireAuth, requirePermission } from '../middlewares/auth.js';
 import { recordAudit } from '../lib/audit.js';
 import {
+  assignCustomerIpHost,
   attachCustomerNetworkFields,
   saveCustomerNetworkFields,
 } from '../lib/customerNetwork.js';
@@ -485,10 +486,35 @@ customersRouter.post('/customers', requirePermission('customers.create'), async 
 
     const netFields = await saveCustomerNetworkFields(created.id, {
       pppoeUsername: d.pppoeUsername ?? null,
+      pppoePassword: d.pppoePassword ?? null,
       onuSerial: d.onuSerial ?? null,
       mikrotikConnectionId: d.mikrotikConnectionId ?? null,
       smartoltConnectionId: d.smartoltConnectionId ?? null,
+      networkAccessType: d.networkAccessType ?? null,
+      subnetId: d.subnetId ?? null,
+      ipAddress: d.ipAddress ?? null,
+      macAddress: d.macAddress ?? null,
+      cpeModel: d.cpeModel ?? null,
+      cpeOwnership: d.cpeOwnership ?? null,
+      installationPriceCents: d.installationPriceCents ?? null,
+      routerIp: d.routerIp ?? null,
+      wifiSsid: d.wifiSsid ?? null,
+      wifiPassword: d.wifiPassword ?? null,
+      ttlChange: d.ttlChange ?? false,
+      dnsFilter: d.dnsFilter ?? false,
+      accessPorts: d.accessPorts ?? null,
     });
+
+    if (d.subnetId && d.ipAddress) {
+      await assignCustomerIpHost({
+        tenantId,
+        customerId: created.id,
+        subnetId: d.subnetId,
+        ipAddress: d.ipAddress,
+        macAddress: d.macAddress ?? null,
+        pppoeUsername: d.pppoeUsername ?? null,
+      });
+    }
 
     await recordAudit({
       userId: req.auth!.sub,
@@ -592,12 +618,28 @@ customersRouter.put('/customers/:id', requirePermission('customers.update'), asy
 
   const hasNetPatch =
     d.pppoeUsername !== undefined ||
+    d.pppoePassword !== undefined ||
     d.onuSerial !== undefined ||
     d.mikrotikConnectionId !== undefined ||
-    d.smartoltConnectionId !== undefined;
+    d.smartoltConnectionId !== undefined ||
+    d.networkAccessType !== undefined ||
+    d.subnetId !== undefined ||
+    d.ipAddress !== undefined ||
+    d.macAddress !== undefined ||
+    d.cpeModel !== undefined ||
+    d.cpeOwnership !== undefined ||
+    d.installationPriceCents !== undefined ||
+    d.routerIp !== undefined ||
+    d.wifiSsid !== undefined ||
+    d.wifiPassword !== undefined ||
+    d.ttlChange !== undefined ||
+    d.dnsFilter !== undefined ||
+    d.accessPorts !== undefined;
+
   const netFields = hasNetPatch
     ? await saveCustomerNetworkFields(updated.id, {
         ...(d.pppoeUsername !== undefined ? { pppoeUsername: d.pppoeUsername } : {}),
+        ...(d.pppoePassword !== undefined ? { pppoePassword: d.pppoePassword } : {}),
         ...(d.onuSerial !== undefined ? { onuSerial: d.onuSerial } : {}),
         ...(d.mikrotikConnectionId !== undefined
           ? { mikrotikConnectionId: d.mikrotikConnectionId }
@@ -605,8 +647,37 @@ customersRouter.put('/customers/:id', requirePermission('customers.update'), asy
         ...(d.smartoltConnectionId !== undefined
           ? { smartoltConnectionId: d.smartoltConnectionId }
           : {}),
+        ...(d.networkAccessType !== undefined ? { networkAccessType: d.networkAccessType } : {}),
+        ...(d.subnetId !== undefined ? { subnetId: d.subnetId } : {}),
+        ...(d.ipAddress !== undefined ? { ipAddress: d.ipAddress } : {}),
+        ...(d.macAddress !== undefined ? { macAddress: d.macAddress } : {}),
+        ...(d.cpeModel !== undefined ? { cpeModel: d.cpeModel } : {}),
+        ...(d.cpeOwnership !== undefined ? { cpeOwnership: d.cpeOwnership } : {}),
+        ...(d.installationPriceCents !== undefined
+          ? { installationPriceCents: d.installationPriceCents }
+          : {}),
+        ...(d.routerIp !== undefined ? { routerIp: d.routerIp } : {}),
+        ...(d.wifiSsid !== undefined ? { wifiSsid: d.wifiSsid } : {}),
+        ...(d.wifiPassword !== undefined ? { wifiPassword: d.wifiPassword } : {}),
+        ...(d.ttlChange !== undefined ? { ttlChange: d.ttlChange } : {}),
+        ...(d.dnsFilter !== undefined ? { dnsFilter: d.dnsFilter } : {}),
+        ...(d.accessPorts !== undefined ? { accessPorts: d.accessPorts } : {}),
       })
     : (await attachCustomerNetworkFields([updated]))[0];
+
+  if (d.subnetId !== undefined || d.ipAddress !== undefined) {
+    const ipRes = await assignCustomerIpHost({
+      tenantId: existing.tenantId,
+      customerId: updated.id,
+      subnetId: netFields.subnetId ?? null,
+      ipAddress: netFields.ipAddress ?? null,
+      macAddress: netFields.macAddress ?? null,
+      pppoeUsername: netFields.pppoeUsername ?? null,
+    });
+    if (ipRes.error) {
+      return sendError(res, 409, 'IP_ASSIGNMENT_ERROR', ipRes.error);
+    }
+  }
 
   await recordAudit({
     userId: req.auth!.sub,

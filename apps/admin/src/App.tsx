@@ -45,6 +45,9 @@ const AutomationPage = lazy(() =>
 const PublicInstallationPage = lazy(() =>
   import('./pages/PublicInstallationPage.js').then((m) => ({ default: m.PublicInstallationPage })),
 );
+const PublicSuspensionPage = lazy(() =>
+  import('./pages/PublicSuspensionPage.js').then((m) => ({ default: m.PublicSuspensionPage })),
+);
 const PublicReceiptPage = lazy(() =>
   import('./pages/PublicReceiptPage.js').then((m) => ({ default: m.PublicReceiptPage })),
 );
@@ -110,6 +113,7 @@ function AppRoutes() {
     <Suspense fallback={<RouteLoader />}>
       <Routes>
         <Route path="/actas/:token" element={<PublicInstallationPage />} />
+      <Route path="/corte/:tenantSlug" element={<PublicSuspensionPage />} />
       <Route path="/recibos/:token" element={<PublicReceiptPage />} />
       <Route path="/personal/:token" element={<PublicStaffProfilePage />} />
       <Route path="/consulta/contrato" element={<PublicDniPortalPage mode="contract" />} />

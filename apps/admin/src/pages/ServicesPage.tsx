@@ -20,8 +20,10 @@ import {
 } from 'lucide-react';
 import type {
   BillingCycle,
+  CableServiceType,
   ServiceCategory,
   ServiceItem,
+  ServiceQosMode,
   ServiceStatus,
   ServiceSummaryStats,
 } from '@fastline/shared';
@@ -46,10 +48,27 @@ interface ServiceFormState {
   description: string;
   categories: ServiceCategory[];
   priceAmount: number;
+  taxPercent: number;
   currency: string;
   billingCycle: BillingCycle;
   downloadMbps: number;
   uploadMbps: number;
+  qosMode: ServiceQosMode;
+  burstLimitDownKbps: number;
+  burstLimitUpKbps: number;
+  burstThresholdDownKbps: number;
+  burstThresholdUpKbps: number;
+  burstTimeDownSec: number;
+  burstTimeUpSec: number;
+  speedtestControlEnabled: boolean;
+  speedtestDownKbps: number;
+  speedtestUpKbps: number;
+  smartoltDownProfile: string;
+  smartoltUpProfile: string;
+  cableType: CableServiceType;
+  channelCount: number;
+  mikrotikProfileName: string;
+  applyToAllRouters: boolean;
   features: string[];
   isFeatured: boolean;
   status: ServiceStatus;
@@ -61,10 +80,27 @@ const EMPTY_FORM: ServiceFormState = {
   description: '',
   categories: ['INTERNET'],
   priceAmount: 0,
+  taxPercent: 0,
   currency: 'PEN',
   billingCycle: 'MONTHLY',
   downloadMbps: 0,
   uploadMbps: 0,
+  qosMode: 'NONE',
+  burstLimitDownKbps: 0,
+  burstLimitUpKbps: 0,
+  burstThresholdDownKbps: 0,
+  burstThresholdUpKbps: 0,
+  burstTimeDownSec: 8,
+  burstTimeUpSec: 8,
+  speedtestControlEnabled: false,
+  speedtestDownKbps: 0,
+  speedtestUpKbps: 0,
+  smartoltDownProfile: '',
+  smartoltUpProfile: '',
+  cableType: 'CATV',
+  channelCount: 0,
+  mikrotikProfileName: '',
+  applyToAllRouters: false,
   features: [],
   isFeatured: false,
   status: 'ACTIVE',
@@ -260,10 +296,27 @@ export function ServicesPage() {
       description: service.description ?? '',
       categories: getServiceCategories(service),
       priceAmount: Number((service.priceCents / 100).toFixed(2)),
+      taxPercent: service.taxPercent ?? 0,
       currency: service.currency || 'PEN',
       billingCycle: service.billingCycle,
       downloadMbps: service.downloadMbps ?? 0,
       uploadMbps: service.uploadMbps ?? 0,
+      qosMode: service.qosMode ?? 'NONE',
+      burstLimitDownKbps: service.burstLimitDownKbps ?? 0,
+      burstLimitUpKbps: service.burstLimitUpKbps ?? 0,
+      burstThresholdDownKbps: service.burstThresholdDownKbps ?? 0,
+      burstThresholdUpKbps: service.burstThresholdUpKbps ?? 0,
+      burstTimeDownSec: service.burstTimeDownSec ?? 8,
+      burstTimeUpSec: service.burstTimeUpSec ?? 8,
+      speedtestControlEnabled: Boolean(service.speedtestControlEnabled),
+      speedtestDownKbps: service.speedtestDownKbps ?? 0,
+      speedtestUpKbps: service.speedtestUpKbps ?? 0,
+      smartoltDownProfile: service.smartoltDownProfile ?? '',
+      smartoltUpProfile: service.smartoltUpProfile ?? '',
+      cableType: service.cableType ?? 'CATV',
+      channelCount: service.channelCount ?? 0,
+      mikrotikProfileName: service.mikrotikProfileName ?? '',
+      applyToAllRouters: Boolean(service.applyToAllRouters),
       features: service.features ?? [],
       isFeatured: service.isFeatured,
       status: service.status,
@@ -308,10 +361,34 @@ export function ServicesPage() {
         category: form.categories[0] ?? 'INTERNET',
         categories: form.categories.length > 0 ? form.categories : ['INTERNET'],
         priceCents: Math.max(0, Math.round(form.priceAmount * 100)),
+        taxPercent: form.taxPercent > 0 ? form.taxPercent : null,
         currency: form.currency || 'PEN',
         billingCycle: form.billingCycle,
         downloadMbps: form.downloadMbps > 0 ? Math.round(form.downloadMbps) : null,
         uploadMbps: form.uploadMbps > 0 ? Math.round(form.uploadMbps) : null,
+        qosMode: form.qosMode,
+        downloadKbps: form.downloadMbps > 0 ? Math.round(form.downloadMbps * 1000) : null,
+        uploadKbps: form.uploadMbps > 0 ? Math.round(form.uploadMbps * 1000) : null,
+        burstLimitDownKbps: form.burstLimitDownKbps > 0 ? Math.round(form.burstLimitDownKbps) : null,
+        burstLimitUpKbps: form.burstLimitUpKbps > 0 ? Math.round(form.burstLimitUpKbps) : null,
+        burstThresholdDownKbps:
+          form.burstThresholdDownKbps > 0 ? Math.round(form.burstThresholdDownKbps) : null,
+        burstThresholdUpKbps:
+          form.burstThresholdUpKbps > 0 ? Math.round(form.burstThresholdUpKbps) : null,
+        burstTimeDownSec: form.burstTimeDownSec > 0 ? Math.round(form.burstTimeDownSec) : null,
+        burstTimeUpSec: form.burstTimeUpSec > 0 ? Math.round(form.burstTimeUpSec) : null,
+        speedtestControlEnabled: form.speedtestControlEnabled,
+        speedtestDownKbps: form.speedtestDownKbps > 0 ? Math.round(form.speedtestDownKbps) : null,
+        speedtestUpKbps: form.speedtestUpKbps > 0 ? Math.round(form.speedtestUpKbps) : null,
+        smartoltDownProfile: form.smartoltDownProfile.trim() || null,
+        smartoltUpProfile: form.smartoltUpProfile.trim() || null,
+        cableType: form.categories.some((c) => c === 'TV' || c === 'BUNDLE') ? form.cableType : null,
+        channelCount:
+          form.categories.some((c) => c === 'TV' || c === 'BUNDLE') && form.channelCount > 0
+            ? Math.round(form.channelCount)
+            : null,
+        mikrotikProfileName: form.mikrotikProfileName.trim() || null,
+        applyToAllRouters: form.applyToAllRouters,
         features: form.features,
         isFeatured: form.isFeatured,
         status: form.status,
@@ -1095,22 +1172,170 @@ export function ServicesPage() {
           </div>
 
           {showSpeedFields && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 min-w-0">
+                <GlobalNumberField
+                  label="Bajada"
+                  value={form.downloadMbps}
+                  onChange={(v) => setForm((p) => ({ ...p, downloadMbps: v }))}
+                  min={0}
+                  step={10}
+                  unit="Mbps"
+                />
+                <GlobalNumberField
+                  label="Subida"
+                  value={form.uploadMbps}
+                  onChange={(v) => setForm((p) => ({ ...p, uploadMbps: v }))}
+                  min={0}
+                  step={10}
+                  unit="Mbps"
+                />
+                <GlobalNumberField
+                  label="Impuesto (IGV)"
+                  value={form.taxPercent}
+                  onChange={(v) => setForm((p) => ({ ...p, taxPercent: v }))}
+                  min={0}
+                  max={100}
+                  unit="%"
+                />
+              </div>
+
+              {/* QoS / MikroTik / SmartOLT */}
+              <div
+                className="rounded-2xl border p-3.5 space-y-3"
+                style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
+              >
+                <div className="text-xs font-semibold">Control de velocidad (QoS / MikroTik / OLT)</div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {(
+                    [
+                      { id: 'NONE', label: 'Ninguno' },
+                      { id: 'SIMPLE_QUEUE', label: 'Cola Simple' },
+                      { id: 'QUEUE_TREE', label: 'Árbol Cola' },
+                      { id: 'OLT_PROFILE', label: 'SmartOLT' },
+                    ] as const
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setForm((p) => ({ ...p, qosMode: m.id }))}
+                      className="py-1.5 px-2 rounded-lg border text-[11px] font-semibold cursor-pointer"
+                      style={{
+                        borderColor: form.qosMode === m.id ? 'var(--brand-accent)' : 'var(--border-subtle)',
+                        backgroundColor:
+                          form.qosMode === m.id ? 'var(--md3-accent-container)' : 'transparent',
+                        color: form.qosMode === m.id ? 'var(--brand-accent)' : 'var(--text-muted)',
+                      }}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+
+                {form.qosMode === 'SIMPLE_QUEUE' && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    <GlobalNumberField label="Burst Bajada (Kbps)" value={form.burstLimitDownKbps} min={0} onChange={(v) => setForm((p) => ({ ...p, burstLimitDownKbps: v }))} />
+                    <GlobalNumberField label="Burst Subida (Kbps)" value={form.burstLimitUpKbps} min={0} onChange={(v) => setForm((p) => ({ ...p, burstLimitUpKbps: v }))} />
+                    <GlobalNumberField label="Burst Time (s)" value={form.burstTimeDownSec} min={0} onChange={(v) => setForm((p) => ({ ...p, burstTimeDownSec: v, burstTimeUpSec: v }))} />
+                    <GlobalNumberField label="Threshold Baj. (Kbps)" value={form.burstThresholdDownKbps} min={0} onChange={(v) => setForm((p) => ({ ...p, burstThresholdDownKbps: v }))} />
+                    <GlobalNumberField label="Threshold Sub. (Kbps)" value={form.burstThresholdUpKbps} min={0} onChange={(v) => setForm((p) => ({ ...p, burstThresholdUpKbps: v }))} />
+                  </div>
+                )}
+
+                {form.qosMode === 'QUEUE_TREE' && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span>Controlar pruebas de velocidad (Speedtest/nPerf/Fast)</span>
+                      <Md3Switch
+                        label="Controlar speedtests"
+                        checked={form.speedtestControlEnabled}
+                        onChange={(v) => setForm((p) => ({ ...p, speedtestControlEnabled: v }))}
+                      />
+                    </div>
+                    {form.speedtestControlEnabled && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <GlobalNumberField label="Speedtest Bajada (Kbps)" value={form.speedtestDownKbps} min={0} onChange={(v) => setForm((p) => ({ ...p, speedtestDownKbps: v }))} />
+                        <GlobalNumberField label="Speedtest Subida (Kbps)" value={form.speedtestUpKbps} min={0} onChange={(v) => setForm((p) => ({ ...p, speedtestUpKbps: v }))} />
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {form.qosMode === 'OLT_PROFILE' && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <GlobalInputField label="Perfil Bajada SmartOLT" value={form.smartoltDownProfile} onChange={(v) => setForm((p) => ({ ...p, smartoltDownProfile: v }))} placeholder="ej. 100M_DOWN" />
+                    <GlobalInputField label="Perfil Subida SmartOLT" value={form.smartoltUpProfile} onChange={(v) => setForm((p) => ({ ...p, smartoltUpProfile: v }))} placeholder="ej. 50M_UP" />
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-center pt-1">
+                  <GlobalInputField
+                    label="Nombre Perfil MikroTik"
+                    value={form.mikrotikProfileName}
+                    onChange={(v) => setForm((p) => ({ ...p, mikrotikProfileName: v }))}
+                    placeholder="ej. PLAN_100M"
+                  />
+                  <div className="flex items-center justify-between gap-2 pt-4">
+                    <span className="text-[11px] font-medium">Aplicar en todos los routers</span>
+                    <Md3Switch
+                      label="Aplicar en todos los routers"
+                      checked={form.applyToAllRouters}
+                      onChange={(v) => setForm((p) => ({ ...p, applyToAllRouters: v }))}
+                    />
+                  </div>
+                </div>
+
+                {editing && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await apiFetch<{ profileName: string; results: Array<{ routerName: string; success: boolean; message: string }> }>(
+                        `/admin/api/v1/services/${editing.id}/sync-mikrotik`,
+                        { method: 'POST', body: JSON.stringify({}) },
+                      );
+                      if (res.ok) {
+                        const okCount = res.data.results.filter((r) => r.success).length;
+                        showToast({
+                          variant: okCount > 0 ? 'success' : 'error',
+                          title: `Perfil ${res.data.profileName}: ${okCount}/${res.data.results.length} routers`,
+                          description: res.data.results.map((r) => `${r.routerName}: ${r.message}`).join(' · '),
+                        });
+                      } else {
+                        showToast({ variant: 'error', title: 'Error sync MikroTik', description: res.error.message });
+                      }
+                    }}
+                    className="h-9 px-3.5 rounded-full border text-xs font-semibold cursor-pointer"
+                    style={{ borderColor: 'var(--brand-accent)', color: 'var(--brand-accent)' }}
+                  >
+                    Sincronizar perfil en MikroTik
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {form.categories.some((c) => c === 'TV' || c === 'BUNDLE') && (
+            <div
+              className="rounded-2xl border p-3.5 grid grid-cols-2 gap-3"
+              style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
+            >
+              <div>
+                <label className="block text-xs font-medium mb-1">Tipo de Cable</label>
+                <select
+                  value={form.cableType}
+                  onChange={(e) => setForm((p) => ({ ...p, cableType: e.target.value as CableServiceType }))}
+                  className="ui-select h-10 w-full px-3 rounded-xl border text-xs"
+                  style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+                >
+                  <option value="CATV">CATV (Coaxial / Fibra RF)</option>
+                  <option value="IPTV">IPTV (Streaming)</option>
+                </select>
+              </div>
               <GlobalNumberField
-                label="Velocidad de bajada"
-                value={form.downloadMbps}
-                onChange={(v) => setForm((p) => ({ ...p, downloadMbps: v }))}
+                label="N° de canales"
+                value={form.channelCount}
                 min={0}
-                step={10}
-                unit="Mbps"
-              />
-              <GlobalNumberField
-                label="Velocidad de subida"
-                value={form.uploadMbps}
-                onChange={(v) => setForm((p) => ({ ...p, uploadMbps: v }))}
-                min={0}
-                step={10}
-                unit="Mbps"
+                onChange={(v) => setForm((p) => ({ ...p, channelCount: v }))}
               />
             </div>
           )}

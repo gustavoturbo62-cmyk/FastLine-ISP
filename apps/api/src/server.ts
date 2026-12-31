@@ -7,6 +7,7 @@ import { env } from './config/env.js';
 import { logger } from './lib/logger.js';
 import { prisma } from './lib/prisma.js';
 import { startAutoBillingScheduler } from './lib/autoBilling.js';
+import { startBackupScheduler } from './lib/backupScheduler.js';
 
 const app = createApp();
 
@@ -21,6 +22,7 @@ const server = app.listen(env.PORT, () => {
     .then(() => logger.info('Schema check OK: Message.metadata'))
     .catch((err) => logger.warn({ err }, 'Schema check skipped: Message.metadata'));
   startAutoBillingScheduler();
+  startBackupScheduler();
 });
 
 let shuttingDown = false;

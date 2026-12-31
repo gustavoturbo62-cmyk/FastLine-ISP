@@ -88,9 +88,22 @@ interface CustomerFormState {
   billingDueDays: number;
   notes: string;
   pppoeUsername: string;
+  pppoePassword: string;
   onuSerial: string;
   mikrotikConnectionId: string;
   smartoltConnectionId: string;
+  networkAccessType: 'PPPOE' | 'ARP' | 'STATIC' | '';
+  subnetId: string;
+  ipAddress: string;
+  macAddress: string;
+  cpeModel: string;
+  cpeOwnership: 'ISP' | 'CLIENT' | '';
+  routerIp: string;
+  wifiSsid: string;
+  wifiPassword: string;
+  ttlChange: boolean;
+  dnsFilter: boolean;
+  autoProvisionMikrotik: boolean;
 }
 
 const EMPTY_FORM: CustomerFormState = {
@@ -112,9 +125,22 @@ const EMPTY_FORM: CustomerFormState = {
   billingDueDays: 15,
   notes: '',
   pppoeUsername: '',
+  pppoePassword: '',
   onuSerial: '',
   mikrotikConnectionId: '',
   smartoltConnectionId: '',
+  networkAccessType: 'PPPOE',
+  subnetId: '',
+  ipAddress: '',
+  macAddress: '',
+  cpeModel: '',
+  cpeOwnership: 'ISP',
+  routerIp: '',
+  wifiSsid: '',
+  wifiPassword: '',
+  ttlChange: false,
+  dnsFilter: false,
+  autoProvisionMikrotik: false,
 };
 
 const SERVICE_CATEGORY_ICON: Record<ServiceCategory, typeof Wifi> = {
@@ -264,6 +290,11 @@ export function CustomersPage() {
     mikrotik: Array<{ id: string; name: string }>;
     smartolt: Array<{ id: string; name: string }>;
   }>({ mikrotik: [], smartolt: [] });
+  const [routerSubnets, setRouterSubnets] = useState<
+    Array<{ id: string; networkId: string; prefix: number; accessType: string; stats: { available: number } }>
+  >([]);
+  const [assigningIp, setAssigningIp] = useState(false);
+  const [provisioning, setProvisioning] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -306,6 +337,27 @@ export function CustomersPage() {
   useEffect(() => {
     void loadData();
   }, [loadData, activeTenantId]);
+
+  useEffect(() => {
+    if (!form.mikrotikConnectionId) {
+      setRouterSubnets([]);
+      return;
+    }
+    void apiFetch<{
+      subnets: Array<{
+        id: string;
+        networkId: string;
+        prefix: number;
+        accessType: string;
+        stats: { available: number };
+      }>;
+    }>(`/admin/api/v1/network/subnets?routerId=${encodeURIComponent(form.mikrotikConnectionId)}`).then(
+      (res) => {
+        if (res.ok) setRouterSubnets(res.data.subnets);
+        else setRouterSubnets([]);
+      },
+    );
+  }, [form.mikrotikConnectionId]);
 
   const filteredRows = useMemo(() => {
     if (statusFilter === 'ALL') return customers;
@@ -399,9 +451,22 @@ export function CustomersPage() {
       billingDueDays: customer.billingDueDays ?? 15,
       notes: customer.notes ?? '',
       pppoeUsername: customer.pppoeUsername ?? '',
+      pppoePassword: '',
       onuSerial: customer.onuSerial ?? '',
       mikrotikConnectionId: customer.mikrotikConnectionId ?? '',
       smartoltConnectionId: customer.smartoltConnectionId ?? '',
+      networkAccessType: customer.networkAccessType ?? 'PPPOE',
+      subnetId: customer.subnetId ?? '',
+      ipAddress: customer.ipAddress ?? '',
+      macAddress: customer.macAddress ?? '',
+      cpeModel: customer.cpeModel ?? '',
+      cpeOwnership: customer.cpeOwnership ?? 'ISP',
+      routerIp: customer.routerIp ?? '',
+      wifiSsid: customer.wifiSsid ?? '',
+      wifiPassword: '',
+      ttlChange: Boolean(customer.ttlChange),
+      dnsFilter: Boolean(customer.dnsFilter),
+      autoProvisionMikrotik: false,
     });
     setFormError(null);
     setModalOpen(true);
@@ -436,9 +501,21 @@ export function CustomersPage() {
         billingDueDays: Math.min(60, Math.max(1, form.billingDueDays || 15)),
         notes: form.notes.trim() || null,
         pppoeUsername: form.pppoeUsername.trim() || null,
+        ...(form.pppoePassword.trim() ? { pppoePassword: form.pppoePassword.trim() } : {}),
         onuSerial: form.onuSerial.trim() || null,
         mikrotikConnectionId: form.mikrotikConnectionId || null,
         smartoltConnectionId: form.smartoltConnectionId || null,
+        networkAccessType: form.networkAccessType || null,
+        subnetId: form.subnetId || null,
+        ipAddress: form.ipAddress.trim() || null,
+        macAddress: form.macAddress.trim() || null,
+        cpeModel: form.cpeModel.trim() || null,
+        cpeOwnership: form.cpeOwnership || null,
+        routerIp: form.routerIp.trim() || null,
+        wifiSsid: form.wifiSsid.trim() || null,
+        ...(form.wifiPassword.trim() ? { wifiPassword: form.wifiPassword.trim() } : {}),
+        ttlChange: form.ttlChange,
+        dnsFilter: form.dnsFilter,
       };
 
       const res = editing
@@ -452,11 +529,31 @@ export function CustomersPage() {
           });
 
       if (res.ok) {
-        showToast({
-          variant: 'success',
-          title: editing ? 'Cliente actualizado' : 'Cliente creado correctamente',
-          description: res.data.fullName,
-        });
+        if (form.autoProvisionMikrotik && res.data.mikrotikConnectionId) {
+          const provRes = await apiFetch<{ mode: string }>(
+            `/admin/api/v1/network/customers/${res.data.id}/provision`,
+            { method: 'POST', body: JSON.stringify({ mode: 'apply' }) },
+          );
+          if (!provRes.ok) {
+            showToast({
+              variant: 'error',
+              title: 'Cliente guardado, pero falló MikroTik',
+              description: provRes.error.message,
+            });
+          } else {
+            showToast({
+              variant: 'success',
+              title: 'Cliente guardado y aprovisionado en MikroTik',
+              description: res.data.fullName,
+            });
+          }
+        } else {
+          showToast({
+            variant: 'success',
+            title: editing ? 'Cliente actualizado' : 'Cliente creado correctamente',
+            description: res.data.fullName,
+          });
+        }
         setModalOpen(false);
         setEditing(null);
         if (selected?.id === res.data.id) {
@@ -2308,6 +2405,225 @@ export function CustomersPage() {
                     ))}
                   </select>
                 </div>
+              )}
+
+              <div className="min-w-0">
+                <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-muted)' }}>
+                  Tipo de acceso
+                </label>
+                <select
+                  value={form.networkAccessType}
+                  onChange={(e) =>
+                    setForm((p) => ({
+                      ...p,
+                      networkAccessType: e.target.value as 'PPPOE' | 'ARP' | 'STATIC',
+                    }))
+                  }
+                  className="ui-select w-full min-w-0"
+                >
+                  <option value="PPPOE">PPPoE</option>
+                  <option value="ARP">ARP / Simple Queue</option>
+                  <option value="STATIC">IP Estática</option>
+                </select>
+              </div>
+
+              <div className="min-w-0">
+                <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-muted)' }}>
+                  Contraseña PPPoE {editing?.hasPppoePassword ? '(guardada)' : ''}
+                </label>
+                <GlobalInputField
+                  type="password"
+                  value={form.pppoePassword}
+                  {...NO_AUTOFILL_INPUT_PROPS}
+                  onChange={(val) => setForm((p) => ({ ...p, pppoePassword: val }))}
+                  placeholder={editing?.hasPppoePassword ? 'Dejar vacío para conservar' : 'Clave PPPoE'}
+                />
+              </div>
+
+              {routerSubnets.length > 0 && (
+                <div className="min-w-0">
+                  <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-muted)' }}>
+                    Subred IPAM
+                  </label>
+                  <select
+                    value={form.subnetId}
+                    onChange={(e) => setForm((p) => ({ ...p, subnetId: e.target.value, ipAddress: '' }))}
+                    className="ui-select w-full min-w-0"
+                  >
+                    <option value="">Sin subred asignada</option>
+                    {routerSubnets.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.networkId}/{s.prefix} · {s.accessType} ({s.stats.available} libres)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="min-w-0">
+                <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-muted)' }}>
+                  Dirección IP asignada
+                </label>
+                <div className="flex gap-1.5">
+                  <div className="flex-1 min-w-0">
+                    <GlobalInputField
+                      value={form.ipAddress}
+                      {...NO_AUTOFILL_INPUT_PROPS}
+                      onChange={(val) => setForm((p) => ({ ...p, ipAddress: val }))}
+                      placeholder="192.168.101.2"
+                    />
+                  </div>
+                  {form.subnetId && (
+                    <button
+                      type="button"
+                      disabled={assigningIp}
+                      onClick={async () => {
+                        setAssigningIp(true);
+                        const r = await apiFetch<{ host: { ipAddress: string } }>(
+                          `/admin/api/v1/network/subnets/${form.subnetId}/next-available-ip`,
+                        );
+                        setAssigningIp(false);
+                        if (r.ok) {
+                          setForm((p) => ({ ...p, ipAddress: r.data.host.ipAddress }));
+                          showToast({ variant: 'success', title: `IP libre: ${r.data.host.ipAddress}` });
+                        } else {
+                          showToast({ variant: 'error', title: 'Sin IPs libres', description: r.error.message });
+                        }
+                      }}
+                      className="h-10 px-3 rounded-xl border text-[11px] font-semibold shrink-0 cursor-pointer"
+                      style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+                    >
+                      {assigningIp ? '...' : 'Auto IP'}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="min-w-0">
+                <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-muted)' }}>
+                  MAC Address
+                </label>
+                <GlobalInputField
+                  value={form.macAddress}
+                  {...NO_AUTOFILL_INPUT_PROPS}
+                  onChange={(val) => setForm((p) => ({ ...p, macAddress: val }))}
+                  placeholder="AA:BB:CC:DD:EE:FF"
+                />
+              </div>
+
+              <div className="min-w-0">
+                <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-muted)' }}>
+                  Equipo CPE / Propiedad
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <div className="col-span-2 min-w-0">
+                    <GlobalInputField
+                      value={form.cpeModel}
+                      {...NO_AUTOFILL_INPUT_PROPS}
+                      onChange={(val) => setForm((p) => ({ ...p, cpeModel: val }))}
+                      placeholder="ONT ZTE F670L"
+                    />
+                  </div>
+                  <select
+                    value={form.cpeOwnership}
+                    onChange={(e) =>
+                      setForm((p) => ({ ...p, cpeOwnership: e.target.value as 'ISP' | 'CLIENT' }))
+                    }
+                    className="ui-select h-10 px-2 rounded-xl border text-[11px]"
+                    style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+                  >
+                    <option value="ISP">ISP</option>
+                    <option value="CLIENT">Cliente</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="min-w-0">
+                <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-muted)' }}>
+                  Red WiFi (SSID)
+                </label>
+                <GlobalInputField
+                  value={form.wifiSsid}
+                  {...NO_AUTOFILL_INPUT_PROPS}
+                  onChange={(val) => setForm((p) => ({ ...p, wifiSsid: val }))}
+                  placeholder="MI_FIBRA_5G"
+                />
+              </div>
+
+              <div className="min-w-0">
+                <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-muted)' }}>
+                  Clave WiFi {editing?.hasWifiPassword ? '(guardada)' : ''}
+                </label>
+                <GlobalInputField
+                  type="password"
+                  value={form.wifiPassword}
+                  {...NO_AUTOFILL_INPUT_PROPS}
+                  onChange={(val) => setForm((p) => ({ ...p, wifiPassword: val }))}
+                  placeholder="Clave WiFi"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t text-xs" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.ttlChange}
+                    onChange={(e) => setForm((p) => ({ ...p, ttlChange: e.target.checked }))}
+                  />
+                  Cambiar TTL
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.dnsFilter}
+                    onChange={(e) => setForm((p) => ({ ...p, dnsFilter: e.target.checked }))}
+                  />
+                  Filtro DNS
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer font-medium">
+                  <input
+                    type="checkbox"
+                    checked={form.autoProvisionMikrotik}
+                    onChange={(e) =>
+                      setForm((p) => ({ ...p, autoProvisionMikrotik: e.target.checked }))
+                    }
+                  />
+                  Aplicar en MikroTik al guardar
+                </label>
+              </div>
+
+              {editing && editing.mikrotikConnectionId && (
+                <button
+                  type="button"
+                  disabled={provisioning}
+                  onClick={async () => {
+                    setProvisioning(true);
+                    const prev = await apiFetch<{ commands: string[]; routerName: string }>(
+                      `/admin/api/v1/network/customers/${editing.id}/provision`,
+                      { method: 'POST', body: JSON.stringify({ mode: 'apply' }) },
+                    );
+                    setProvisioning(false);
+                    if (prev.ok) {
+                      showToast({
+                        variant: 'success',
+                        title: `Aprovisionado en ${prev.data.routerName}`,
+                        description: prev.data.commands[0],
+                      });
+                    } else {
+                      showToast({
+                        variant: 'error',
+                        title: 'Error aprovisionando',
+                        description: prev.error.message,
+                      });
+                    }
+                  }}
+                  className="h-8 px-3 rounded-full border text-[11px] font-semibold cursor-pointer"
+                  style={{ borderColor: 'var(--brand-accent)', color: 'var(--brand-accent)' }}
+                >
+                  {provisioning ? 'Aplicando...' : 'Aprovisionar ahora en MikroTik'}
+                </button>
               )}
             </div>
           </div>

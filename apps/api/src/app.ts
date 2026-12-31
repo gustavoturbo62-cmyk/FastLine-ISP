@@ -29,6 +29,8 @@ import { dashboardRouter } from './routes/dashboard.js';
 import { inventoryRouter } from './routes/inventory.js';
 import { inventoryRequestsRouter } from './routes/inventoryRequests.js';
 import { networkRouter } from './routes/network.js';
+import { ipamRouter } from './routes/ipam.js';
+import { ispConfigRouter } from './routes/ispConfig.js';
 import { backupsRouter } from './routes/backups.js';
 
 const APP_VERSION = '0.1.0';
@@ -127,6 +129,7 @@ export function createApp() {
   app.use('/admin/api/v1/public/faults', authLimiter);
   app.use('/admin/api/v1/public/receipts/payment-proof', authLimiter);
   app.use('/admin/api/v1/public/setup/complete', authLimiter);
+  app.use('/admin/api/v1/public/suspension', authLimiter);
 
   // Healthcheck with live PostgreSQL ping
   app.get('/admin/api/health', async (_req, res) => {
@@ -161,6 +164,8 @@ export function createApp() {
   app.use('/admin/api/v1', inventoryRouter);
   app.use('/admin/api/v1', inventoryRequestsRouter);
   app.use('/admin/api/v1', networkRouter);
+  app.use('/admin/api/v1', ipamRouter);
+  app.use('/admin/api/v1', ispConfigRouter);
   app.use('/admin/api/v1', backupsRouter);
   app.use('/admin/api/v1', mailRouter);
   app.use('/admin/api/v1', usersRouter);

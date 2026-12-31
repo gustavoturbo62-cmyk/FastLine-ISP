@@ -1,8 +1,14 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
+import { encryptSecret } from '../lib/crypto.js';
 import { requireStaffAuth, requireAnyPermission } from '../middlewares/auth.js';
 import { sendError, sendOk } from '../lib/response.js';
+import {
+  buildTenantBackupPayload,
+  runScheduledBackupForTenant,
+  sendBackupEmail,
+} from '../lib/backupScheduler.js';
 
 export const backupsRouter = Router();
 
@@ -28,6 +34,22 @@ const restoreBackupSchema = z.object({
   }),
 });
 
+const backupScheduleSchema = z.object({
+  isEnabled: z.boolean().default(false),
+  intervalDays: z.number().int().min(1).max(30).default(1),
+  runHour: z.number().int().min(0).max(23).default(3),
+  runMinute: z.number().int().min(0).max(59).default(0),
+  retentionCount: z.number().int().min(3).max(90).default(14),
+  sendByEmail: z.boolean().default(false),
+  recipientEmail: z.string().trim().email().nullable().optional(),
+  mailAccountId: z.string().trim().nullable().optional(),
+  customSmtpHost: z.string().trim().max(180).nullable().optional(),
+  customSmtpPort: z.number().int().min(1).max(65535).nullable().optional(),
+  customSmtpTls: z.boolean().default(true),
+  customSmtpUser: z.string().trim().max(180).nullable().optional(),
+  customSmtpPass: z.string().max(200).nullable().optional(),
+});
+
 function tenantScope(tenantId: string | null | undefined) {
   return tenantId ? { tenantId } : {};
 }
@@ -47,6 +69,163 @@ backupsRouter.get(
   },
 );
 
+backupsRouter.get(
+  '/backups/schedule',
+  requireStaffAuth,
+  requireAnyPermission('backups.manage', 'system.update', 'settings.write'),
+  async (req, res) => {
+    const tenantId = req.auth!.tenantId;
+    const [schedule, mailAccounts] = await Promise.all([
+      tenantId
+        ? prisma.backupSchedule.findUnique({ where: { tenantId } })
+        : prisma.backupSchedule.findFirst({ where: { tenantId: null } }),
+      prisma.mailAccount.findMany({
+        where: tenantScope(tenantId),
+        select: { id: true, emailAddress: true, senderName: true, label: true, smtpHost: true, smtpPort: true },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+
+    return sendOk(res, {
+      schedule: schedule
+        ? {
+            isEnabled: schedule.isEnabled,
+            intervalDays: schedule.intervalDays,
+            runHour: schedule.runHour,
+            runMinute: schedule.runMinute,
+            retentionCount: schedule.retentionCount,
+            sendByEmail: schedule.sendByEmail,
+            recipientEmail: schedule.recipientEmail,
+            mailAccountId: schedule.mailAccountId,
+            customSmtpHost: schedule.customSmtpHost,
+            customSmtpPort: schedule.customSmtpPort,
+            customSmtpTls: schedule.customSmtpTls,
+            customSmtpUser: schedule.customSmtpUser,
+            hasCustomSmtpPass: Boolean(schedule.customSmtpPassEnc),
+            lastRunAt: schedule.lastRunAt,
+            lastStatus: schedule.lastStatus,
+          }
+        : {
+            isEnabled: false,
+            intervalDays: 1,
+            runHour: 3,
+            runMinute: 0,
+            retentionCount: 14,
+            sendByEmail: false,
+            recipientEmail: null,
+            mailAccountId: null,
+            customSmtpHost: null,
+            customSmtpPort: 587,
+            customSmtpTls: true,
+            customSmtpUser: null,
+            hasCustomSmtpPass: false,
+            lastRunAt: null,
+            lastStatus: null,
+          },
+      mailAccounts,
+    });
+  },
+);
+
+backupsRouter.put(
+  '/backups/schedule',
+  requireStaffAuth,
+  requireAnyPermission('backups.manage', 'system.update', 'settings.write'),
+  async (req, res) => {
+    const parsed = backupScheduleSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return sendError(
+        res,
+        400,
+        'VALIDATION_ERROR',
+        parsed.error.issues[0]?.message ?? 'Datos de programación inválidos.',
+      );
+    }
+
+    const tenantId = req.auth!.tenantId ?? null;
+    const d = parsed.data;
+    const existing = tenantId
+      ? await prisma.backupSchedule.findUnique({ where: { tenantId } })
+      : await prisma.backupSchedule.findFirst({ where: { tenantId: null } });
+
+    const passEnc =
+      d.customSmtpPass && d.customSmtpPass.trim()
+        ? encryptSecret(d.customSmtpPass.trim())
+        : existing?.customSmtpPassEnc ?? null;
+
+    const data = {
+      isEnabled: d.isEnabled,
+      intervalDays: d.intervalDays,
+      runHour: d.runHour,
+      runMinute: d.runMinute,
+      retentionCount: d.retentionCount,
+      sendByEmail: d.sendByEmail,
+      recipientEmail: d.recipientEmail ?? null,
+      mailAccountId: d.mailAccountId || null,
+      customSmtpHost: d.customSmtpHost || null,
+      customSmtpPort: d.customSmtpPort ?? 587,
+      customSmtpTls: d.customSmtpTls,
+      customSmtpUser: d.customSmtpUser || null,
+      customSmtpPassEnc: passEnc,
+    };
+
+    const saved = existing
+      ? await prisma.backupSchedule.update({ where: { id: existing.id }, data })
+      : await prisma.backupSchedule.create({ data: { tenantId, ...data } });
+
+    return sendOk(res, {
+      schedule: {
+        ...saved,
+        customSmtpPassEnc: undefined,
+        hasCustomSmtpPass: Boolean(saved.customSmtpPassEnc),
+      },
+    });
+  },
+);
+
+backupsRouter.post(
+  '/backups/schedule/test-email',
+  requireStaffAuth,
+  requireAnyPermission('backups.manage', 'system.update', 'settings.write'),
+  async (req, res) => {
+    const tenantId = req.auth!.tenantId ?? null;
+    const schedule = tenantId
+      ? await prisma.backupSchedule.findUnique({ where: { tenantId } })
+      : await prisma.backupSchedule.findFirst({ where: { tenantId: null } });
+    const recipient = (typeof req.body?.recipientEmail === 'string' && req.body.recipientEmail.trim()) || schedule?.recipientEmail;
+    if (!recipient) {
+      return sendError(res, 400, 'MISSING_EMAIL', 'Ingresa un correo destinatario primero.');
+    }
+
+    const result = await sendBackupEmail({
+      tenantId,
+      recipientEmail: recipient,
+      subject: '[FASTLINE] Prueba de envío de backups automáticos',
+      text: `Este es un correo de prueba de backups automáticos de FASTLINE enviado el ${new Date().toLocaleString('es-PE')}.`,
+      mailAccountId: schedule?.mailAccountId,
+      customSmtpHost: schedule?.customSmtpHost,
+      customSmtpPort: schedule?.customSmtpPort,
+      customSmtpTls: schedule?.customSmtpTls,
+      customSmtpUser: schedule?.customSmtpUser,
+      customSmtpPassEnc: schedule?.customSmtpPassEnc,
+    });
+    if (!result.ok) {
+      return sendError(res, 502, 'SMTP_ERROR', result.error || 'No se pudo enviar el correo de prueba.');
+    }
+    return sendOk(res, { sent: true, recipient });
+  },
+);
+
+backupsRouter.post(
+  '/backups/schedule/run-now',
+  requireStaffAuth,
+  requireAnyPermission('backups.manage', 'system.update', 'settings.write'),
+  async (req, res) => {
+    const result = await runScheduledBackupForTenant(req.auth!.tenantId ?? null, req.auth!.email);
+    return sendOk(res, result);
+  },
+);
+
 backupsRouter.post(
   '/backups/export',
   requireStaffAuth,
@@ -54,52 +233,14 @@ backupsRouter.post(
   async (req, res) => {
     const tenantId = req.auth!.tenantId;
     const isSuper = req.auth!.roleSlug === 'superadmin';
-    const [tenant, company, appearance, roles, services, categories, products] = await Promise.all([
-      tenantId ? prisma.tenant.findUnique({ where: { id: tenantId } }) : Promise.resolve(null),
-      isSuper ? prisma.companySettings.findUnique({ where: { id: 'default' } }) : Promise.resolve(null),
-      isSuper ? prisma.systemAppearance.findUnique({ where: { id: 'default' } }) : Promise.resolve(null),
-      isSuper
-        ? prisma.role.findMany({ select: { slug: true, name: true, description: true, permissions: true, isSystem: true } })
-        : Promise.resolve([]),
-      prisma.service.findMany({ where: tenantScope(tenantId) }),
-      prisma.inventoryCategory.findMany({ where: tenantScope(tenantId) }),
-      prisma.inventoryProduct.findMany({ where: tenantScope(tenantId) }),
-    ]);
-
-    const payload = {
-      meta: {
-        system: 'FASTLINE',
-        exportedAt: new Date().toISOString(),
-        tenantSlug: tenant?.slug || 'default',
-      },
-      tenant: tenant
-        ? {
-            name: tenant.name,
-            slug: tenant.slug,
-            brandingOverride: tenant.brandingOverride,
-          }
-        : null,
-      company,
-      appearance,
-      roles,
-      servicesCount: services.length,
-      inventoryCategories: categories.map((c) => ({
-        name: c.name,
-        description: c.description,
-        color: c.color,
-      })),
-      inventoryProductsCount: products.length,
-    };
-
-    const json = JSON.stringify(payload, null, 2);
-    const filename = `backup-${tenant?.slug || 'fastline'}-${new Date().toISOString().slice(0, 10)}.json`;
+    const { filename, payload, sizeBytes } = await buildTenantBackupPayload(tenantId, isSuper);
 
     await prisma.backupLog.create({
       data: {
         tenantId,
         filename,
         type: 'EXPORT',
-        sizeBytes: Buffer.byteLength(json, 'utf8'),
+        sizeBytes,
         createdBy: req.auth!.email,
       },
     });

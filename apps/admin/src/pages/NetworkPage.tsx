@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Activity,
+  Cable,
   CheckCircle2,
   Copy,
   Cpu,
   Loader2,
+  Network,
   Play,
   Power,
   PowerOff,
@@ -14,6 +16,7 @@ import {
   Router,
   Server,
   Settings,
+  ShieldAlert,
   Terminal,
   Wifi,
 } from 'lucide-react';
@@ -25,8 +28,11 @@ import { NetworkConnectionModal } from '../components/NetworkConnectionModal.js'
 import { SmartOltPanel } from '../components/SmartOltPanel.js';
 import { GlobalInputField } from '../components/GlobalInputField.js';
 import { MikroTikScriptModal } from '../components/network/MikroTikScriptModal.js';
+import { InterfacesVlanPanel } from '../components/network/InterfacesVlanPanel.js';
+import { IpamSubnetsPanel } from '../components/network/IpamSubnetsPanel.js';
+import { SuspensionPolicyModal } from '../components/network/SuspensionPolicyModal.js';
 
-type NetTab = 'mikrotik' | 'smartolt' | 'events';
+type NetTab = 'mikrotik' | 'interfaces' | 'ipam' | 'smartolt' | 'events';
 
 interface NetDevice {
   id: string;
@@ -78,6 +84,7 @@ export function NetworkPage() {
   const [pppoeUser, setPppoeUser] = useState('');
   const [scriptOpen, setScriptOpen] = useState(false);
   const [connModalOpen, setConnModalOpen] = useState(false);
+  const [suspensionOpen, setSuspensionOpen] = useState(false);
 
   const [selectedOltId, setSelectedOltId] = useState('');
   const [oltBusy, setOltBusy] = useState(false);
@@ -281,6 +288,8 @@ export function NetworkPage() {
   const TABS: ReadonlyArray<GlobalTabItem<NetTab>> = useMemo(
     () => [
       { id: 'mikrotik', label: 'MikroTik', icon: Router, badge: mikrotiks.length },
+      { id: 'interfaces', label: 'Interfaces / VLAN', icon: Cable },
+      { id: 'ipam', label: 'Subredes / IPAM', icon: Network },
       { id: 'smartolt', label: 'SmartOLT', icon: Server, badge: smartolts.length },
       { id: 'events', label: 'Eventos en vivo', icon: Radio, badge: events.length || undefined },
     ],
@@ -301,7 +310,16 @@ export function NetworkPage() {
       {/* Tabs + Actions */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <GlobalTabs tabs={TABS} activeTab={tab} onChange={setTab} />
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setSuspensionOpen(true)}
+            className="h-10 px-4 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+          >
+            <ShieldAlert className="w-3.5 h-3.5" />
+            Corte / QoS
+          </button>
           <button
             type="button"
             onClick={() => setScriptOpen(true)}
@@ -493,6 +511,24 @@ export function NetworkPage() {
         </div>
       )}
 
+      {/* TAB: INTERFACES & VLAN */}
+      {tab === 'interfaces' && (
+        <InterfacesVlanPanel
+          routers={mikrotiks}
+          selectedRouterId={selectedMkId}
+          onSelectRouter={setSelectedMkId}
+        />
+      )}
+
+      {/* TAB: SUBNETS & IPAM */}
+      {tab === 'ipam' && (
+        <IpamSubnetsPanel
+          routers={mikrotiks}
+          selectedRouterId={selectedMkId}
+          onSelectRouter={setSelectedMkId}
+        />
+      )}
+
       {/* TAB: SMARTOLT */}
       {tab === 'smartolt' && (
         <SmartOltPanel
@@ -566,6 +602,11 @@ export function NetworkPage() {
         </div>
       )}
 
+      <SuspensionPolicyModal
+        open={suspensionOpen}
+        onClose={() => setSuspensionOpen(false)}
+        selectedRouterId={selectedMkId}
+      />
       <MikroTikScriptModal open={scriptOpen} onClose={() => setScriptOpen(false)} />
       <NetworkConnectionModal
         open={connModalOpen}

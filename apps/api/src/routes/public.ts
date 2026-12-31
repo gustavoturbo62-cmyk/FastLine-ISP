@@ -1695,3 +1695,76 @@ publicRouter.post('/webhooks/octuvia', async (req, res) => {
     );
   }
 });
+
+// Public suspension / captive portal endpoint
+publicRouter.get('/suspension/:tenantSlug', async (req, res) => {
+  const slug = String(req.params.tenantSlug || '').trim();
+  const dni = typeof req.query.dni === 'string' ? req.query.dni.trim() : '';
+
+  const tenant = await resolvePublicTenant(slug === 'default' ? '' : slug);
+  if (!tenant) {
+    return sendError(res, 404, 'NOT_FOUND', 'Empresa no encontrada.');
+  }
+
+  const [company, appearance, policy, bankAccounts] = await Promise.all([
+    prisma.companySettings.findUnique({ where: { id: 'default' } }),
+    prisma.systemAppearance.findUnique({ where: { id: 'default' } }),
+    prisma.networkSuspensionPolicy.findUnique({ where: { tenantId: tenant.id } }),
+    prisma.bankAccount.findMany({
+      where: { tenantId: tenant.id, isActive: true },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+    }),
+  ]);
+
+  let pendingDebt: { count: number; totalCents: number; currency: string; customerName: string } | null = null;
+  if (dni && dni.length >= 6) {
+    const customer = await prisma.customer.findFirst({
+      where: { tenantId: tenant.id, documentNumber: dni },
+      select: { id: true, fullName: true },
+    });
+    if (customer) {
+      const receipts = await prisma.receipt.findMany({
+        where: { customerId: customer.id, status: { in: ['PENDING', 'OVERDUE'] } },
+        select: { totalCents: true, currency: true },
+      });
+      if (receipts.length > 0) {
+        pendingDebt = {
+          count: receipts.length,
+          totalCents: receipts.reduce((sum, r) => sum + r.totalCents, 0),
+          currency: receipts[0].currency || 'PEN',
+          customerName: customer.fullName,
+        };
+      }
+    }
+  }
+
+  const safe = (html: string) =>
+    html
+      .replace(/<script[\s\S]*?<\/script>/gi, '')
+      .replace(/<(iframe|object|embed|form|input|button|link|meta)[^>]*>/gi, '')
+      .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]*)/gi, '')
+      .replace(/javascript\s*:/gi, '');
+
+  const ov = (tenant.brandingOverride ?? {}) as Record<string, unknown>;
+  return sendOk(res, {
+    tenant: {
+      slug: tenant.slug,
+      name: tenant.name,
+      logoLightUrl: (ov.logoLightUrl as string) || company?.logoLightUrl || null,
+      logoDarkUrl: (ov.logoDarkUrl as string) || company?.logoDarkUrl || null,
+      phone: company?.phone || null,
+      supportEmail: company?.supportEmail || null,
+      accentColor: (ov.accentColor as string) || appearance?.lightAccentColor || '#0070F3',
+    },
+    policy: {
+      pageTitleHtml: safe(policy?.pageTitleHtml || 'Servicio Temporalmente Suspendido'),
+      pageMessageHtml: safe(
+        policy?.pageMessageHtml ||
+          'Estimado cliente, tu servicio se encuentra suspendido por saldo pendiente. Realiza tu pago mediante nuestros canales oficiales y envía tu comprobante para reconexión inmediata.',
+      ),
+      redirectUrl: policy?.redirectUrl || null,
+    },
+    bankAccounts,
+    pendingDebt,
+  });
+});
