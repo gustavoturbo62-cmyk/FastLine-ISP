@@ -760,7 +760,13 @@ inventoryRouter.get('/inventory/my-backpack', requireAuth, async (req, res) => {
 inventoryRouter.get(
   '/inventory/backpack',
   requireAuth,
-  requireAnyPermission('backpack.read', 'backpack.read_all', 'inventory.read', 'inventory.assign'),
+  requireAnyPermission(
+    'backpack.read',
+    'backpack.read_all',
+    'inventory.read',
+    'inventory.assign',
+    'installations.read',
+  ),
   async (req, res) => {
     const auth = req.auth!;
     const hasPerm = (key: string) => auth.roleSlug === 'superadmin' || auth.permissions.includes(key);

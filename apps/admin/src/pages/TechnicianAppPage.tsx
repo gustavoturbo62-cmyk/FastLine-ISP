@@ -46,6 +46,7 @@ import { ContractDocumentView } from '../components/ContractDocumentView.js';
 import { TechnicianBackpackView } from '../components/TechnicianBackpackView.js';
 
 type TechTab = 'home' | 'installations' | 'backpack' | 'profile';
+type AssignmentTab = 'ASSIGNED' | 'UNASSIGNED';
 type StatusFilter = 'ALL' | 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED';
 type ActionableStatus = 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED';
 
@@ -166,6 +167,7 @@ export function TechnicianAppPage() {
   const { company, isDark, toggleTheme } = useSystemConfig();
 
   const [activeTab, setActiveTab] = useState<TechTab>('home');
+  const [assignmentTab, setAssignmentTab] = useState<AssignmentTab>('ASSIGNED');
   const [filter, setFilter] = useState<StatusFilter>('ALL');
   const [search, setSearch] = useState('');
   const [showFilters, setShowFilters] = useState(false);
@@ -216,11 +218,18 @@ export function TechnicianAppPage() {
     void loadHrProfile();
   }, [loadInstallations, loadHrProfile]);
 
-  const myItems = useMemo(() => {
+  const assignedItems = useMemo(() => {
     if (!user) return items;
-    const assigned = items.filter((i) => i.technicianId === user.id);
-    return assigned.length > 0 ? assigned : items;
+    return items.filter((i) => i.technicianId === user.id);
   }, [items, user]);
+
+  const unassignedItems = useMemo(() => {
+    return items.filter((i) => !i.technicianId);
+  }, [items]);
+
+  const myItems = useMemo(() => {
+    return assignedItems.length > 0 ? assignedItems : unassignedItems;
+  }, [assignedItems, unassignedItems]);
 
   const selectedItem = useMemo(
     () => (selectedId ? items.find((i) => i.id === selectedId) ?? null : null),
@@ -228,21 +237,29 @@ export function TechnicianAppPage() {
   );
 
   const stats = useMemo(() => {
-    const completed = myItems.filter(
+    const completed = assignedItems.filter(
       (i) => i.status === 'COMPLETED' || i.status === 'INSTALLED',
     ).length;
-    const inProgress = myItems.filter((i) => i.status === 'IN_PROGRESS').length;
-    const scheduled = myItems.filter(
+    const inProgress = assignedItems.filter((i) => i.status === 'IN_PROGRESS').length;
+    const scheduled = assignedItems.filter(
       (i) => i.status === 'SCHEDULED' || i.status === 'DRAFT',
     ).length;
-    const total = myItems.length;
+    const total = assignedItems.length;
     const pct = total > 0 ? Math.round((completed / total) * 100) : 0;
-    return { completed, inProgress, scheduled, total, pct };
-  }, [myItems]);
+    return {
+      completed,
+      inProgress,
+      scheduled,
+      total,
+      pct,
+      unassigned: unassignedItems.length,
+    };
+  }, [assignedItems, unassignedItems]);
 
   const filteredItems = useMemo(() => {
+    const source = assignmentTab === 'ASSIGNED' ? assignedItems : unassignedItems;
     const q = search.trim().toLowerCase();
-    return myItems.filter((i) => {
+    return source.filter((i) => {
       if (filter === 'COMPLETED' && i.status !== 'COMPLETED' && i.status !== 'INSTALLED') {
         return false;
       }
@@ -260,7 +277,7 @@ export function TechnicianAppPage() {
         (i.zone ?? '').toLowerCase().includes(q)
       );
     });
-  }, [myItems, filter, search]);
+  }, [assignmentTab, assignedItems, unassignedItems, filter, search]);
 
   const activeTracking = useMemo(() => {
     return (
@@ -918,6 +935,51 @@ export function TechnicianAppPage() {
               </button>
             </div>
 
+            {/* MD3 Connected Segmented Control: Asignadas / Sin asignar */}
+            <div
+              className="grid grid-cols-2 rounded-full border overflow-hidden divide-x"
+              style={{
+                borderColor: 'var(--md3-outline-variant)',
+                backgroundColor: 'var(--md3-surface-low)',
+              }}
+            >
+              {(
+                [
+                  { id: 'ASSIGNED', label: 'Asignadas', count: assignedItems.length },
+                  { id: 'UNASSIGNED', label: 'Sin asignar', count: unassignedItems.length },
+                ] as const
+              ).map((seg) => {
+                const active = assignmentTab === seg.id;
+                return (
+                  <button
+                    key={seg.id}
+                    type="button"
+                    onClick={() => setAssignmentTab(seg.id)}
+                    className="h-11 px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95"
+                    style={{
+                      borderColor: 'var(--md3-outline-variant)',
+                      backgroundColor: active ? 'var(--md3-secondary-container)' : 'transparent',
+                      color: active ? 'var(--md3-on-secondary-container)' : 'var(--text-muted)',
+                    }}
+                  >
+                    {active && <Check className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />}
+                    <span className="truncate">{seg.label}</span>
+                    <span
+                      className="px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums leading-none"
+                      style={{
+                        backgroundColor: active
+                          ? 'color-mix(in srgb, var(--md3-on-secondary-container) 15%, transparent)'
+                          : 'var(--md3-surface-high)',
+                        color: active ? 'var(--md3-on-secondary-container)' : 'var(--text-muted)',
+                      }}
+                    >
+                      {seg.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
             {/* MD3 Filter Chips */}
             <div className="flex items-center gap-2 overflow-x-auto scrollbar-none py-0.5">
               {(
@@ -952,7 +1014,9 @@ export function TechnicianAppPage() {
 
             <div className="flex items-center justify-between px-1">
               <div className="flex items-center gap-2">
-                <h2 className="text-[15px] font-semibold tracking-tight">Mis actas</h2>
+                <h2 className="text-[15px] font-semibold tracking-tight">
+                  {assignmentTab === 'ASSIGNED' ? 'Actas asignadas' : 'Actas sin asignar'}
+                </h2>
                 <span
                   className="px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums"
                   style={{
@@ -2163,6 +2227,17 @@ function ActivityCard({ item, onSelect }: { item: InstallationItem; onSelect: ()
             <span className="truncate tabular-nums">
               {new Date(item.installedAt).toLocaleDateString('es-PE')}
             </span>
+            {!item.technicianId && (
+              <span
+                className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold shrink-0"
+                style={{
+                  backgroundColor: 'color-mix(in srgb, #d97706 14%, transparent)',
+                  color: '#d97706',
+                }}
+              >
+                Sin asignar
+              </span>
+            )}
           </div>
         </div>
       </div>

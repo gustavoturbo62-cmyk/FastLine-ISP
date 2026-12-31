@@ -18,6 +18,7 @@ const TECHNICIAN_PERMISSIONS = [
   'installations.read',
   'installations.create',
   'installations.update',
+  'backpack.read',
   'maps.read',
   'maps.create',
   'maps.update',
