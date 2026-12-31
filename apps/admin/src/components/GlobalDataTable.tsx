@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Search,
   Download,
@@ -132,6 +133,8 @@ export function GlobalDataTable<T extends { id: string }>({
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
   const [colPickerOpen, setColPickerOpen] = useState(false);
+  const [colPickerPos, setColPickerPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
+  const colBtnRef = useRef<HTMLButtonElement | null>(null);
   const [groupById, setGroupById] = useState<string>('');
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
 
@@ -380,8 +383,18 @@ export function GlobalDataTable<T extends { id: string }>({
         {enableColumnPicker && (
           <div className="relative shrink-0">
             <button
+              ref={colBtnRef}
               type="button"
-              onClick={() => setColPickerOpen((v) => !v)}
+              onClick={() => {
+                if (!colPickerOpen && colBtnRef.current) {
+                  const rect = colBtnRef.current.getBoundingClientRect();
+                  const popW = 240;
+                  const left = Math.max(8, Math.min(rect.right - popW, window.innerWidth - popW - 8));
+                  const top = Math.min(rect.bottom + 8, Math.max(8, window.innerHeight - 320));
+                  setColPickerPos({ top, left });
+                }
+                setColPickerOpen((v) => !v);
+              }}
               className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl text-xs font-medium border cursor-pointer hover:border-[var(--border-strong)] transition-colors"
               style={{
                 borderColor: colPickerOpen ? 'var(--brand-accent)' : 'var(--border-subtle)',
@@ -402,59 +415,64 @@ export function GlobalDataTable<T extends { id: string }>({
               </span>
             </button>
 
-            {colPickerOpen && (
-              <>
-                <div className="fixed inset-0 z-30" onClick={() => setColPickerOpen(false)} />
-                <div
-                  className="absolute right-0 mt-2 z-40 w-60 rounded-2xl border p-2 shadow-xl space-y-1"
-                  style={{
-                    borderColor: 'var(--border-subtle)',
-                    backgroundColor: 'var(--bg-surface)',
-                    boxShadow: 'var(--md3-elevation-3)',
-                  }}
-                >
-                  <div className="flex items-center justify-between px-2 py-1">
-                    <span className="text-[11px] font-semibold" style={{ color: 'var(--text-muted)' }}>
-                      Columnas visibles
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setHiddenCols(defaultHiddenKeys)}
-                      className="text-[10.5px] font-semibold cursor-pointer hover:underline"
-                      style={{ color: 'var(--brand-accent)' }}
-                    >
-                      Restaurar
-                    </button>
-                  </div>
-                  <div className="max-h-64 overflow-y-auto space-y-0.5">
-                    {columns.map((c) => {
-                      const visible = c.locked || !hiddenCols.includes(c.key);
-                      return (
-                        <button
-                          key={c.key}
-                          type="button"
-                          disabled={c.locked}
-                          onClick={() => !c.locked && toggleColumn(c.key)}
-                          className="w-full px-2.5 py-1.5 rounded-xl text-xs flex items-center justify-between gap-2 hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer disabled:opacity-50"
-                        >
-                          <span className="truncate font-medium">{c.label}</span>
-                          <span
-                            className="w-4 h-4 rounded-md border flex items-center justify-center shrink-0"
-                            style={{
-                              borderColor: visible ? 'var(--brand-accent)' : 'var(--border-strong)',
-                              backgroundColor: visible ? 'var(--brand-accent)' : 'transparent',
-                              color: '#FFFFFF',
-                            }}
+            {colPickerOpen &&
+              typeof document !== 'undefined' &&
+              createPortal(
+                <>
+                  <div className="fixed inset-0 z-[9990]" onClick={() => setColPickerOpen(false)} />
+                  <div
+                    className="fixed z-[9995] w-60 rounded-2xl border p-2 shadow-xl space-y-1"
+                    style={{
+                      top: colPickerPos.top,
+                      left: colPickerPos.left,
+                      borderColor: 'var(--border-subtle)',
+                      backgroundColor: 'var(--bg-surface)',
+                      boxShadow: 'var(--md3-elevation-3)',
+                    }}
+                  >
+                    <div className="flex items-center justify-between px-2 py-1">
+                      <span className="text-[11px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+                        Columnas visibles
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setHiddenCols(defaultHiddenKeys)}
+                        className="text-[10.5px] font-semibold cursor-pointer hover:underline"
+                        style={{ color: 'var(--brand-accent)' }}
+                      >
+                        Restaurar
+                      </button>
+                    </div>
+                    <div className="max-h-64 overflow-y-auto space-y-0.5">
+                      {columns.map((c) => {
+                        const visible = c.locked || !hiddenCols.includes(c.key);
+                        return (
+                          <button
+                            key={c.key}
+                            type="button"
+                            disabled={c.locked}
+                            onClick={() => !c.locked && toggleColumn(c.key)}
+                            className="w-full px-2.5 py-1.5 rounded-xl text-xs flex items-center justify-between gap-2 hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer disabled:opacity-50"
                           >
-                            {visible && <Check className="w-3 h-3" />}
-                          </span>
-                        </button>
-                      );
-                    })}
+                            <span className="truncate font-medium">{c.label}</span>
+                            <span
+                              className="w-4 h-4 rounded-md border flex items-center justify-center shrink-0"
+                              style={{
+                                borderColor: visible ? 'var(--brand-accent)' : 'var(--border-strong)',
+                                backgroundColor: visible ? 'var(--brand-accent)' : 'transparent',
+                                color: '#FFFFFF',
+                              }}
+                            >
+                              {visible && <Check className="w-3 h-3" />}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              </>
-            )}
+                </>,
+                document.body,
+              )}
           </div>
         )}
 
