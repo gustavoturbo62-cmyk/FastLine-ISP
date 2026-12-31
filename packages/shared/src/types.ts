@@ -72,6 +72,10 @@ export interface CustomerItem {
   autoBillingEnabled?: boolean;
   billingDay?: number | null;
   billingDueDays?: number;
+  debtCents?: number;
+  debtCurrency?: string;
+  debtMonths?: number;
+  overdueMonths?: number;
   service?: {
     id: string;
     code: string | null;

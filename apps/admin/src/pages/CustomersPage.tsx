@@ -10,11 +10,13 @@ import {
   Download,
   ExternalLink,
   Eye,
+  Globe,
   Layers,
   Loader2,
   Mail,
   MapPin,
   MessageCircle,
+  Navigation,
   Package,
   PauseCircle,
   Pencil,
@@ -155,33 +157,53 @@ const EMPTY_STATS: CustomerSummaryStats = {
 
 const STATUS_META: Record<
   CustomerStatus,
-  { label: string; bg: string; color: string; border: string }
+  {
+    label: string;
+    bg: string;
+    color: string;
+    border: string;
+    solid: string;
+    icon: typeof CheckCircle2;
+  }
 > = {
   ACTIVE: {
     label: 'Activo',
-    bg: 'color-mix(in srgb, var(--brand-accent) 14%, transparent)',
-    color: 'var(--brand-accent)',
-    border: 'color-mix(in srgb, var(--brand-accent) 28%, transparent)',
+    bg: 'color-mix(in srgb, #10b981 14%, transparent)',
+    color: '#059669',
+    border: 'color-mix(in srgb, #10b981 35%, transparent)',
+    solid: '#16a34a',
+    icon: CheckCircle2,
   },
   SUSPENDED: {
     label: 'Suspendido',
-    bg: 'var(--md3-danger-container)',
-    color: 'var(--brand-danger)',
-    border: 'color-mix(in srgb, var(--brand-danger) 28%, transparent)',
+    bg: 'color-mix(in srgb, #dc2626 14%, transparent)',
+    color: '#dc2626',
+    border: 'color-mix(in srgb, #dc2626 35%, transparent)',
+    solid: '#dc2626',
+    icon: PauseCircle,
   },
   PENDING: {
     label: 'Pendiente',
-    bg: 'var(--bg-subtle)',
-    color: 'var(--text-primary)',
-    border: 'var(--border-strong)',
+    bg: 'color-mix(in srgb, #f59e0b 15%, transparent)',
+    color: '#d97706',
+    border: 'color-mix(in srgb, #f59e0b 35%, transparent)',
+    solid: '#d97706',
+    icon: Clock,
   },
   INACTIVE: {
     label: 'Inactivo',
     bg: 'var(--bg-subtle)',
     color: 'var(--text-muted)',
     border: 'var(--border-subtle)',
+    solid: '#64748b',
+    icon: XCircle,
   },
 };
+
+function formatDebtMonthsLabel(months: number): string {
+  if (months <= 0) return '0 meses';
+  return months === 1 ? '1 mes' : `${months} meses`;
+}
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -562,34 +584,549 @@ export function CustomersPage() {
         sortable: true,
         locked: true,
         csvValue: (row) => `${row.fullName} ${row.code ?? ''}`.trim(),
-        render: (row) => (
-          <div className="flex items-center gap-3 min-w-0">
-            <span
-              className="w-9 h-9 rounded-2xl flex items-center justify-center text-xs font-semibold shrink-0 select-none"
-              style={{
-                backgroundColor:
-                  row.type === 'BUSINESS' ? 'var(--md3-accent-container)' : 'var(--bg-subtle)',
-                color: row.type === 'BUSINESS' ? 'var(--brand-accent)' : 'var(--text-primary)',
-              }}
-            >
-              {getInitials(row.fullName)}
-            </span>
-            <div className="min-w-0">
-              <div className="text-sm font-semibold truncate" title={row.fullName}>
-                {row.fullName}
+        render: (row) => {
+          const stMeta = STATUS_META[row.status];
+          const StatusIcon = stMeta.icon;
+          const debtMonths = row.debtMonths ?? 0;
+          const overdueMonths = row.overdueMonths ?? 0;
+          return (
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="relative shrink-0">
+                <span
+                  className="w-9 h-9 rounded-2xl flex items-center justify-center text-xs font-semibold select-none"
+                  style={{
+                    backgroundColor:
+                      row.type === 'BUSINESS' ? 'var(--md3-accent-container)' : 'var(--bg-subtle)',
+                    color: row.type === 'BUSINESS' ? 'var(--brand-accent)' : 'var(--text-primary)',
+                  }}
+                >
+                  {getInitials(row.fullName)}
+                </span>
+                <span
+                  title={stMeta.label}
+                  className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full flex items-center justify-center ring-2 ring-[var(--bg-surface)]"
+                  style={{ backgroundColor: stMeta.solid, color: '#ffffff' }}
+                >
+                  <StatusIcon className="w-2.5 h-2.5" strokeWidth={2.8} />
+                </span>
               </div>
-              <div
-                className="text-[11px] font-mono tabular-nums truncate"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                {row.code ?? 'Sin código'}
-                {row.documentNumber
-                  ? ` · ${row.documentType ?? 'ID'} ${row.documentNumber}`
-                  : ''}
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0 flex-wrap sm:flex-nowrap">
+                  <span className="text-sm font-semibold truncate" title={row.fullName}>
+                    {row.fullName}
+                  </span>
+                  <span
+                    title={
+                      debtMonths > 0
+                        ? overdueMonths > 0
+                          ? `${debtMonths} recibo(s) pendientes (${overdueMonths} vencido(s))`
+                          : `${debtMonths} recibo(s) pendientes`
+                        : 'Sin meses pendientes'
+                    }
+                    className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold leading-none whitespace-nowrap shrink-0 tabular-nums text-white shadow-xs"
+                    style={{
+                      backgroundColor:
+                        debtMonths > 0
+                          ? overdueMonths > 0
+                            ? '#b91c1c'
+                            : '#dc2626'
+                          : '#16a34a',
+                    }}
+                  >
+                    {formatDebtMonthsLabel(debtMonths)}
+                  </span>
+                </div>
+                <div
+                  className="text-[11px] font-mono tabular-nums truncate mt-0.5"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  {row.code ?? 'Sin código'}
+                  {row.documentNumber
+                    ? ` · ${row.documentType ?? 'ID'} ${row.documentNumber}`
+                    : ''}
+                </div>
               </div>
             </div>
-          </div>
-        ),
+          );
+        },
+      },
+      {
+        key: 'debtCents',
+        label: 'Deuda',
+        sortable: true,
+        csvValue: (row) => {
+          const cents = row.debtCents ?? 0;
+          const currency = row.debtCurrency ?? row.service?.currency ?? 'PEN';
+          return formatServicePrice(cents, currency);
+        },
+        render: (row) => {
+          const cents = row.debtCents ?? 0;
+          const currency = row.debtCurrency ?? row.service?.currency ?? 'PEN';
+          const months = row.debtMonths ?? 0;
+          const hasDebt = cents > 0;
+          return (
+            <span
+              title={
+                hasDebt
+                  ? `${months} ${months === 1 ? 'recibo pendiente' : 'recibos pendientes'}`
+                  : 'Cliente al día'
+              }
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold tabular-nums whitespace-nowrap text-white shadow-xs"
+              style={{
+                backgroundColor: hasDebt ? '#dc2626' : '#16a34a',
+              }}
+            >
+              {formatServicePrice(cents, currency)}
+            </span>
+          );
+        },
+      },
+      {
+        key: 'documentNumber',
+        label: 'Num. doc.',
+        sortable: true,
+        defaultVisible: false,
+        csvValue: (row) => row.documentNumber ?? '',
+        render: (row) =>
+          row.documentNumber ? (
+            <div className="space-y-0.5 min-w-0">
+              <div className="text-xs font-mono font-medium tabular-nums">
+                {row.documentNumber}
+              </div>
+              <div className="text-[10px] uppercase" style={{ color: 'var(--text-muted)' }}>
+                {row.documentType ?? 'DOC'}
+              </div>
+            </div>
+          ) : (
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              —
+            </span>
+          ),
+      },
+      {
+        key: 'billingDay',
+        label: 'Día/pago',
+        sortable: true,
+        align: 'center',
+        defaultVisible: false,
+        csvValue: (row) => (row.billingDay ? String(row.billingDay) : ''),
+        render: (row) =>
+          row.billingDay ? (
+            <span
+              className="inline-flex items-center justify-center min-w-[28px] h-6 px-2 rounded-full text-xs font-bold tabular-nums border"
+              style={{
+                borderColor: 'var(--border-subtle)',
+                backgroundColor: 'var(--bg-canvas)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              {row.billingDay}
+            </span>
+          ) : (
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              —
+            </span>
+          ),
+      },
+      {
+        key: 'suspension',
+        label: 'Suspensión',
+        align: 'center',
+        defaultVisible: false,
+        csvValue: (row) => (row.status === 'SUSPENDED' ? 'Suspendido' : row.autoBillingEnabled ? `Día ${row.billingDay ?? 1} +${row.billingDueDays ?? 15}d` : ''),
+        render: (row) =>
+          row.status === 'SUSPENDED' ? (
+            <span
+              title="Cliente suspendido"
+              className="inline-flex items-center justify-center w-7 h-7 rounded-xl"
+              style={{
+                backgroundColor: 'color-mix(in srgb, #dc2626 14%, transparent)',
+                color: '#dc2626',
+              }}
+            >
+              <Calendar className="w-3.5 h-3.5" />
+            </span>
+          ) : row.autoBillingEnabled ? (
+            <span
+              title={`Corte automático tras vencer (+${row.billingDueDays ?? 15} días desde el día ${row.billingDay ?? 1})`}
+              className="inline-flex items-center justify-center w-7 h-7 rounded-xl"
+              style={{
+                backgroundColor: 'color-mix(in srgb, #f59e0b 15%, transparent)',
+                color: '#d97706',
+              }}
+            >
+              <Calendar className="w-3.5 h-3.5" />
+            </span>
+          ) : (
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              —
+            </span>
+          ),
+      },
+      {
+        key: 'router',
+        label: 'Router',
+        defaultVisible: false,
+        csvValue: (row) =>
+          netDevices.mikrotik.find((d) => d.id === row.mikrotikConnectionId)?.name ??
+          diagCache[row.id]?.mikrotik?.deviceName ??
+          '',
+        render: (row) => {
+          const name =
+            netDevices.mikrotik.find((d) => d.id === row.mikrotikConnectionId)?.name ??
+            diagCache[row.id]?.mikrotik?.deviceName ??
+            null;
+          return name ? (
+            <span
+              className="inline-flex items-center gap-1.5 text-[11px] font-mono font-medium px-2 py-0.5 rounded-full border max-w-[180px] truncate"
+              title={name}
+              style={{
+                borderColor: 'var(--border-subtle)',
+                backgroundColor: 'var(--bg-canvas)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <Router className="w-3 h-3 shrink-0" style={{ color: '#0284c7' }} />
+              <span className="truncate">{name}</span>
+            </span>
+          ) : (
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              —
+            </span>
+          );
+        },
+      },
+      {
+        key: 'serviceId',
+        label: 'ID Servicio',
+        defaultVisible: false,
+        csvValue: (row) => row.service?.code ?? row.serviceId ?? '',
+        render: (row) =>
+          row.service?.code ? (
+            <span className="text-xs font-mono tabular-nums" style={{ color: 'var(--text-primary)' }}>
+              {row.service.code}
+            </span>
+          ) : (
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              —
+            </span>
+          ),
+      },
+      {
+        key: 'internetPlan',
+        label: 'Internet',
+        defaultVisible: false,
+        csvValue: (row) => {
+          const svc = row.service;
+          if (!svc) return '';
+          const hasInternet =
+            svc.category === 'INTERNET' ||
+            svc.category === 'BUNDLE' ||
+            svc.categories?.includes('INTERNET') ||
+            Boolean(svc.downloadMbps);
+          if (!hasInternet) return '';
+          return [svc.downloadMbps ? `${svc.downloadMbps} Mbps` : null, svc.name]
+            .filter(Boolean)
+            .join(' | ');
+        },
+        render: (row) => {
+          const svc = row.service;
+          const hasInternet =
+            svc &&
+            (svc.category === 'INTERNET' ||
+              svc.category === 'BUNDLE' ||
+              svc.categories?.includes('INTERNET') ||
+              Boolean(svc.downloadMbps));
+          if (!hasInternet || !svc) {
+            return (
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                —
+              </span>
+            );
+          }
+          return (
+            <span
+              className="inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              <Globe className="w-3.5 h-3.5 shrink-0" style={{ color: '#0284c7' }} />
+              <span className="truncate max-w-[180px]">
+                {svc.downloadMbps ? `${svc.downloadMbps} Mbps · ` : ''}
+                {svc.name}
+              </span>
+            </span>
+          );
+        },
+      },
+      {
+        key: 'tvPlan',
+        label: 'TV',
+        defaultVisible: false,
+        csvValue: (row) => {
+          const svc = row.service;
+          const hasTv =
+            svc &&
+            (svc.category === 'TV' ||
+              svc.category === 'BUNDLE' ||
+              svc.categories?.includes('TV'));
+          return hasTv && svc ? svc.name : '';
+        },
+        render: (row) => {
+          const svc = row.service;
+          const hasTv =
+            svc &&
+            (svc.category === 'TV' ||
+              svc.category === 'BUNDLE' ||
+              svc.categories?.includes('TV'));
+          if (!hasTv || !svc) {
+            return (
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                —
+              </span>
+            );
+          }
+          return (
+            <span
+              className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap"
+              style={{
+                backgroundColor: 'color-mix(in srgb, #7c3aed 13%, transparent)',
+                color: '#7c3aed',
+              }}
+            >
+              <Tv className="w-3 h-3 shrink-0" />
+              TV Activo
+            </span>
+          );
+        },
+      },
+      {
+        key: 'smartolt',
+        label: 'SmartOLT',
+        defaultVisible: false,
+        csvValue: (row) =>
+          netDevices.smartolt.find((d) => d.id === row.smartoltConnectionId)?.name ??
+          diagCache[row.id]?.olt?.deviceName ??
+          '',
+        render: (row) => {
+          const name =
+            netDevices.smartolt.find((d) => d.id === row.smartoltConnectionId)?.name ??
+            diagCache[row.id]?.olt?.deviceName ??
+            null;
+          return name ? (
+            <span
+              className="inline-flex items-center gap-1.5 text-[11px] font-mono px-2 py-0.5 rounded-full border max-w-[170px] truncate"
+              title={name}
+              style={{
+                borderColor: 'var(--border-subtle)',
+                backgroundColor: 'var(--bg-canvas)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <Wifi className="w-3 h-3 shrink-0" style={{ color: '#059669' }} />
+              <span className="truncate">{name}</span>
+            </span>
+          ) : (
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              —
+            </span>
+          );
+        },
+      },
+      {
+        key: 'onuSerial',
+        label: 'ONU SN',
+        defaultVisible: false,
+        csvValue: (row) => row.onuSerial ?? diagCache[row.id]?.olt?.onuSerial ?? '',
+        render: (row) => {
+          const sn = row.onuSerial ?? diagCache[row.id]?.olt?.onuSerial ?? null;
+          return sn ? (
+            <span className="text-xs font-mono tabular-nums" style={{ color: 'var(--text-primary)' }}>
+              {sn}
+            </span>
+          ) : (
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              —
+            </span>
+          );
+        },
+      },
+      {
+        key: 'ipAddress',
+        label: 'IP Address',
+        defaultVisible: false,
+        csvValue: (row) => diagCache[row.id]?.mikrotik?.ipAddress ?? '',
+        render: (row) => {
+          const ip = diagCache[row.id]?.mikrotik?.ipAddress ?? null;
+          return ip ? (
+            <span className="text-xs font-mono tabular-nums" style={{ color: 'var(--text-primary)' }}>
+              {ip}
+            </span>
+          ) : (
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              —
+            </span>
+          );
+        },
+      },
+      {
+        key: 'macAddress',
+        label: 'MAC',
+        defaultVisible: false,
+        csvValue: (row) => diagCache[row.id]?.mikrotik?.callerId ?? '',
+        render: (row) => {
+          const mac = diagCache[row.id]?.mikrotik?.callerId ?? null;
+          return mac ? (
+            <span className="text-xs font-mono tabular-nums" style={{ color: 'var(--text-primary)' }}>
+              {mac}
+            </span>
+          ) : (
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              —
+            </span>
+          );
+        },
+      },
+      {
+        key: 'pppoeUsername',
+        label: 'PPPoE',
+        defaultVisible: false,
+        csvValue: (row) => row.pppoeUsername ?? '',
+        render: (row) =>
+          row.pppoeUsername ? (
+            <span
+              className="inline-flex items-center gap-1 text-[11px] font-mono px-2 py-0.5 rounded-full border max-w-[160px] truncate"
+              style={{
+                borderColor: 'var(--border-subtle)',
+                backgroundColor: 'var(--bg-canvas)',
+              }}
+            >
+              <Router className="w-3 h-3 shrink-0 text-emerald-500" />
+              <span className="truncate">{row.pppoeUsername}</span>
+            </span>
+          ) : (
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              —
+            </span>
+          ),
+      },
+      {
+        key: 'address',
+        label: 'Dirección',
+        defaultVisible: false,
+        csvValue: (row) => row.address ?? '',
+        render: (row) => {
+          const query = [row.address, row.zone, row.city].filter(Boolean).join(', ');
+          return row.address ? (
+            <div className="flex items-center gap-1.5 min-w-0 max-w-[240px]">
+              <MapPin className="w-3.5 h-3.5 shrink-0 text-rose-500" />
+              <span className="text-xs truncate" title={row.address}>
+                {row.address}
+              </span>
+              {query && (
+                <a
+                  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[10.5px] font-semibold shrink-0 hover:underline inline-flex items-center gap-0.5"
+                  style={{ color: 'var(--brand-accent)' }}
+                >
+                  Buscar
+                  <Search className="w-2.5 h-2.5" />
+                </a>
+              )}
+            </div>
+          ) : (
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              —
+            </span>
+          );
+        },
+      },
+      {
+        key: 'mapsLinks',
+        label: 'Mapa',
+        defaultVisible: false,
+        csvValue: (row) => {
+          const query = [row.address, row.zone, row.city].filter(Boolean).join(', ');
+          return query ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}` : '';
+        },
+        render: (row) => {
+          const query = [row.address, row.zone, row.city].filter(Boolean).join(', ');
+          if (!query) {
+            return (
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                —
+              </span>
+            );
+          }
+          const q = encodeURIComponent(query);
+          return (
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap">
+              <a
+                href={`https://www.google.com/maps/search/?api=1&query=${q}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-0.5 hover:underline"
+                style={{ color: '#e11d48' }}
+              >
+                <MapPin className="w-3 h-3 shrink-0" />
+                Maps
+              </a>
+              <span style={{ color: 'var(--border-strong)' }}>|</span>
+              <a
+                href={`https://waze.com/ul?q=${q}&navigate=yes`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-0.5 hover:underline"
+                style={{ color: '#0284c7' }}
+              >
+                <Navigation className="w-3 h-3 shrink-0" />
+                Waze
+              </a>
+            </div>
+          );
+        },
+      },
+      {
+        key: 'notes',
+        label: 'Observaciones',
+        defaultVisible: false,
+        csvValue: (row) => row.notes ?? '',
+        render: (row) =>
+          row.notes ? (
+            <span
+              className="text-xs truncate block max-w-[200px]"
+              title={row.notes}
+              style={{ color: 'var(--text-muted)' }}
+            >
+              {row.notes}
+            </span>
+          ) : (
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              —
+            </span>
+          ),
+      },
+      {
+        key: 'phone',
+        label: 'Teléfono',
+        defaultVisible: false,
+        csvValue: (row) => row.phone ?? '',
+        render: (row) =>
+          row.phone ? (
+            <a
+              href={`tel:${row.phone}`}
+              className="text-xs font-medium tabular-nums inline-flex items-center gap-1 hover:underline whitespace-nowrap"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              <Phone className="w-3 h-3 shrink-0" style={{ color: 'var(--brand-accent)' }} />
+              {row.phone}
+            </a>
+          ) : (
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              —
+            </span>
+          ),
       },
       {
         key: 'contact',
@@ -791,6 +1328,7 @@ export function CustomersPage() {
         csvValue: (row) => STATUS_META[row.status].label,
         render: (row) => {
           const meta = STATUS_META[row.status];
+          const StatusIcon = meta.icon;
           return (
             <span
               className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full border whitespace-nowrap"
@@ -800,10 +1338,7 @@ export function CustomersPage() {
                 borderColor: meta.border,
               }}
             >
-              <span
-                className="w-1.5 h-1.5 rounded-full shrink-0"
-                style={{ backgroundColor: meta.color }}
-              />
+              <StatusIcon className="w-3.5 h-3.5 shrink-0" />
               {meta.label}
             </span>
           );
@@ -867,7 +1402,7 @@ export function CustomersPage() {
         ),
       },
     ],
-    [canDelete, canUpdate, diagCache],
+    [canDelete, canUpdate, diagCache, netDevices],
   );
 
   const modalFormId = 'customer-modal-form';
@@ -979,7 +1514,7 @@ export function CustomersPage() {
           renderExpandedRow={(row) => {
             const mapsQuery = [row.address, row.zone, row.city].filter(Boolean).join(', ');
             return (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div className="space-y-3 text-xs min-w-0">
                 <CustomerExpandedNetworkCard
                   customer={row}
                   cachedDiag={diagCache[row.id]}
@@ -988,60 +1523,62 @@ export function CustomersPage() {
                   }
                 />
 
-                <div
-                  className="rounded-2xl border p-3 space-y-1.5"
-                  style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
-                >
-                  <div className="text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                    Facturación y Dirección
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 min-w-0">
+                  <div
+                    className="rounded-2xl border p-3 space-y-1.5 min-w-0"
+                    style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+                  >
+                    <div className="text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                      Facturación y Dirección
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span style={{ color: 'var(--text-muted)' }}>Cobro:</span>
+                      <span className="font-medium tabular-nums">
+                        {row.autoBillingEnabled ? `Auto · Día ${row.billingDay ?? 1}` : 'Manual'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <span className="truncate">{row.address || 'Sin dirección'}</span>
+                      {mapsQuery && (
+                        <a
+                          href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQuery)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-semibold shrink-0 hover:underline"
+                          style={{ color: 'var(--brand-accent)' }}
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          Maps
+                        </a>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span style={{ color: 'var(--text-muted)' }}>Cobro:</span>
-                    <span className="font-medium tabular-nums">
-                      {row.autoBillingEnabled ? `Auto · Día ${row.billingDay ?? 1}` : 'Manual'}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate">{row.address || 'Sin dirección'}</span>
-                    {mapsQuery && (
-                      <a
-                        href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQuery)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-semibold shrink-0 hover:underline"
-                        style={{ color: 'var(--brand-accent)' }}
-                      >
-                        <ExternalLink className="w-3 h-3" />
-                        Maps
-                      </a>
-                    )}
-                  </div>
-                </div>
 
-                <div
-                  className="rounded-2xl border p-3 flex flex-wrap items-center justify-between gap-2"
-                  style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
-                >
-                  <Link
-                    to="/messages"
-                    className="h-8 px-3 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1.5 hover:border-[var(--brand-accent)]"
-                    style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+                  <div
+                    className="rounded-2xl border p-3 flex flex-wrap items-center justify-between gap-2 min-w-0"
+                    style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
                   >
-                    <MessageCircle className="w-3.5 h-3.5 text-emerald-500" />
-                    Ir a Mensajes
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => setSelected(row)}
-                    className="h-8 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                    style={{
-                      backgroundColor: 'var(--brand-primary)',
-                      color: 'var(--brand-primary-foreground)',
-                    }}
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    Ver ficha completa
-                  </button>
+                    <Link
+                      to="/messages"
+                      className="h-8 px-3 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1.5 hover:border-[var(--brand-accent)]"
+                      style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+                    >
+                      <MessageCircle className="w-3.5 h-3.5 text-emerald-500" />
+                      Ir a Mensajes
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => setSelected(row)}
+                      className="h-8 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      style={{
+                        backgroundColor: 'var(--brand-primary)',
+                        color: 'var(--brand-primary-foreground)',
+                      }}
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      Ver ficha completa
+                    </button>
+                  </div>
                 </div>
               </div>
             );

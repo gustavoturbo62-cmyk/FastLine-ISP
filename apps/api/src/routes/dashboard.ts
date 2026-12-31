@@ -99,11 +99,12 @@ dashboardRouter.get('/metrics', async (req, res) => {
   }
 
   const range = parsed.data;
+  const fresh = req.query.fresh === '1' || req.query.fresh === 'true';
   const tenantId = req.auth?.tenantId ?? null;
   const cacheKey = `${tenantId ?? 'global'}:${range}`;
 
   const cached = metricsCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) {
+  if (!fresh && cached && cached.expiresAt > Date.now()) {
     return sendOk(res, cached.data);
   }
 
@@ -126,6 +127,16 @@ dashboardRouter.get('/metrics', async (req, res) => {
       ftthNodesByStatus,
       ftthPortsByStatus,
       companySettings,
+      servicesAll,
+      activeCustomersWithService,
+      inventoryByStatus,
+      backpackPendingRequests,
+      mailAccountsTotal,
+      mailUnreadCount,
+      apiConnectionsAll,
+      usersTotal,
+      usersActive,
+      lastBackup,
     ] = await Promise.all([
       prisma.customer.groupBy({
         by: ['status'],
@@ -212,7 +223,49 @@ dashboardRouter.get('/metrics', async (req, res) => {
         _count: { _all: true },
       }),
       prisma.companySettings.findFirst({
-        select: { currency: true },
+        select: {
+          legalName: true,
+          tradeName: true,
+          taxId: true,
+          currency: true,
+          locale: true,
+        },
+      }),
+      prisma.service.findMany({
+        where: tenantWhere,
+        select: { status: true, currency: true },
+      }),
+      prisma.customer.findMany({
+        where: { ...tenantWhere, status: 'ACTIVE', serviceId: { not: null } },
+        select: {
+          service: {
+            select: { priceCents: true, currency: true },
+          },
+        },
+      }),
+      prisma.inventoryProduct.groupBy({
+        by: ['status'],
+        where: tenantWhere,
+        _count: { _all: true },
+      }),
+      prisma.inventoryRequest.count({
+        where: { ...tenantWhere, status: 'PENDIENTE' },
+      }),
+      prisma.mailAccount.count({
+        where: { ...tenantWhere, isEnabled: true },
+      }),
+      prisma.mailMessage.count({
+        where: { ...tenantWhere, isRead: false },
+      }),
+      prisma.apiConnection.findMany({
+        select: { isEnabled: true },
+      }),
+      prisma.user.count(),
+      prisma.user.count({ where: { isActive: true } }),
+      prisma.backupLog.findFirst({
+        where: tenantWhere,
+        orderBy: { createdAt: 'desc' },
+        select: { createdAt: true, filename: true },
       }),
     ]);
 
@@ -319,8 +372,32 @@ dashboardRouter.get('/metrics', async (req, res) => {
       if (row.status === 'FAULT') faultPorts += row._count._all;
     }
 
+    const mrrCents = activeCustomersWithService.reduce(
+      (sum, c) => sum + (c.service?.priceCents ?? 0),
+      0,
+    );
+    const servicesTotal = servicesAll.length;
+    const servicesActive = servicesAll.filter((s) => s.status === 'ACTIVE').length;
+    const serviceCurrency =
+      activeCustomersWithService.find((c) => c.service?.currency)?.service?.currency ??
+      servicesAll.find((s) => s.currency)?.currency ??
+      null;
+
+    let inventoryTotal = 0;
+    let inventoryLowStock = 0;
+    let inventoryOutOfStock = 0;
+    for (const row of inventoryByStatus) {
+      inventoryTotal += row._count._all;
+      if (row.status === 'Bajo stock') inventoryLowStock += row._count._all;
+      if (row.status === 'Agotado') inventoryOutOfStock += row._count._all;
+    }
+
+    const apiConnectionsTotal = apiConnectionsAll.length;
+    const apiConnectionsEnabled = apiConnectionsAll.filter((a) => a.isEnabled).length;
+
     const currency =
       receiptsCurrent.find((r) => r.currency)?.currency ??
+      serviceCurrency ??
       companySettings?.currency ??
       'PEN';
 
@@ -328,6 +405,15 @@ dashboardRouter.get('/metrics', async (req, res) => {
       range,
       generatedAt: now.toISOString(),
       currency,
+      company: companySettings
+        ? {
+            tradeName: companySettings.tradeName,
+            legalName: companySettings.legalName,
+            taxId: companySettings.taxId,
+            currency,
+            locale: companySettings.locale,
+          }
+        : undefined,
       kpis: {
         customersActive: {
           value: customersActive,
@@ -394,6 +480,23 @@ dashboardRouter.get('/metrics', async (req, res) => {
         occupiedPorts,
         reservedPorts,
         faultPorts,
+      },
+      modules: {
+        servicesTotal,
+        servicesActive,
+        mrrCents,
+        inventoryTotal,
+        inventoryLowStock,
+        inventoryOutOfStock,
+        backpackPendingRequests,
+        mailAccountsTotal,
+        mailUnreadCount,
+        apiConnectionsTotal,
+        apiConnectionsEnabled,
+        usersActive,
+        usersTotal,
+        lastBackupAt: lastBackup?.createdAt ? lastBackup.createdAt.toISOString() : null,
+        lastBackupFilename: lastBackup?.filename ?? null,
       },
     };
 

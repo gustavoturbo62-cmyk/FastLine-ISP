@@ -170,6 +170,20 @@ export function GlobalDataTable<T extends { id: string }>({
     }
   }, [hiddenCols, columnStorageKey]);
 
+  const tableScrollRef = useRef<HTMLDivElement>(null);
+  const [tableViewportWidth, setTableViewportWidth] = useState<number>(0);
+
+  useEffect(() => {
+    const el = tableScrollRef.current;
+    if (!el) return;
+    const update = () => setTableViewportWidth(el.clientWidth);
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => update());
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   const visibleColumns = useMemo(
     () =>
       enableColumnPicker
@@ -497,7 +511,7 @@ export function GlobalDataTable<T extends { id: string }>({
       </div>
 
       {/* Desktop table with safe horizontal scroll fallback on medium viewports */}
-      <div className="hidden md:block w-full overflow-x-auto">
+      <div ref={tableScrollRef} className="hidden md:block w-full overflow-x-auto">
         {loading ? (
           <div className="px-5 py-4 space-y-2.5">
             {[1, 2, 3, 4].map((i) => (
@@ -694,8 +708,20 @@ export function GlobalDataTable<T extends { id: string }>({
                             </tr>
                             {renderExpandedRow && isRowExpanded && (
                               <tr style={{ backgroundColor: 'var(--bg-canvas)' }}>
-                                <td colSpan={totalColSpan} className="px-5 py-4 border-y" style={{ borderColor: 'var(--border-subtle)' }}>
-                                  {renderExpandedRow(row)}
+                                <td
+                                  colSpan={totalColSpan}
+                                  className="p-0 border-y align-top"
+                                  style={{ borderColor: 'var(--border-subtle)' }}
+                                >
+                                  <div
+                                    className="sticky left-0 px-5 py-4 box-border"
+                                    style={{
+                                      width: tableViewportWidth > 0 ? `${tableViewportWidth}px` : '100%',
+                                      maxWidth: tableViewportWidth > 0 ? `${tableViewportWidth}px` : '100%',
+                                    }}
+                                  >
+                                    {renderExpandedRow(row)}
+                                  </div>
                                 </td>
                               </tr>
                             )}

@@ -50,10 +50,37 @@ export interface DashboardFtthSummary {
   faultPorts: number;
 }
 
+export interface DashboardModulesSummary {
+  servicesTotal: number;
+  servicesActive: number;
+  mrrCents: number;
+  inventoryTotal: number;
+  inventoryLowStock: number;
+  inventoryOutOfStock: number;
+  backpackPendingRequests: number;
+  mailAccountsTotal: number;
+  mailUnreadCount: number;
+  apiConnectionsTotal: number;
+  apiConnectionsEnabled: number;
+  usersActive: number;
+  usersTotal: number;
+  lastBackupAt: string | null;
+  lastBackupFilename: string | null;
+}
+
+export interface DashboardCompanyInfo {
+  tradeName: string;
+  legalName: string;
+  taxId: string | null;
+  currency: string;
+  locale: string;
+}
+
 export interface DashboardMetricsResponse {
   range: DashboardRange;
   generatedAt: string;
   currency: string;
+  company?: DashboardCompanyInfo;
   kpis: {
     customersActive: DashboardKpiMetric;
     customersTotal: number;
@@ -71,6 +98,7 @@ export interface DashboardMetricsResponse {
   conversationsByChannel: DashboardChannelCount[];
   funnel: DashboardFunnelStage[];
   ftth: DashboardFtthSummary;
+  modules?: DashboardModulesSummary;
 }
 
 export interface PaginatedResult<T> {

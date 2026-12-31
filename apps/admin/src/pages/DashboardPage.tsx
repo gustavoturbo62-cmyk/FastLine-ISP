@@ -3,12 +3,16 @@ import {
   Activity,
   AlertCircle,
   ArrowDownRight,
+  ArrowRight,
   ArrowUpRight,
   Cable,
+  Clock,
   MessageSquare,
+  PauseCircle,
   RefreshCw,
   TrendingUp,
   Users,
+  Wallet,
   Wrench,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -59,15 +63,23 @@ function formatCurrency(cents: number, currency: string): string {
   }
 }
 
-function DeltaBadge({ delta }: { delta: number | null }) {
+function DeltaBadge({ delta, onColor = false }: { delta: number | null; onColor?: boolean }) {
   if (delta === null) {
     return (
       <span
-        className="inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-medium"
-        style={{
-          backgroundColor: 'var(--bui-accent-soft)',
-          color: 'var(--bui-accent)',
-        }}
+        className="inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-semibold"
+        style={
+          onColor
+            ? {
+                backgroundColor: 'rgba(255,255,255,0.22)',
+                color: '#ffffff',
+                backdropFilter: 'blur(4px)',
+              }
+            : {
+                backgroundColor: 'var(--bui-accent-soft)',
+                color: 'var(--bui-accent)',
+              }
+        }
       >
         Nuevo
       </span>
@@ -75,14 +87,16 @@ function DeltaBadge({ delta }: { delta: number | null }) {
   }
   const positive = delta >= 0;
   const Icon = positive ? ArrowUpRight : ArrowDownRight;
-  const color = positive ? 'var(--bui-success)' : 'var(--bui-danger)';
-  const bg = positive
-    ? 'color-mix(in srgb, var(--bui-success) 13%, transparent)'
-    : 'var(--bui-danger-soft)';
+  const color = onColor ? '#ffffff' : positive ? 'var(--bui-success)' : 'var(--bui-danger)';
+  const bg = onColor
+    ? 'rgba(255,255,255,0.22)'
+    : positive
+      ? 'color-mix(in srgb, var(--bui-success) 13%, transparent)'
+      : 'var(--bui-danger-soft)';
 
   return (
     <span
-      className="inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums"
+      className="inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums"
       style={{ backgroundColor: bg, color }}
     >
       <Icon className="w-3 h-3" />
@@ -99,11 +113,13 @@ export function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadMetrics = useCallback(async (targetRange: DashboardRange) => {
+  const activeTenantId = user?.activeTenant?.id ?? null;
+
+  const loadMetrics = useCallback(async (targetRange: DashboardRange, fresh = false) => {
     setLoading(true);
     setError(null);
     const res = await apiFetch<DashboardMetricsResponse>(
-      `/admin/api/v1/dashboard/metrics?range=${targetRange}`,
+      `/admin/api/v1/dashboard/metrics?range=${targetRange}${fresh ? '&fresh=1' : ''}`,
     );
     if (res.ok) {
       setMetrics(res.data);
@@ -115,43 +131,108 @@ export function DashboardPage() {
 
   useEffect(() => {
     void loadMetrics(range);
-  }, [range, loadMetrics]);
+  }, [range, activeTenantId, loadMetrics]);
 
   const currency = metrics?.currency ?? 'PEN';
+
+  const suspendedCount =
+    metrics?.customersByStatus.find((r) => r.status === 'SUSPENDED')?.count ?? 0;
+  const inactiveCount =
+    metrics?.customersByStatus.find((r) => r.status === 'INACTIVE')?.count ?? 0;
 
   const kpiCards = metrics
     ? [
         {
           title: 'Clientes activos',
           value: metrics.kpis.customersActive.value.toLocaleString('es-PE'),
-          meta: `${metrics.kpis.customersTotal.toLocaleString('es-PE')} en total`,
-          delta: metrics.kpis.customersActive.deltaPercent,
+          meta: `${metrics.kpis.customersTotal.toLocaleString('es-PE')} registrados en total`,
+          delta: metrics.kpis.customersActive.deltaPercent as number | null,
           icon: Users,
           to: '/customers',
+          footerLabel: 'Ver clientes',
+          gradient: 'linear-gradient(135deg, #059669 0%, #0d9488 100%)',
+          shadowColor: 'rgba(5, 150, 105, 0.28)',
         },
         {
           title: 'Recaudación cobrada',
           value: formatCurrency(metrics.kpis.revenuePaidCents.value, currency),
-          meta: `Pendiente: ${formatCurrency(metrics.kpis.revenuePendingCents, currency)}`,
-          delta: metrics.kpis.revenuePaidCents.deltaPercent,
+          meta: `Cobros confirmados en el período`,
+          delta: metrics.kpis.revenuePaidCents.deltaPercent as number | null,
           icon: TrendingUp,
-          to: '/customers',
+          to: '/receipts',
+          footerLabel: 'Ver recaudación',
+          gradient: 'linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)',
+          shadowColor: 'rgba(37, 99, 235, 0.28)',
         },
         {
           title: 'Instalaciones completadas',
           value: metrics.kpis.installationsCompleted.value.toLocaleString('es-PE'),
           meta: `${metrics.kpis.installationsPending.toLocaleString('es-PE')} en proceso/programadas`,
-          delta: metrics.kpis.installationsCompleted.deltaPercent,
+          delta: metrics.kpis.installationsCompleted.deltaPercent as number | null,
           icon: Wrench,
           to: '/installations',
+          footerLabel: 'Ver instalaciones',
+          gradient: 'linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%)',
+          shadowColor: 'rgba(124, 58, 237, 0.28)',
         },
         {
           title: 'Conversaciones abiertas',
           value: metrics.kpis.conversationsOpen.value.toLocaleString('es-PE'),
           meta: `${metrics.kpis.conversationsTotal.toLocaleString('es-PE')} en el período`,
-          delta: metrics.kpis.conversationsOpen.deltaPercent,
+          delta: metrics.kpis.conversationsOpen.deltaPercent as number | null,
           icon: MessageSquare,
           to: '/messages',
+          footerLabel: 'Ir a mensajes',
+          gradient: 'linear-gradient(135deg, #0284c7 0%, #0891b2 100%)',
+          shadowColor: 'rgba(2, 132, 199, 0.28)',
+        },
+        {
+          title: 'Clientes suspendidos',
+          value: suspendedCount.toLocaleString('es-PE'),
+          meta: `${inactiveCount.toLocaleString('es-PE')} inactivos en cartera`,
+          delta: null as number | null,
+          showBadge: false,
+          icon: PauseCircle,
+          to: '/customers',
+          footerLabel: 'Gestionar suspendidos',
+          gradient: 'linear-gradient(135deg, #d97706 0%, #f59e0b 100%)',
+          shadowColor: 'rgba(217, 119, 6, 0.28)',
+        },
+        {
+          title: 'Cobros pendientes',
+          value: formatCurrency(metrics.kpis.revenuePendingCents, currency),
+          meta: 'Recibos por vencer / vigentes',
+          delta: null as number | null,
+          showBadge: false,
+          icon: Clock,
+          to: '/receipts',
+          footerLabel: 'Ver pendientes',
+          gradient: 'linear-gradient(135deg, #0f766e 0%, #14b8a6 100%)',
+          shadowColor: 'rgba(15, 118, 110, 0.28)',
+        },
+        {
+          title: 'Saldo vencido',
+          value: formatCurrency(metrics.kpis.revenueOverdueCents, currency),
+          meta: 'Requiere seguimiento de cobranza',
+          delta: null as number | null,
+          showBadge: false,
+          icon: Wallet,
+          to: '/receipts',
+          footerLabel: 'Revisar deuda',
+          gradient: 'linear-gradient(135deg, #dc2626 0%, #e11d48 100%)',
+          shadowColor: 'rgba(220, 38, 38, 0.30)',
+        },
+        {
+          title: 'Nodos FTTH activos',
+          value: `${metrics.ftth.activeNodes}/${metrics.ftth.totalNodes}`,
+          meta: `${metrics.ftth.totalPorts ?? 0} puertos registrados`,
+          delta: null as number | null,
+          showBadge: false,
+          icon: Cable,
+          to: '/maps',
+          footerLabel: 'Abrir mapa FTTH',
+          gradient: 'linear-gradient(135deg, #ea580c 0%, #f97316 100%)',
+          shadowColor: 'rgba(234, 88, 12, 0.28)',
         },
       ]
     : [];
@@ -168,7 +249,9 @@ export function DashboardPage() {
             Panel operativo
           </h1>
           <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--text-muted)' }}>
-            {user?.activeTenant?.name ?? 'Tenant Global'} · Plan{' '}
+            {metrics?.company?.tradeName ?? config.company.tradeName ?? user?.activeTenant?.name ?? 'Tenant Global'}
+            {metrics?.company?.taxId ? ` · RUC ${metrics.company.taxId}` : ''} · Moneda{' '}
+            <strong style={{ color: 'var(--text-primary)' }}>{currency}</strong> · Plan{' '}
             {user?.activeTenant?.planCode ?? 'enterprise'} · v{config.version}
           </p>
         </div>
@@ -184,9 +267,9 @@ export function DashboardPage() {
           </div>
           <button
             type="button"
-            onClick={() => void loadMetrics(range)}
+            onClick={() => void loadMetrics(range, true)}
             disabled={loading}
-            title="Actualizar métricas"
+            title="Sincronizar métricas ahora"
             className="w-10 h-10 rounded-full border inline-flex items-center justify-center shrink-0 transition-transform active:scale-95 disabled:opacity-50"
             style={{
               borderColor: 'var(--border-subtle)',
@@ -226,65 +309,65 @@ export function DashboardPage() {
         </div>
       ) : null}
 
-      {/* KPI Row — 2 columns on mobile/tablet, 4 columns on xl desktop */}
+      {/* KPI Grid — vivid color-differentiated cards inspired by ISP ops boards */}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         {loading && !metrics
-          ? Array.from({ length: 4 }).map((_, i) => (
+          ? Array.from({ length: 8 }).map((_, i) => (
               <div
                 key={i}
-                className="rounded-3xl border p-3.5 sm:p-5 space-y-2.5 sm:space-y-3"
+                className="rounded-2xl border p-4 space-y-3 h-[132px]"
                 style={{
                   borderColor: 'var(--border-subtle)',
                   backgroundColor: 'var(--bg-surface)',
                 }}
               >
-                <div className="h-3 w-20 sm:w-24 rounded-full bui-skeleton" />
-                <div className="h-6 w-20 sm:h-7 sm:w-28 rounded-full bui-skeleton" />
-                <div className="h-2.5 w-24 sm:w-36 rounded-full bui-skeleton" />
+                <div className="h-3 w-24 rounded-full bui-skeleton" />
+                <div className="h-7 w-28 rounded-full bui-skeleton" />
+                <div className="h-2.5 w-32 rounded-full bui-skeleton" />
               </div>
             ))
           : kpiCards.map((card) => {
               const Icon = card.icon;
+              const showBadge = card.showBadge !== false;
               return (
                 <Link
                   key={card.title}
                   to={card.to}
-                  className="p-3.5 sm:p-5 rounded-3xl border flex flex-col gap-2 sm:gap-3 hover:border-[var(--border-strong)] min-w-0"
+                  className="group relative rounded-2xl overflow-hidden flex flex-col justify-between text-white min-w-0 transition-all duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
                   style={{
-                    borderColor: 'var(--border-subtle)',
-                    backgroundColor: 'var(--bg-surface)',
-                    boxShadow: 'var(--md3-elevation-1)',
+                    background: card.gradient,
+                    boxShadow: `0 8px 20px -8px ${card.shadowColor}`,
                   }}
                 >
-                  <div className="flex items-start justify-between gap-2 min-w-0">
-                    <span
-                      className="text-[11px] sm:text-xs font-medium leading-snug line-clamp-2 min-w-0"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      {card.title}
-                    </span>
-                    <span
-                      className="w-8 h-8 sm:w-9 sm:h-9 rounded-2xl flex items-center justify-center shrink-0"
-                      style={{
-                        backgroundColor: 'var(--md3-accent-container)',
-                        color: 'var(--brand-accent)',
-                      }}
-                    >
-                      <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap items-baseline justify-between gap-1.5 min-w-0">
-                    <span
-                      className="text-lg sm:text-2xl font-semibold tracking-tight tabular-nums truncate"
-                      style={{ color: 'var(--text-primary)' }}
-                    >
+                  {/* Subtle decorative watermark icon */}
+                  <Icon
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-2.5 bottom-7 w-16 h-16 sm:w-20 sm:h-20 text-white/[0.16] transition-transform duration-300 group-hover:scale-110 group-hover:rotate-[-4deg]"
+                    strokeWidth={1.6}
+                  />
+
+                  <div className="relative z-10 p-3.5 sm:p-4 flex flex-col gap-1.5 min-w-0">
+                    <div className="flex items-start justify-between gap-2 min-w-0">
+                      <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-wide text-white/85 leading-snug line-clamp-1 min-w-0">
+                        {card.title}
+                      </span>
+                      {showBadge ? <DeltaBadge delta={card.delta} onColor /> : null}
+                    </div>
+
+                    <div className="text-xl sm:text-[26px] font-extrabold tracking-tight tabular-nums leading-tight truncate drop-shadow-sm">
                       {card.value}
+                    </div>
+
+                    <span className="text-[10.5px] sm:text-[11.5px] font-medium text-white/80 truncate tabular-nums">
+                      {card.meta}
                     </span>
-                    <DeltaBadge delta={card.delta} />
                   </div>
-                  <span className="text-[10.5px] sm:text-[11px] truncate tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                    {card.meta}
-                  </span>
+
+                  {/* Translucent bottom action bar */}
+                  <div className="relative z-10 px-3.5 sm:px-4 py-1.5 sm:py-2 bg-black/15 group-hover:bg-black/25 transition-colors flex items-center justify-between text-[11px] font-semibold text-white/95">
+                    <span className="truncate">{card.footerLabel}</span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0 transition-transform duration-200 group-hover:translate-x-1" />
+                  </div>
                 </Link>
               );
             })}

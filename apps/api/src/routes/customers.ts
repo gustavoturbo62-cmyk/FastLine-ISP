@@ -338,7 +338,59 @@ customersRouter.get('/customers', requirePermission('customers.read'), async (re
   ]);
 
   const hydrated = await attachCustomerNetworkFields(items);
-  return sendOk(res, hydrated, { page, limit, total });
+
+  // Aggregate pending/overdue debt per customer in a single query
+  const customerIds = hydrated.map((c) => c.id);
+  const debtMap = new Map<
+    string,
+    { debtCents: number; debtMonths: number; overdueMonths: number; debtCurrency: string | null }
+  >();
+  if (customerIds.length > 0) {
+    const unpaidReceipts = await prisma.receipt.findMany({
+      where: {
+        customerId: { in: customerIds },
+        status: { in: ['PENDING', 'OVERDUE'] },
+      },
+      select: {
+        customerId: true,
+        status: true,
+        totalCents: true,
+        currency: true,
+        dueDate: true,
+      },
+    });
+    const now = Date.now();
+    for (const r of unpaidReceipts) {
+      const entry = debtMap.get(r.customerId) ?? {
+        debtCents: 0,
+        debtMonths: 0,
+        overdueMonths: 0,
+        debtCurrency: r.currency || null,
+      };
+      entry.debtCents += r.totalCents;
+      entry.debtMonths += 1;
+      if (r.status === 'OVERDUE' || r.dueDate.getTime() < now) {
+        entry.overdueMonths += 1;
+      }
+      if (!entry.debtCurrency && r.currency) {
+        entry.debtCurrency = r.currency;
+      }
+      debtMap.set(r.customerId, entry);
+    }
+  }
+
+  const enriched = hydrated.map((c) => {
+    const debt = debtMap.get(c.id);
+    return {
+      ...c,
+      debtCents: debt?.debtCents ?? 0,
+      debtMonths: debt?.debtMonths ?? 0,
+      overdueMonths: debt?.overdueMonths ?? 0,
+      debtCurrency: debt?.debtCurrency ?? c.service?.currency ?? 'PEN',
+    };
+  });
+
+  return sendOk(res, enriched, { page, limit, total });
 });
 
 customersRouter.get('/customers/:id', requirePermission('customers.read'), async (req, res) => {
