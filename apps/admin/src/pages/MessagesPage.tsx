@@ -456,6 +456,43 @@ export function MessagesPage() {
     activeIdRef.current = activeId;
   }, [activeId]);
 
+  // Lock background page scroll & hide mobile navbar behind fullscreen chat on mobile
+  useEffect(() => {
+    if (!activeId) return;
+    const isMobileViewport = () => window.innerWidth < 1024;
+    if (!isMobileViewport()) return;
+
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevHtmlOverscroll = html.style.overscrollBehavior;
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyOverscroll = body.style.overscrollBehavior;
+    const prevBodyPosition = body.style.position;
+    const prevBodyInset = body.style.inset;
+    const prevBodyWidth = body.style.width;
+    const scrollY = window.scrollY;
+
+    html.style.overflow = 'hidden';
+    html.style.overscrollBehavior = 'none';
+    body.style.overflow = 'hidden';
+    body.style.overscrollBehavior = 'none';
+    body.style.position = 'fixed';
+    body.style.inset = `-${scrollY}px 0 0 0`;
+    body.style.width = '100%';
+
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      html.style.overscrollBehavior = prevHtmlOverscroll;
+      body.style.overflow = prevBodyOverflow;
+      body.style.overscrollBehavior = prevBodyOverscroll;
+      body.style.position = prevBodyPosition;
+      body.style.inset = prevBodyInset;
+      body.style.width = prevBodyWidth;
+      window.scrollTo(0, scrollY);
+    };
+  }, [activeId]);
+
   useEffect(() => {
     let closed = false;
     let sseEnabled = false;
@@ -1810,14 +1847,14 @@ export function MessagesPage() {
             const dropped = e.dataTransfer.files?.[0];
             if (dropped) handleDropFile(dropped);
           }}
-          className={`relative overflow-hidden rounded-none border-0 lg:rounded-[28px] lg:border ${
+          className={`relative overflow-hidden overscroll-none rounded-none border-0 lg:rounded-[28px] lg:border ${
             showDetails && activeConversation
               ? 'lg:col-span-8 xl:col-span-6'
               : 'lg:col-span-8 xl:col-span-9'
           } flex flex-col min-h-0 ${
             !activeId
               ? 'hidden lg:flex'
-              : 'flex fixed inset-0 z-50 h-[100dvh] w-full lg:static lg:z-auto lg:h-auto lg:w-auto'
+              : 'flex fixed inset-0 z-[60] h-[100dvh] max-h-[100dvh] w-full lg:static lg:z-auto lg:h-auto lg:max-h-none lg:w-auto'
           }`}
           style={{
             ...getChatSurfaceStyle(chatStyle, isDark),
@@ -1862,9 +1899,9 @@ export function MessagesPage() {
             </div>
           ) : (
             <>
-              {/* Thread Toolbar (MD3 Expressive Top App Bar) */}
+              {/* Thread Toolbar (MD3 Expressive Top App Bar — pinned fixed at top on mobile) */}
               <div
-                className="px-3 sm:px-4 py-2.5 border-b flex items-center justify-between gap-2 shrink-0"
+                className="px-3 sm:px-4 py-2.5 border-b flex items-center justify-between gap-2 shrink-0 sticky top-0 z-20 touch-none select-none"
                 style={{
                   borderColor: 'var(--border-subtle)',
                   backgroundColor: 'var(--bg-surface)',
@@ -2093,8 +2130,8 @@ export function MessagesPage() {
                 </div>
               )}
 
-              {/* Chat Bubbles Stream (Sender RIGHT / Receiver LEFT) */}
-              <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3">
+              {/* Chat Bubbles Stream (Sender RIGHT / Receiver LEFT — isolated touch scroll) */}
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-3.5 sm:p-5 space-y-3">
                 {messagesLoading ? (
                   <div className="h-32 flex items-center justify-center">
                     <Loader2 className="w-5 h-5 animate-spin opacity-50" />
@@ -2437,7 +2474,7 @@ export function MessagesPage() {
               {/* Floating Composer Card (pinned to bottom on mobile with safe-area padding) */}
               {canCreate && (
                 <div
-                  className="p-2.5 sm:p-4 pt-1.5 lg:pt-0 shrink-0 relative"
+                  className="p-2.5 sm:p-4 pt-1.5 lg:pt-0 shrink-0 relative z-20 touch-none"
                   style={{
                     paddingBottom: 'max(0.65rem, env(safe-area-inset-bottom, 0px))',
                   }}
@@ -2992,7 +3029,7 @@ export function MessagesPage() {
         {activeConversation && mobileDetailsOpen && (
           <div
             onClick={() => setMobileDetailsOpen(false)}
-            className="xl:hidden fixed inset-0 z-[55] bg-black/45 backdrop-blur-[2px]"
+            className="xl:hidden fixed inset-0 z-[65] bg-black/45 backdrop-blur-[2px]"
           />
         )}
 
@@ -3001,7 +3038,7 @@ export function MessagesPage() {
           <aside
             className={`${
               mobileDetailsOpen
-                ? 'flex fixed inset-y-0 right-0 z-[60] w-[min(360px,92vw)] h-[100dvh] rounded-l-[28px] shadow-2xl xl:static xl:z-auto xl:w-auto xl:h-auto xl:rounded-[28px]'
+                ? 'flex fixed inset-y-0 right-0 z-[70] w-[min(360px,92vw)] h-[100dvh] rounded-l-[28px] shadow-2xl xl:static xl:z-auto xl:w-auto xl:h-auto xl:rounded-[28px]'
                 : 'hidden xl:flex xl:rounded-[28px]'
             } xl:col-span-3 border overflow-hidden flex-col min-h-0`}
             style={{
