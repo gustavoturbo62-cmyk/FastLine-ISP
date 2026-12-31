@@ -197,6 +197,22 @@ export function LoginPage() {
           'radial-gradient(circle at 20% 15%, color-mix(in srgb, var(--brand-primary) 9%, transparent) 0%, transparent 45%), radial-gradient(circle at 80% 85%, color-mix(in srgb, var(--brand-primary) 7%, transparent) 0%, transparent 45%)',
       }}
     >
+      {/* Subtle modern square grid + radial vignette fade */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          backgroundImage:
+            'linear-gradient(to right, color-mix(in srgb, var(--brand-primary) 6%, transparent) 1px, transparent 1px), linear-gradient(to bottom, color-mix(in srgb, var(--brand-primary) 6%, transparent) 1px, transparent 1px), radial-gradient(color-mix(in srgb, var(--brand-primary) 16%, transparent) 1px, transparent 1px)',
+          backgroundSize: '32px 32px, 32px 32px, 32px 32px',
+          backgroundPosition: '-1px -1px, -1px -1px, -0.5px -0.5px',
+          WebkitMaskImage:
+            'radial-gradient(ellipse 75% 68% at 50% 50%, #000 35%, transparent 100%)',
+          maskImage:
+            'radial-gradient(ellipse 75% 68% at 50% 50%, #000 35%, transparent 100%)',
+        }}
+      />
+
       <main className="relative z-10 w-full max-w-[420px] animate-md3-dialog">
         <div
           className="rounded-[2rem] border p-6 sm:p-8 space-y-6"
