@@ -112,6 +112,8 @@ export function CustomerOnboardingModal({
   // Column 2: Installation Acta state (full fields — auto-inherits client address/city/zone/coordinates/service)
   const [createActa, setCreateActa] = useState(true);
   const [acta, setActa] = useState({
+    code: '',
+    zone: '',
     status: 'SCHEDULED' as InstallationStatus,
     technicianId: '',
     installedAt: new Date().toISOString().slice(0, 10),
@@ -132,9 +134,14 @@ export function CustomerOnboardingModal({
     cablesLabeled: true,
     customerTrained: false,
   });
-  const [materials, setMaterials] = useState<Array<{ name: string; quantity: number; unit: string }>>([
-    { name: 'Cable drop fibra óptica', quantity: 50, unit: 'm' },
-    { name: 'Conector mecánico SC/APC', quantity: 2, unit: 'und' },
+  const [equipments, setEquipments] = useState<
+    Array<{ name: string; brand: string; mac: string; serial: string; quantity: number }>
+  >([]);
+  const [materials, setMaterials] = useState<
+    Array<{ name: string; quantity: number; unit: string; serial: string }>
+  >([
+    { name: 'Cable drop fibra óptica', quantity: 50, unit: 'm', serial: '' },
+    { name: 'Conector mecánico SC/APC', quantity: 2, unit: 'und', serial: '' },
   ]);
 
   // Column 3: Contract preview toggle
@@ -248,6 +255,8 @@ export function CustomerOnboardingModal({
       notes: '',
     });
     setActa({
+      code: '',
+      zone: '',
       status: 'SCHEDULED',
       technicianId: '',
       installedAt: new Date().toISOString().slice(0, 10),
@@ -261,6 +270,11 @@ export function CustomerOnboardingModal({
       customerSignature: null,
       technicianSignature: null,
     });
+    setEquipments([]);
+    setMaterials([
+      { name: 'Cable drop fibra óptica', quantity: 50, unit: 'm', serial: '' },
+      { name: 'Conector mecánico SC/APC', quantity: 2, unit: 'und', serial: '' },
+    ]);
     setLookupQuery('');
     setLookupResult(null);
     setLookupError(null);
@@ -326,6 +340,7 @@ export function CustomerOnboardingModal({
         const actaRes = await apiFetch('/admin/api/v1/installations', {
           method: 'POST',
           body: JSON.stringify({
+            code: acta.code.trim() || null,
             customerId: createdCustomer.id,
             serviceId: client.serviceId || null,
             technicianId: acta.technicianId || null,
@@ -334,20 +349,34 @@ export function CustomerOnboardingModal({
             installedAt: acta.installedAt,
             address: client.address.trim() || null,
             city: client.city.trim() || null,
-            zone: client.zone.trim() || null,
+            zone: acta.zone.trim() || client.zone.trim() || null,
             coordinates: client.coordinates.trim() || null,
             routerModel: acta.routerModel.trim() || null,
             routerSerial: acta.routerSerial.trim() || null,
             opticalPowerDbm: acta.opticalPowerDbm.trim() || null,
             vlanOrPppoe: acta.vlanOrPppoe.trim() || null,
-            materials: materials
-              .filter((m) => m.name.trim() && Number(m.quantity) > 0)
-              .map((m) => ({
-                kind: 'material' as const,
-                name: m.name.trim(),
-                quantity: Number(m.quantity),
-                unit: m.unit.trim() || 'und',
-              })),
+            materials: [
+              ...equipments
+                .filter((eq) => eq.name.trim() && Number(eq.quantity) > 0)
+                .map((eq) => ({
+                  kind: 'equipment' as const,
+                  name: eq.name.trim(),
+                  brand: eq.brand.trim() || null,
+                  mac: eq.mac.trim() || null,
+                  serial: eq.serial.trim() || null,
+                  quantity: Number(eq.quantity),
+                  unit: 'und',
+                })),
+              ...materials
+                .filter((m) => m.name.trim() && Number(m.quantity) > 0)
+                .map((m) => ({
+                  kind: 'material' as const,
+                  name: m.name.trim(),
+                  serial: m.serial.trim() || null,
+                  quantity: Number(m.quantity),
+                  unit: m.unit.trim() || 'und',
+                })),
+            ],
             checklist,
             customerSignature: acta.customerSignature,
             technicianSignature: acta.technicianSignature,
@@ -1061,6 +1090,37 @@ export function CustomerOnboardingModal({
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="space-y-1">
                   <label className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                    Código de acta
+                  </label>
+                  <input
+                    type="text"
+                    {...NO_AUTOFILL_INPUT_PROPS}
+                    value={acta.code}
+                    onChange={(e) => setActa((p) => ({ ...p, code: e.target.value }))}
+                    placeholder="Autogenerado"
+                    className={`${inputClass} font-mono`}
+                    style={inputStyle}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                    Zona / Sector
+                  </label>
+                  <input
+                    type="text"
+                    {...NO_AUTOFILL_INPUT_PROPS}
+                    value={acta.zone || client.zone}
+                    onChange={(e) => setActa((p) => ({ ...p, zone: e.target.value }))}
+                    placeholder="Ej. Sector A / NAP-01"
+                    className={inputClass}
+                    style={inputStyle}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
                     Estado inicial
                   </label>
                   <select
@@ -1221,6 +1281,122 @@ export function CustomerOnboardingModal({
                 </div>
               </div>
 
+              {/* Equipos instalados */}
+              <div
+                className="rounded-2xl border p-3 space-y-2"
+                style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                    Equipos instalados
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEquipments((prev) => [
+                        ...prev,
+                        { name: '', brand: '', mac: '', serial: '', quantity: 1 },
+                      ])
+                    }
+                    className="h-6 px-2.5 rounded-full border text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+                  >
+                    <Plus className="w-3 h-3" /> Añadir
+                  </button>
+                </div>
+                {equipments.length === 0 ? (
+                  <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                    Sin equipos adicionales (ONT, router mesh, switch, etc.).
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {equipments.map((eq, idx) => (
+                      <div
+                        key={idx}
+                        className="rounded-xl border p-2 space-y-1.5"
+                        style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+                      >
+                        <div className="grid grid-cols-[1fr_1fr_54px_26px] gap-1.5 items-center">
+                          <input
+                            type="text"
+                            value={eq.name}
+                            onChange={(e) =>
+                              setEquipments((prev) =>
+                                prev.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)),
+                              )
+                            }
+                            placeholder="Equipo / Modelo"
+                            className="h-8 px-2.5 text-[11px] rounded-lg border outline-none"
+                            style={inputStyle}
+                          />
+                          <input
+                            type="text"
+                            value={eq.brand}
+                            onChange={(e) =>
+                              setEquipments((prev) =>
+                                prev.map((x, i) => (i === idx ? { ...x, brand: e.target.value } : x)),
+                              )
+                            }
+                            placeholder="Marca"
+                            className="h-8 px-2.5 text-[11px] rounded-lg border outline-none"
+                            style={inputStyle}
+                          />
+                          <input
+                            type="number"
+                            min={1}
+                            value={eq.quantity}
+                            onChange={(e) =>
+                              setEquipments((prev) =>
+                                prev.map((x, i) =>
+                                  i === idx ? { ...x, quantity: Number(e.target.value) || 1 } : x,
+                                ),
+                              )
+                            }
+                            className="h-8 px-1.5 text-[11px] rounded-lg border text-center outline-none"
+                            style={inputStyle}
+                          />
+                          <button
+                            type="button"
+                            aria-label="Quitar equipo"
+                            onClick={() => setEquipments((prev) => prev.filter((_, i) => i !== idx))}
+                            className="w-6 h-8 inline-flex items-center justify-center cursor-pointer"
+                            style={{ color: 'var(--brand-danger)' }}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <input
+                            type="text"
+                            value={eq.serial}
+                            onChange={(e) =>
+                              setEquipments((prev) =>
+                                prev.map((x, i) => (i === idx ? { ...x, serial: e.target.value } : x)),
+                              )
+                            }
+                            placeholder="Serie (SN)"
+                            className="h-8 px-2.5 text-[11px] font-mono rounded-lg border outline-none"
+                            style={inputStyle}
+                          />
+                          <input
+                            type="text"
+                            value={eq.mac}
+                            onChange={(e) =>
+                              setEquipments((prev) =>
+                                prev.map((x, i) => (i === idx ? { ...x, mac: e.target.value } : x)),
+                              )
+                            }
+                            placeholder="MAC"
+                            className="h-8 px-2.5 text-[11px] font-mono rounded-lg border outline-none"
+                            style={inputStyle}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               {/* Materiales utilizados */}
               <div
                 className="rounded-2xl border p-3 space-y-2"
@@ -1233,9 +1409,9 @@ export function CustomerOnboardingModal({
                   <button
                     type="button"
                     onClick={() =>
-                      setMaterials((prev) => [...prev, { name: '', quantity: 1, unit: 'und' }])
+                      setMaterials((prev) => [...prev, { name: '', quantity: 1, unit: 'und', serial: '' }])
                     }
-                    className="h-6 px-2 rounded-full border text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    className="h-6 px-2.5 rounded-full border text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                     style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
                   >
                     <Plus className="w-3 h-3" /> Añadir
@@ -1243,54 +1419,68 @@ export function CustomerOnboardingModal({
                 </div>
                 <div className="space-y-1.5">
                   {materials.map((m, idx) => (
-                    <div key={idx} className="grid grid-cols-[1fr_54px_54px_26px] gap-1.5 items-center">
+                    <div key={idx} className="space-y-1">
+                      <div className="grid grid-cols-[1fr_54px_54px_26px] gap-1.5 items-center">
+                        <input
+                          type="text"
+                          value={m.name}
+                          onChange={(e) =>
+                            setMaterials((prev) =>
+                              prev.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)),
+                            )
+                          }
+                          placeholder="Material"
+                          className="h-8 px-2.5 text-[11px] rounded-lg border outline-none"
+                          style={inputStyle}
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          value={m.quantity}
+                          onChange={(e) =>
+                            setMaterials((prev) =>
+                              prev.map((x, i) =>
+                                i === idx ? { ...x, quantity: Number(e.target.value) || 0 } : x,
+                              ),
+                            )
+                          }
+                          className="h-8 px-1.5 text-[11px] rounded-lg border text-center outline-none"
+                          style={inputStyle}
+                        />
+                        <input
+                          type="text"
+                          value={m.unit}
+                          onChange={(e) =>
+                            setMaterials((prev) =>
+                              prev.map((x, i) => (i === idx ? { ...x, unit: e.target.value } : x)),
+                            )
+                          }
+                          placeholder="und"
+                          className="h-8 px-1.5 text-[11px] rounded-lg border text-center outline-none"
+                          style={inputStyle}
+                        />
+                        <button
+                          type="button"
+                          aria-label="Quitar material"
+                          onClick={() => setMaterials((prev) => prev.filter((_, i) => i !== idx))}
+                          className="w-6 h-8 inline-flex items-center justify-center cursor-pointer"
+                          style={{ color: 'var(--brand-danger)' }}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                       <input
                         type="text"
-                        value={m.name}
+                        value={m.serial}
                         onChange={(e) =>
                           setMaterials((prev) =>
-                            prev.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)),
+                            prev.map((x, i) => (i === idx ? { ...x, serial: e.target.value } : x)),
                           )
                         }
-                        placeholder="Material"
-                        className="h-8 px-2.5 text-[11px] rounded-lg border outline-none"
+                        placeholder="Serie / lote (opcional)"
+                        className="w-full h-7 px-2.5 text-[10.5px] font-mono rounded-lg border outline-none"
                         style={inputStyle}
                       />
-                      <input
-                        type="number"
-                        min={0}
-                        value={m.quantity}
-                        onChange={(e) =>
-                          setMaterials((prev) =>
-                            prev.map((x, i) =>
-                              i === idx ? { ...x, quantity: Number(e.target.value) || 0 } : x,
-                            ),
-                          )
-                        }
-                        className="h-8 px-1.5 text-[11px] rounded-lg border text-center outline-none"
-                        style={inputStyle}
-                      />
-                      <input
-                        type="text"
-                        value={m.unit}
-                        onChange={(e) =>
-                          setMaterials((prev) =>
-                            prev.map((x, i) => (i === idx ? { ...x, unit: e.target.value } : x)),
-                          )
-                        }
-                        placeholder="und"
-                        className="h-8 px-1.5 text-[11px] rounded-lg border text-center outline-none"
-                        style={inputStyle}
-                      />
-                      <button
-                        type="button"
-                        aria-label="Quitar material"
-                        onClick={() => setMaterials((prev) => prev.filter((_, i) => i !== idx))}
-                        className="w-6 h-8 inline-flex items-center justify-center cursor-pointer"
-                        style={{ color: 'var(--brand-danger)' }}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
                     </div>
                   ))}
                 </div>
