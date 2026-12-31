@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Briefcase,
+  Check,
   Clock,
   Loader2,
   Pencil,
@@ -66,6 +67,7 @@ export interface EditableUserRef {
   email: string;
   isActive: boolean;
   role: { id: string; slug: string; name: string };
+  memberships?: Array<{ tenant: { id: string; name: string; slug: string } }>;
 }
 
 interface CreateStaffUserModalProps {
@@ -97,10 +99,22 @@ export function CreateStaffUserModal({
   const [email, setEmail] = useState('');
   const [emergencyContact, setEmergencyContact] = useState('');
   const [birthDate, setBirthDate] = useState('');
-  const [tenantId, setTenantId] = useState(user?.activeTenant?.id ?? '');
+  const [tenantIds, setTenantIds] = useState<string[]>(() =>
+    user?.activeTenant?.id ? [user.activeTenant.id] : [],
+  );
   const [tenants, setTenants] = useState<Array<{ id: string; name: string; slug: string }>>(
     () => user?.tenants ?? [],
   );
+
+  function toggleTenantId(tid: string) {
+    setTenantIds((prev) => {
+      if (prev.includes(tid)) {
+        if (prev.length <= 1) return prev; // keep at least 1 company assigned
+        return prev.filter((id) => id !== tid);
+      }
+      return [...prev, tid];
+    });
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -154,7 +168,8 @@ export function CreateStaffUserModal({
       setEmail('');
       setEmergencyContact('');
       setBirthDate('');
-      setTenantId(user?.activeTenant?.id ?? user?.tenants?.[0]?.id ?? '');
+      const defaultTenant = user?.activeTenant?.id ?? user?.tenants?.[0]?.id ?? '';
+      setTenantIds(defaultTenant ? [defaultTenant] : []);
       setPosition('');
       setArea('ADM');
       setBaseSalary('1500.00');
@@ -179,6 +194,9 @@ export function CreateStaffUserModal({
     setEmail(editingUser.email);
     setRoleId(editingUser.role.id);
     setAccountStatus(editingUser.isActive ? 'ACTIVE' : 'INACTIVE');
+    const existingTenants = editingUser.memberships?.map((m) => m.tenant.id).filter(Boolean) ?? [];
+    const fallbackTenant = user?.activeTenant?.id ? [user.activeTenant.id] : [];
+    setTenantIds(existingTenants.length > 0 ? existingTenants : fallbackTenant);
 
     let cancelled = false;
     setLoadingProfile(true);
@@ -351,6 +369,7 @@ export function CreateStaffUserModal({
             ...(password.trim() ? { password } : {}),
             ...(pin.trim() ? { pin: pin.trim() } : {}),
             roleId: effectiveRoleId,
+            ...(tenantIds.length > 0 ? { tenantIds } : {}),
             isActive: accountStatus !== 'INACTIVE',
           }),
         });
@@ -376,7 +395,8 @@ export function CreateStaffUserModal({
           password,
           pin: pin.trim() || null,
           roleId: effectiveRoleId,
-          tenantId: tenantId || undefined,
+          tenantId: tenantIds[0] || undefined,
+          tenantIds: tenantIds.length > 0 ? tenantIds : undefined,
           isActive: accountStatus !== 'INACTIVE',
           hrProfile: hrProfilePayload,
         }),
@@ -501,26 +521,43 @@ export function CreateStaffUserModal({
                   style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
                 />
               </div>
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold">Empresa / Sede asignada</label>
-                {!isEditing && tenants.length > 0 ? (
-                  <select
-                    value={tenantId}
-                    onChange={(e) => setTenantId(e.target.value)}
-                    disabled={tenants.length <= 1 && user?.role?.slug !== 'superadmin'}
-                    className="ui-select w-full h-10 rounded-xl border px-3 text-xs outline-none focus:border-[var(--brand-accent)] disabled:opacity-75"
-                    style={{
-                      borderColor: 'var(--border-subtle)',
-                      backgroundColor: 'var(--bg-canvas)',
-                      color: 'var(--text-primary)',
-                    }}
+              <div className="space-y-1.5 sm:col-span-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[11px] font-semibold">Empresas / Sedes asignadas</label>
+                  <span
+                    className="text-[10.5px] font-semibold tabular-nums"
+                    style={{ color: 'var(--text-muted)' }}
                   >
-                    {tenants.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name} ({t.slug})
-                      </option>
-                    ))}
-                  </select>
+                    {tenantIds.length} {tenantIds.length === 1 ? 'seleccionada' : 'seleccionadas'}
+                  </span>
+                </div>
+                {tenants.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {tenants.map((t) => {
+                      const active = tenantIds.includes(t.id);
+                      const disabled = tenants.length <= 1 && user?.role?.slug !== 'superadmin';
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => toggleTenantId(t.id)}
+                          className="h-9 px-3.5 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 disabled:opacity-75"
+                          style={{
+                            backgroundColor: active
+                              ? 'var(--md3-accent-container)'
+                              : 'var(--bg-canvas)',
+                            borderColor: active ? 'var(--brand-accent)' : 'var(--border-subtle)',
+                            color: active ? 'var(--brand-accent)' : 'var(--text-muted)',
+                          }}
+                        >
+                          {active && <Check className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />}
+                          <span>{t.name}</span>
+                          <span className="opacity-65 font-mono text-[10px]">({t.slug})</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 ) : (
                   <input
                     type="text"

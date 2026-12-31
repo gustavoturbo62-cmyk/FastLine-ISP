@@ -65,6 +65,7 @@ const createUserSchema = z.object({
   pin: pinFormatSchema.optional().nullable().or(z.literal('')),
   roleId: z.string().min(1),
   tenantId: z.string().optional(),
+  tenantIds: z.array(z.string().min(1)).optional(),
   isActive: z.boolean().default(true),
   hrProfile: z
     .object({
@@ -107,6 +108,7 @@ const updateUserSchema = z.object({
   email: z.string().trim().email().optional(),
   password: z.string().min(8).optional().or(z.literal('')),
   roleId: z.string().min(1).optional(),
+  tenantIds: z.array(z.string().min(1)).optional(),
   isActive: z.boolean().optional(),
   pin: pinFormatSchema.optional().nullable().or(z.literal('')),
 });
@@ -197,7 +199,38 @@ usersRouter.post('/users', requirePermission('users.manage'), async (req, res) =
     return sendError(res, roleCheck.status, roleCheck.code, roleCheck.message);
   }
 
-  const targetTenantId = isSuperadmin(req) ? (d.tenantId ?? req.auth!.tenantId) : req.auth!.tenantId;
+  const requestedTenantIds = Array.from(
+    new Set(
+      [
+        ...(Array.isArray(d.tenantIds) ? d.tenantIds : []),
+        ...(d.tenantId ? [d.tenantId] : []),
+      ].filter(Boolean),
+    ),
+  );
+
+  let targetTenantIds: string[];
+  if (isSuperadmin(req)) {
+    targetTenantIds =
+      requestedTenantIds.length > 0
+        ? requestedTenantIds
+        : req.auth!.tenantId
+          ? [req.auth!.tenantId]
+          : [];
+  } else {
+    const callerMemberships = await prisma.tenantMember.findMany({
+      where: { userId: req.auth!.sub },
+      select: { tenantId: true },
+    });
+    const allowedSet = new Set(callerMemberships.map((m) => m.tenantId));
+    if (req.auth!.tenantId) allowedSet.add(req.auth!.tenantId);
+    const filtered = requestedTenantIds.filter((tid) => allowedSet.has(tid));
+    targetTenantIds =
+      filtered.length > 0
+        ? filtered
+        : req.auth!.tenantId
+          ? [req.auth!.tenantId]
+          : [];
+  }
 
   const user = await prisma.user.create({
     data: {
@@ -207,10 +240,13 @@ usersRouter.post('/users', requirePermission('users.manage'), async (req, res) =
       pinLookupHash,
       roleId: d.roleId,
       isActive: d.isActive,
-      ...(targetTenantId
+      ...(targetTenantIds.length > 0
         ? {
             memberships: {
-              create: { tenantId: targetTenantId, roleId: d.roleId },
+              createMany: {
+                data: targetTenantIds.map((tId) => ({ tenantId: tId, roleId: d.roleId })),
+                skipDuplicates: true,
+              },
             },
           }
         : {}),
@@ -222,20 +258,26 @@ usersRouter.post('/users', requirePermission('users.manage'), async (req, res) =
       isActive: true,
       createdAt: true,
       role: { select: { id: true, slug: true, name: true } },
+      memberships: {
+        select: { tenant: { select: { id: true, name: true, slug: true } } },
+      },
     },
   });
 
   if (d.hrProfile) {
-    const store = await loadHrStore(targetTenantId);
-    const base = makeDefaultProfile(user.id, user.fullName);
-    store.profiles[user.id] = {
-      ...base,
-      ...d.hrProfile,
-      userId: user.id,
-      fullName: user.fullName,
-      updatedAt: new Date().toISOString(),
-    };
-    await saveHrStore(targetTenantId, store);
+    const hrTargets = targetTenantIds.length > 0 ? targetTenantIds : [req.auth!.tenantId];
+    for (const tid of hrTargets) {
+      const store = await loadHrStore(tid);
+      const base = makeDefaultProfile(user.id, user.fullName);
+      store.profiles[user.id] = {
+        ...base,
+        ...d.hrProfile,
+        userId: user.id,
+        fullName: user.fullName,
+        updatedAt: new Date().toISOString(),
+      };
+      await saveHrStore(tid, store);
+    }
   }
 
   await recordAudit({
@@ -260,7 +302,7 @@ usersRouter.put('/users/:id', requirePermission('users.manage'), async (req, res
   if (!scopeCheck.ok) {
     return sendError(res, scopeCheck.status, scopeCheck.code, scopeCheck.message);
   }
-  const { pin, email, password, ...restData } = parsed.data;
+  const { pin, email, password, tenantIds, ...restData } = parsed.data;
   if (restData.roleId) {
     const roleCheck = await assertRoleAssignable(req, restData.roleId);
     if (!roleCheck.ok) {
@@ -320,8 +362,63 @@ usersRouter.put('/users/:id', requirePermission('users.manage'), async (req, res
       role: { select: { id: true, slug: true, name: true } },
     },
   });
+
+  if (Array.isArray(tenantIds) && tenantIds.length > 0) {
+    const desiredIds = Array.from(new Set(tenantIds.filter(Boolean)));
+    let allowedIds = desiredIds;
+    if (!isSuperadmin(req)) {
+      const callerMemberships = await prisma.tenantMember.findMany({
+        where: { userId: req.auth!.sub },
+        select: { tenantId: true },
+      });
+      const callerAllowed = new Set(callerMemberships.map((m) => m.tenantId));
+      if (req.auth!.tenantId) callerAllowed.add(req.auth!.tenantId);
+      allowedIds = desiredIds.filter((tid) => callerAllowed.has(tid));
+    }
+    if (allowedIds.length > 0) {
+      const effectiveRoleId = restData.roleId ?? scopeCheck.target.role.id;
+      const existingMemberships = await prisma.tenantMember.findMany({
+        where: { userId: id },
+        select: { id: true, tenantId: true },
+      });
+      const existingSet = new Set(existingMemberships.map((m) => m.tenantId));
+      const allowedSet = new Set(allowedIds);
+      const toAdd = allowedIds.filter((tid) => !existingSet.has(tid));
+      const toRemove = existingMemberships
+        .filter((m) => !allowedSet.has(m.tenantId))
+        .map((m) => m.id);
+
+      await prisma.$transaction([
+        ...(toRemove.length > 0
+          ? [prisma.tenantMember.deleteMany({ where: { id: { in: toRemove } } })]
+          : []),
+        ...(toAdd.length > 0
+          ? [
+              prisma.tenantMember.createMany({
+                data: toAdd.map((tenantId) => ({ userId: id, tenantId, roleId: effectiveRoleId })),
+                skipDuplicates: true,
+              }),
+            ]
+          : []),
+        ...(restData.roleId
+          ? [
+              prisma.tenantMember.updateMany({
+                where: { userId: id, tenantId: { in: allowedIds } },
+                data: { roleId: restData.roleId },
+              }),
+            ]
+          : []),
+      ]);
+    }
+  }
+
+  const memberships = await prisma.tenantMember.findMany({
+    where: { userId: id },
+    select: { tenant: { select: { id: true, name: true, slug: true } } },
+  });
+
   const { pinLookupHash, ...safeUpdated } = updated;
-  return sendOk(res, { ...safeUpdated, hasPin: Boolean(pinLookupHash) });
+  return sendOk(res, { ...safeUpdated, hasPin: Boolean(pinLookupHash), memberships });
 });
 
 usersRouter.post(
