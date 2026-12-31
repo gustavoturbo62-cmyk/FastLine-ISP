@@ -1847,14 +1847,14 @@ export function MessagesPage() {
             const dropped = e.dataTransfer.files?.[0];
             if (dropped) handleDropFile(dropped);
           }}
-          className={`relative overflow-hidden overscroll-none rounded-none border-0 lg:rounded-[28px] lg:border ${
+          className={`overflow-hidden overscroll-none rounded-none border-0 lg:rounded-[28px] lg:border ${
             showDetails && activeConversation
               ? 'lg:col-span-8 xl:col-span-6'
               : 'lg:col-span-8 xl:col-span-9'
           } flex flex-col min-h-0 ${
             !activeId
-              ? 'hidden lg:flex'
-              : 'flex fixed inset-0 z-[60] h-[100dvh] max-h-[100dvh] w-full lg:static lg:z-auto lg:h-auto lg:max-h-none lg:w-auto'
+              ? 'hidden lg:flex lg:relative'
+              : 'flex fixed inset-0 z-[60] h-[100dvh] max-h-[100dvh] w-full lg:relative lg:inset-auto lg:z-auto lg:h-auto lg:max-h-none lg:w-auto'
           }`}
           style={{
             ...getChatSurfaceStyle(chatStyle, isDark),
