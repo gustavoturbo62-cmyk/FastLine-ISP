@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
+import { getCustomerNetworkFields } from '../lib/customerNetwork.js';
 import { decryptSecret } from '../lib/crypto.js';
 import { verifyAccessToken } from '../lib/jwt.js';
 import { requireAuth, requireAnyPermission } from '../middlewares/auth.js';
@@ -672,5 +673,313 @@ networkRouter.post(
       },
     });
     return sendOk(res, { ok: true, tenantId });
+  },
+);
+
+networkRouter.get(
+  '/network/customers/:customerId/diagnostics',
+  requireAuth,
+  requireAnyPermission('messages.read', 'customers.read', 'network.read', 'network.manage', 'settings.read'),
+  async (req, res) => {
+    const customerId = String(req.params.customerId || '').trim();
+    const activeTenantId = req.auth?.tenantId ?? null;
+
+    const customer = await prisma.customer.findFirst({
+      where: {
+        id: customerId,
+        ...(activeTenantId ? { tenantId: activeTenantId } : {}),
+      },
+      select: {
+        id: true,
+        fullName: true,
+        documentNumber: true,
+        status: true,
+        installations: {
+          orderBy: { installedAt: 'desc' },
+          take: 1,
+          select: { routerSerial: true, vlanOrPppoe: true, opticalPowerDbm: true },
+        },
+      },
+    });
+
+    if (!customer) {
+      return sendError(res, 404, 'NOT_FOUND', 'Cliente no encontrado.');
+    }
+
+    const net = await getCustomerNetworkFields(customer.id);
+    const latestInst = customer.installations[0] ?? null;
+    const pppoeUsername = net.pppoeUsername || latestInst?.vlanOrPppoe?.trim() || null;
+    const onuSerial = net.onuSerial || latestInst?.routerSerial?.trim() || null;
+    const source: 'customer' | 'installation' | 'none' =
+      net.pppoeUsername || net.onuSerial
+        ? 'customer'
+        : pppoeUsername || onuSerial
+          ? 'installation'
+          : 'none';
+
+    const allConns = await prisma.apiConnection.findMany({
+      where: { isEnabled: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    const tenantConns = allConns.filter((c) => connMatchesTenant(c, activeTenantId));
+    const mkConns = tenantConns.filter(isMikroTikConn);
+    const oltConns = tenantConns.filter(isSmartOltConn);
+
+    const mkConn =
+      (net.mikrotikConnectionId ? mkConns.find((c) => c.id === net.mikrotikConnectionId) : null) ??
+      mkConns[0] ??
+      null;
+    const oltConn =
+      (net.smartoltConnectionId ? oltConns.find((c) => c.id === net.smartoltConnectionId) : null) ??
+      oltConns[0] ??
+      null;
+
+    const [mkResult, oltResult] = await Promise.all([
+      (async () => {
+        if (!mkConn || !pppoeUsername) {
+          return {
+            configured: Boolean(mkConn && pppoeUsername),
+            deviceName: mkConn?.name ?? null,
+            pppoeUsername,
+            online: null as boolean | null,
+            disabled: null as boolean | null,
+            ipAddress: null as string | null,
+            uptime: null as string | null,
+            profile: null as string | null,
+            callerId: null as string | null,
+            error: !mkConn
+              ? 'No hay equipo MikroTik habilitado en Red.'
+              : 'Cliente sin usuario PPPoE registrado.',
+          };
+        }
+        try {
+          const cfg = parseMikroTikConnection({
+            name: mkConn.name,
+            baseUrl: mkConn.baseUrl,
+            apiKey: decryptOptional(mkConn.apiKeyEnc),
+            apiSecret: decryptOptional(mkConn.apiSecretEnc),
+          });
+          const [activeRes, secretRes] = await Promise.all([
+            queryMikroTikRows(cfg, ['/ppp/active/print'], 8000),
+            queryMikroTikRows(cfg, ['/ppp/secret/print'], 8000),
+          ]);
+          if (!activeRes.success && !secretRes.success) {
+            return {
+              configured: true,
+              deviceName: mkConn.name,
+              pppoeUsername,
+              online: null,
+              disabled: null,
+              ipAddress: null,
+              uptime: null,
+              profile: null,
+              callerId: null,
+              error: activeRes.error || secretRes.error || 'No se pudo consultar MikroTik.',
+            };
+          }
+          const target = pppoeUsername.trim().toLowerCase();
+          const activeRow = activeRes.rows.find((r) => (r.name || '').trim().toLowerCase() === target);
+          const secretRow = secretRes.rows.find((r) => (r.name || '').trim().toLowerCase() === target);
+          const disabled = secretRow ? secretRow.disabled === 'true' : null;
+          return {
+            configured: true,
+            deviceName: mkConn.name,
+            pppoeUsername,
+            online: Boolean(activeRow),
+            disabled,
+            ipAddress: activeRow?.address || secretRow?.['remote-address'] || null,
+            uptime: activeRow?.uptime || null,
+            profile: secretRow?.profile || null,
+            callerId: activeRow?.['caller-id'] || secretRow?.['caller-id'] || null,
+            error: !activeRow && !secretRow ? `Usuario PPPoE "${pppoeUsername}" no encontrado en ${mkConn.name}.` : null,
+          };
+        } catch (err) {
+          return {
+            configured: true,
+            deviceName: mkConn.name,
+            pppoeUsername,
+            online: null,
+            disabled: null,
+            ipAddress: null,
+            uptime: null,
+            profile: null,
+            callerId: null,
+            error: err instanceof Error ? err.message : 'Error consultando MikroTik.',
+          };
+        }
+      })(),
+      (async () => {
+        if (!oltConn || (!onuSerial && !customer.documentNumber)) {
+          return {
+            configured: Boolean(oltConn && onuSerial),
+            deviceName: oltConn?.name ?? null,
+            onuSerial,
+            status: null as string | null,
+            rxDbm: latestInst?.opticalPowerDbm ?? null,
+            txDbm: null as string | null,
+            signalQuality: 'unknown' as 'optimal' | 'warning' | 'critical' | 'unknown',
+            signalLabel: null as string | null,
+            oltName: null as string | null,
+            ponPort: null as string | null,
+            error: !oltConn
+              ? 'No hay SmartOLT habilitado en Red.'
+              : 'Cliente sin Serial de ONU registrado.',
+          };
+        }
+        try {
+          const apiKey = decryptOptional(oltConn.apiKeyEnc);
+          const overview = await getSmartOltOnusOverview(oltConn.baseUrl, apiKey);
+          const cleanSn = (onuSerial || '').trim().toLowerCase();
+          const cleanDni = (customer.documentNumber || '').trim();
+          const matched = overview.onus.find((o: any) => {
+            if (cleanSn) {
+              const sn = String(o.sn || '').trim().toLowerCase();
+              const ext = String(o.externalId || o.unique_external_id || '').trim().toLowerCase();
+              if (sn === cleanSn || ext === cleanSn || (cleanSn.length >= 6 && sn.includes(cleanSn))) {
+                return true;
+              }
+            }
+            if (cleanDni && String(o.name || '').includes(cleanDni)) {
+              return true;
+            }
+            return false;
+          });
+
+          if (!matched) {
+            return {
+              configured: true,
+              deviceName: oltConn.name,
+              onuSerial,
+              status: null,
+              rxDbm: null,
+              txDbm: null,
+              signalQuality: 'unknown' as const,
+              signalLabel: null,
+              oltName: null,
+              ponPort: null,
+              error: onuSerial
+                ? `ONU "${onuSerial}" no encontrada en ${oltConn.name}.`
+                : `No se encontró una ONU asociada al cliente en ${oltConn.name}.`,
+            };
+          }
+
+          return {
+            configured: true,
+            deviceName: oltConn.name,
+            onuSerial: matched.sn || onuSerial,
+            status: matched.status || null,
+            rxDbm: matched.rxPower || null,
+            txDbm: null,
+            signalQuality: (matched.signalQuality || 'unknown') as
+              | 'optimal'
+              | 'warning'
+              | 'critical'
+              | 'unknown',
+            signalLabel: matched.signalLabel || null,
+            oltName: matched.oltName || null,
+            ponPort: matched.board && matched.port ? `${matched.board}/${matched.port}` : null,
+            error: null,
+          };
+        } catch (err) {
+          return {
+            configured: true,
+            deviceName: oltConn.name,
+            onuSerial,
+            status: null,
+            rxDbm: null,
+            txDbm: null,
+            signalQuality: 'unknown' as const,
+            signalLabel: null,
+            oltName: null,
+            ponPort: null,
+            error: err instanceof Error ? err.message : 'Error consultando SmartOLT.',
+          };
+        }
+      })(),
+    ]);
+
+    const oltStatusLow = String(oltResult.status || '').toLowerCase();
+    let verdict: {
+      code:
+        | 'HEALTHY'
+        | 'POWER_FAIL'
+        | 'FIBER_LOS'
+        | 'LOW_SIGNAL'
+        | 'SUSPENDED'
+        | 'PPPOE_OFFLINE'
+        | 'NOT_CONFIGURED'
+        | 'UNREACHABLE';
+      severity: 'success' | 'warning' | 'danger' | 'neutral';
+      title: string;
+      detail: string;
+    };
+
+    if (!mkResult.configured && !oltResult.configured) {
+      verdict = {
+        code: 'NOT_CONFIGURED',
+        severity: 'neutral',
+        title: 'Sin datos de red vinculados',
+        detail:
+          'Registra el Usuario PPPoE o Serial ONU del cliente en el módulo Clientes (o en su Acta) para diagnosticarlo en vivo.',
+      };
+    } else if (oltStatusLow.includes('power') || oltStatusLow.includes('dying')) {
+      verdict = {
+        code: 'POWER_FAIL',
+        severity: 'warning',
+        title: 'Router del cliente sin energía (Power Fail)',
+        detail: 'La ONU reporta pérdida de corriente eléctrica. Pide al cliente verificar el enchufe o adaptador.',
+      };
+    } else if (oltStatusLow.includes('los') || oltStatusLow.includes('offline')) {
+      verdict = {
+        code: 'FIBER_LOS',
+        severity: 'danger',
+        title: 'Posible corte de fibra óptica (LOS)',
+        detail: 'La ONU no tiene señal óptica en la OLT. Revisa patchcord o deriva visita técnica.',
+      };
+    } else if (mkResult.disabled === true || customer.status === 'SUSPENDED') {
+      verdict = {
+        code: 'SUSPENDED',
+        severity: 'warning',
+        title: 'Servicio suspendido en MikroTik',
+        detail: 'El usuario PPPoE está deshabilitado (corte administrativo o falta de pago).',
+      };
+    } else if (mkResult.online === false) {
+      verdict = {
+        code: 'PPPOE_OFFLINE',
+        severity: 'danger',
+        title: 'Sesión PPPoE desconectada',
+        detail: 'El cliente no tiene sesión PPPoE activa en el MikroTik. Verifica credenciales o reinicia el router.',
+      };
+    } else if (oltResult.signalQuality === 'critical') {
+      verdict = {
+        code: 'LOW_SIGNAL',
+        severity: 'warning',
+        title: `Señal óptica atenuada (${oltResult.rxDbm ?? 'crítica'})`,
+        detail: 'La ONU está en línea pero con atenuación alta; puede presentar lentitud o microcortes.',
+      };
+    } else if (oltStatusLow.includes('online') || mkResult.online === true) {
+      verdict = {
+        code: 'HEALTHY',
+        severity: 'success',
+        title: 'Conexión en línea y estable',
+        detail: 'No se detectan cortes en OLT/MikroTik. Si reporta lentitud, revisa Wi-Fi interno o consumo.',
+      };
+    } else {
+      verdict = {
+        code: 'UNREACHABLE',
+        severity: 'warning',
+        title: 'No se pudo completar el diagnóstico',
+        detail: oltResult.error || mkResult.error || 'Verifica la conexión con SmartOLT y MikroTik en Red.',
+      };
+    }
+
+    return sendOk(res, {
+      customerId: customer.id,
+      checkedAt: new Date().toISOString(),
+      source,
+      verdict,
+      olt: oltResult,
+      mikrotik: mkResult,
+    });
   },
 );

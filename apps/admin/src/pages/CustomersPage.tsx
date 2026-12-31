@@ -71,6 +71,10 @@ interface CustomerFormState {
   billingDay: number;
   billingDueDays: number;
   notes: string;
+  pppoeUsername: string;
+  onuSerial: string;
+  mikrotikConnectionId: string;
+  smartoltConnectionId: string;
 }
 
 const EMPTY_FORM: CustomerFormState = {
@@ -91,6 +95,10 @@ const EMPTY_FORM: CustomerFormState = {
   billingDay: 1,
   billingDueDays: 15,
   notes: '',
+  pppoeUsername: '',
+  onuSerial: '',
+  mikrotikConnectionId: '',
+  smartoltConnectionId: '',
 };
 
 const SERVICE_CATEGORY_ICON: Record<ServiceCategory, typeof Wifi> = {
@@ -215,14 +223,22 @@ export function CustomersPage() {
   const [facturaloEnabled, setFacturaloEnabled] = useState<boolean | null>(null);
 
   const [selected, setSelected] = useState<CustomerItem | null>(null);
+  const [netDevices, setNetDevices] = useState<{
+    mikrotik: Array<{ id: string; name: string }>;
+    smartolt: Array<{ id: string; name: string }>;
+  }>({ mikrotik: [], smartolt: [] });
 
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [listRes, statsRes, servicesRes] = await Promise.all([
+      const [listRes, statsRes, servicesRes, devRes] = await Promise.all([
         apiFetch<CustomerItem[]>('/admin/api/v1/customers?limit=200'),
         apiFetch<CustomerSummaryStats>('/admin/api/v1/customers/stats'),
         apiFetch<ServiceItem[]>('/admin/api/v1/services'),
+        apiFetch<{
+          mikrotik: Array<{ id: string; name: string }>;
+          smartolt: Array<{ id: string; name: string }>;
+        }>('/admin/api/v1/network/devices'),
       ]);
       if (listRes.ok) {
         setCustomers(listRes.data);
@@ -238,6 +254,12 @@ export function CustomersPage() {
       }
       if (servicesRes.ok) {
         setServices(servicesRes.data);
+      }
+      if (devRes.ok) {
+        setNetDevices({
+          mikrotik: devRes.data.mikrotik ?? [],
+          smartolt: devRes.data.smartolt ?? [],
+        });
       }
     } finally {
       setLoading(false);
@@ -339,6 +361,10 @@ export function CustomersPage() {
       billingDay: customer.billingDay ?? 1,
       billingDueDays: customer.billingDueDays ?? 15,
       notes: customer.notes ?? '',
+      pppoeUsername: customer.pppoeUsername ?? '',
+      onuSerial: customer.onuSerial ?? '',
+      mikrotikConnectionId: customer.mikrotikConnectionId ?? '',
+      smartoltConnectionId: customer.smartoltConnectionId ?? '',
     });
     setFormError(null);
     setModalOpen(true);
@@ -372,6 +398,10 @@ export function CustomersPage() {
         billingDay: form.autoBillingEnabled ? Math.min(28, Math.max(1, form.billingDay || 1)) : null,
         billingDueDays: Math.min(60, Math.max(1, form.billingDueDays || 15)),
         notes: form.notes.trim() || null,
+        pppoeUsername: form.pppoeUsername.trim() || null,
+        onuSerial: form.onuSerial.trim() || null,
+        mikrotikConnectionId: form.mikrotikConnectionId || null,
+        smartoltConnectionId: form.smartoltConnectionId || null,
       };
 
       const res = editing
@@ -1332,6 +1362,91 @@ export function CustomersPage() {
                 </p>
               </div>
             )}
+          </div>
+
+          {/* Conexión de Red (MikroTik / OLT) */}
+          <div
+            className="rounded-2xl border p-3.5 space-y-3"
+            style={{
+              borderColor: 'var(--border-subtle)',
+              backgroundColor: 'var(--bg-canvas)',
+            }}
+          >
+            <div className="flex items-center gap-2">
+              <Wifi className="w-4 h-4 shrink-0" style={{ color: 'var(--brand-accent)' }} />
+              <div>
+                <div className="text-xs font-semibold">Conexión de Red (MikroTik / OLT)</div>
+                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  Vincula al cliente para diagnosticar su señal y sesión en vivo desde Mensajes.
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="min-w-0">
+                <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-muted)' }}>
+                  Usuario PPPoE (MikroTik)
+                </label>
+                <GlobalInputField
+                  value={form.pppoeUsername}
+                  {...NO_AUTOFILL_INPUT_PROPS}
+                  onChange={(val) => setForm((p) => ({ ...p, pppoeUsername: val }))}
+                  placeholder="ej. cliente_jperez"
+                />
+              </div>
+
+              <div className="min-w-0">
+                <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-muted)' }}>
+                  Serial ONU / ONT (SmartOLT)
+                </label>
+                <GlobalInputField
+                  value={form.onuSerial}
+                  {...NO_AUTOFILL_INPUT_PROPS}
+                  onChange={(val) => setForm((p) => ({ ...p, onuSerial: val }))}
+                  placeholder="ej. ZTEG12345678 / HWTC..."
+                />
+              </div>
+
+              {netDevices.mikrotik.length > 0 && (
+                <div className="min-w-0">
+                  <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-muted)' }}>
+                    Equipo MikroTik
+                  </label>
+                  <select
+                    value={form.mikrotikConnectionId}
+                    onChange={(e) => setForm((p) => ({ ...p, mikrotikConnectionId: e.target.value }))}
+                    className="ui-select w-full min-w-0"
+                  >
+                    <option value="">Automático (predeterminado)</option>
+                    {netDevices.mikrotik.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {netDevices.smartolt.length > 0 && (
+                <div className="min-w-0">
+                  <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-muted)' }}>
+                    SmartOLT / OLT
+                  </label>
+                  <select
+                    value={form.smartoltConnectionId}
+                    onChange={(e) => setForm((p) => ({ ...p, smartoltConnectionId: e.target.value }))}
+                    className="ui-select w-full min-w-0"
+                  >
+                    <option value="">Automático (predeterminado)</option>
+                    {netDevices.smartolt.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="space-y-1.5 min-w-0">

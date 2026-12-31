@@ -86,8 +86,59 @@ export interface CustomerItem {
     status: ServiceStatus;
   } | null;
   notes: string | null;
+  pppoeUsername?: string | null;
+  onuSerial?: string | null;
+  mikrotikConnectionId?: string | null;
+  smartoltConnectionId?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export type CustomerDiagVerdict =
+  | 'HEALTHY'
+  | 'POWER_FAIL'
+  | 'FIBER_LOS'
+  | 'LOW_SIGNAL'
+  | 'SUSPENDED'
+  | 'PPPOE_OFFLINE'
+  | 'NOT_CONFIGURED'
+  | 'UNREACHABLE';
+
+export interface CustomerNetworkDiagnostics {
+  customerId: string;
+  checkedAt: string;
+  source: 'customer' | 'installation' | 'none';
+  verdict: {
+    code: CustomerDiagVerdict;
+    severity: 'success' | 'warning' | 'danger' | 'neutral';
+    title: string;
+    detail: string;
+  };
+  olt: {
+    configured: boolean;
+    deviceName: string | null;
+    onuSerial: string | null;
+    status: string | null;
+    rxDbm: string | null;
+    txDbm: string | null;
+    signalQuality: 'optimal' | 'warning' | 'critical' | 'unknown';
+    signalLabel: string | null;
+    oltName: string | null;
+    ponPort: string | null;
+    error: string | null;
+  };
+  mikrotik: {
+    configured: boolean;
+    deviceName: string | null;
+    pppoeUsername: string | null;
+    online: boolean | null;
+    disabled: boolean | null;
+    ipAddress: string | null;
+    uptime: string | null;
+    profile: string | null;
+    callerId: string | null;
+    error: string | null;
+  };
 }
 
 export interface CustomerSummaryStats {

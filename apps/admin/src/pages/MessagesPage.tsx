@@ -69,6 +69,7 @@ import { useToast } from '../providers/GlobalToastProvider.js';
 import { GlobalContentModal } from '../components/GlobalContentModal.js';
 import { GlobalInputField } from '../components/GlobalInputField.js';
 import { CustomerDocumentsSection } from '../components/CustomerDocumentsSection.js';
+import { CustomerDiagnosticsPanel } from '../components/CustomerDiagnosticsPanel.js';
 import { EmojiPickerPopover } from '../components/EmojiPickerPopover.js';
 import { ModernAudioCard } from '../components/ModernAudioCard.js';
 import {
@@ -3208,107 +3209,7 @@ export function MessagesPage() {
 
               {/* TAB 2: DIAGNÓSTICO (OLT & MikroTik) */}
               {rightTab === 'diagnostics' && (
-                <div className="space-y-3">
-                  <div
-                    className="rounded-3xl border p-4 space-y-3"
-                    style={{
-                      borderColor: 'var(--border-subtle)',
-                      backgroundColor: 'var(--bg-canvas)',
-                    }}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-2 text-xs font-semibold">
-                        <span
-                          className="w-8 h-8 rounded-xl flex items-center justify-center"
-                          style={{
-                            backgroundColor: 'var(--md3-accent-container)',
-                            color: 'var(--brand-accent)',
-                          }}
-                        >
-                          <Wifi className="w-4 h-4" />
-                        </span>
-                        OLT / Fibra Óptica
-                      </span>
-                      <span
-                        className="px-2 py-0.5 rounded-full text-[10px] font-semibold"
-                        style={{
-                          backgroundColor: 'var(--bg-surface)',
-                          color: 'var(--text-muted)',
-                        }}
-                      >
-                        Próximamente
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 text-[11px]">
-                      <div
-                        className="rounded-2xl p-2.5 border"
-                        style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
-                      >
-                        <div style={{ color: 'var(--text-muted)' }}>Potencia Rx</div>
-                        <div className="font-mono font-semibold mt-0.5">— dBm</div>
-                      </div>
-                      <div
-                        className="rounded-2xl p-2.5 border"
-                        style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
-                      >
-                        <div style={{ color: 'var(--text-muted)' }}>Estado ONU</div>
-                        <div className="font-semibold mt-0.5">Sin conexión</div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div
-                    className="rounded-3xl border p-4 space-y-3"
-                    style={{
-                      borderColor: 'var(--border-subtle)',
-                      backgroundColor: 'var(--bg-canvas)',
-                    }}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-2 text-xs font-semibold">
-                        <span
-                          className="w-8 h-8 rounded-xl flex items-center justify-center"
-                          style={{
-                            backgroundColor: 'color-mix(in srgb, #10b981 14%, transparent)',
-                            color: '#059669',
-                          }}
-                        >
-                          <Router className="w-4 h-4" />
-                        </span>
-                        MikroTik / Router
-                      </span>
-                      <span
-                        className="px-2 py-0.5 rounded-full text-[10px] font-semibold"
-                        style={{
-                          backgroundColor: 'var(--bg-surface)',
-                          color: 'var(--text-muted)',
-                        }}
-                      >
-                        Próximamente
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 text-[11px]">
-                      <div
-                        className="rounded-2xl p-2.5 border"
-                        style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
-                      >
-                        <div style={{ color: 'var(--text-muted)' }}>Sesión PPPoE</div>
-                        <div className="font-semibold mt-0.5">—</div>
-                      </div>
-                      <div
-                        className="rounded-2xl p-2.5 border"
-                        style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
-                      >
-                        <div style={{ color: 'var(--text-muted)' }}>IP asignada</div>
-                        <div className="font-mono font-semibold mt-0.5">—</div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <p className="text-[11px] text-center px-2" style={{ color: 'var(--text-muted)' }}>
-                    Aquí se mostrarán las métricas en tiempo real al conectar tu OLT y MikroTik desde Conexiones API.
-                  </p>
-                </div>
+                <CustomerDiagnosticsPanel customer={linkedCustomer} />
               )}
 
               {/* TAB 3: PRÓXIMAMENTE */}

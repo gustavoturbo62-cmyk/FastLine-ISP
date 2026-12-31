@@ -12,6 +12,10 @@ import { prisma } from '../lib/prisma.js';
 import { decryptSecret } from '../lib/crypto.js';
 import { requireAuth, requirePermission } from '../middlewares/auth.js';
 import { recordAudit } from '../lib/audit.js';
+import {
+  attachCustomerNetworkFields,
+  saveCustomerNetworkFields,
+} from '../lib/customerNetwork.js';
 import { sendError, sendOk } from '../lib/response.js';
 
 export const customersRouter = Router();
@@ -333,7 +337,8 @@ customersRouter.get('/customers', requirePermission('customers.read'), async (re
     }),
   ]);
 
-  return sendOk(res, items, { page, limit, total });
+  const hydrated = await attachCustomerNetworkFields(items);
+  return sendOk(res, hydrated, { page, limit, total });
 });
 
 customersRouter.get('/customers/:id', requirePermission('customers.read'), async (req, res) => {
@@ -350,7 +355,8 @@ customersRouter.get('/customers/:id', requirePermission('customers.read'), async
     return sendError(res, 404, 'NOT_FOUND', 'Cliente no encontrado.');
   }
 
-  return sendOk(res, customer);
+  const [hydrated] = await attachCustomerNetworkFields([customer]);
+  return sendOk(res, hydrated);
 });
 
 customersRouter.post('/customers', requirePermission('customers.create'), async (req, res) => {
@@ -425,6 +431,13 @@ customersRouter.post('/customers', requirePermission('customers.create'), async 
       include: CUSTOMER_SERVICE_INCLUDE,
     });
 
+    const netFields = await saveCustomerNetworkFields(created.id, {
+      pppoeUsername: d.pppoeUsername ?? null,
+      onuSerial: d.onuSerial ?? null,
+      mikrotikConnectionId: d.mikrotikConnectionId ?? null,
+      smartoltConnectionId: d.smartoltConnectionId ?? null,
+    });
+
     await recordAudit({
       userId: req.auth!.sub,
       tenantId,
@@ -434,7 +447,7 @@ customersRouter.post('/customers', requirePermission('customers.create'), async 
       ipAddress: req.ip,
     });
 
-    return sendOk(res, created, undefined, 201);
+    return sendOk(res, { ...created, ...netFields }, undefined, 201);
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
       return sendError(res, 409, 'DUPLICATE_CUSTOMER', 'Ya existe un cliente con ese código.');
@@ -525,6 +538,24 @@ customersRouter.put('/customers/:id', requirePermission('customers.update'), asy
     include: CUSTOMER_SERVICE_INCLUDE,
   });
 
+  const hasNetPatch =
+    d.pppoeUsername !== undefined ||
+    d.onuSerial !== undefined ||
+    d.mikrotikConnectionId !== undefined ||
+    d.smartoltConnectionId !== undefined;
+  const netFields = hasNetPatch
+    ? await saveCustomerNetworkFields(updated.id, {
+        ...(d.pppoeUsername !== undefined ? { pppoeUsername: d.pppoeUsername } : {}),
+        ...(d.onuSerial !== undefined ? { onuSerial: d.onuSerial } : {}),
+        ...(d.mikrotikConnectionId !== undefined
+          ? { mikrotikConnectionId: d.mikrotikConnectionId }
+          : {}),
+        ...(d.smartoltConnectionId !== undefined
+          ? { smartoltConnectionId: d.smartoltConnectionId }
+          : {}),
+      })
+    : (await attachCustomerNetworkFields([updated]))[0];
+
   await recordAudit({
     userId: req.auth!.sub,
     tenantId: existing.tenantId,
@@ -534,7 +565,7 @@ customersRouter.put('/customers/:id', requirePermission('customers.update'), asy
     ipAddress: req.ip,
   });
 
-  return sendOk(res, updated);
+  return sendOk(res, { ...updated, ...netFields });
 });
 
 customersRouter.delete('/customers/:id', requirePermission('customers.delete'), async (req, res) => {

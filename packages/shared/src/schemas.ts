@@ -152,6 +152,10 @@ export const createCustomerSchema = z.object({
   billingDay: z.number().int().min(1).max(28).nullable().optional(),
   billingDueDays: z.number().int().min(1).max(60).optional().default(15),
   notes: optionalTrimmedString(2000),
+  pppoeUsername: optionalTrimmedString(120),
+  onuSerial: optionalTrimmedString(120),
+  mikrotikConnectionId: optionalTrimmedString(64),
+  smartoltConnectionId: optionalTrimmedString(64),
 });
 
 export type CreateCustomerInput = z.infer<typeof createCustomerSchema>;
