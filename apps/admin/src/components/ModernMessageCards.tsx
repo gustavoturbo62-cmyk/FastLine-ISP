@@ -472,8 +472,12 @@ export function InteractiveReplyBadge({
         </div>
       )}
       <div
-        className="inline-flex items-center gap-1 text-[10px] font-medium opacity-80"
-        style={isAgent ? undefined : { color: 'var(--brand-accent)' }}
+        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold"
+        style={
+          isAgent
+            ? { backgroundColor: 'rgba(255,255,255,0.16)' }
+            : { backgroundColor: 'var(--md3-accent-container)', color: 'var(--brand-accent)' }
+        }
       >
         <Sparkles className="w-3 h-3 shrink-0" />
         <span>{label}</span>
@@ -495,26 +499,26 @@ export function InteractiveMessageAddon({
 
   return (
     <div
-      className={`w-full max-w-[300px] sm:max-w-[320px] mt-1.5 flex flex-col gap-1.5 ${
+      className={`w-full max-w-[270px] sm:max-w-[300px] mt-1.5 flex flex-col gap-1.5 ${
         isAgent ? 'items-end' : 'items-start'
       }`}
     >
       {interactive.footer && (
-        <div className="text-[10px] px-1.5 opacity-70" style={{ color: 'var(--text-muted)' }}>
+        <div className="text-[10px] px-2 opacity-70" style={{ color: 'var(--text-muted)' }}>
           {interactive.footer}
         </div>
       )}
 
-      {/* WhatsApp Reply Buttons */}
+      {/* WhatsApp Reply Buttons (MD3 Expressive tonal pills) */}
       {interactive.type === 'buttons' && interactive.buttons && interactive.buttons.length > 0 && (
         <div className="w-full flex flex-col gap-1.5">
           {interactive.buttons.map((btn, idx) => (
             <div
               key={btn.id || idx}
-              className="w-full rounded-2xl border px-3.5 py-2 text-xs font-semibold flex items-center justify-center gap-2 shadow-sm select-none"
+              className="w-full min-h-[40px] rounded-full border px-4 py-2 text-xs font-semibold flex items-center justify-center gap-2 select-none transition-colors"
               style={{
                 backgroundColor: 'var(--bg-surface)',
-                borderColor: 'color-mix(in srgb, var(--brand-accent) 28%, var(--border-subtle))',
+                borderColor: 'color-mix(in srgb, var(--brand-accent) 26%, var(--border-subtle))',
                 color: 'var(--brand-accent)',
                 boxShadow: 'var(--md3-elevation-1)',
               }}
@@ -526,15 +530,15 @@ export function InteractiveMessageAddon({
         </div>
       )}
 
-      {/* WhatsApp Interactive List */}
+      {/* WhatsApp Interactive List (MD3 Expressive pill + tonal sheet) */}
       {interactive.type === 'list' && interactive.listOptions && interactive.listOptions.length > 0 && (
         <div className="w-full space-y-1.5">
           <button
             type="button"
             onClick={() => setListOpen((v) => !v)}
-            className="w-full rounded-2xl border px-3.5 py-2 text-xs font-semibold flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors hover:border-[var(--brand-accent)]"
+            className="w-full min-h-[40px] rounded-full border px-4 py-2 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.98] hover:border-[var(--brand-accent)]"
             style={{
-              backgroundColor: 'var(--bg-surface)',
+              backgroundColor: listOpen ? 'var(--md3-accent-container)' : 'var(--bg-surface)',
               borderColor: 'color-mix(in srgb, var(--brand-accent) 28%, var(--border-subtle))',
               color: 'var(--brand-accent)',
               boxShadow: 'var(--md3-elevation-1)',
@@ -548,16 +552,17 @@ export function InteractiveMessageAddon({
           </button>
           {listOpen && (
             <div
-              className="w-full rounded-2xl border divide-y overflow-hidden shadow-sm"
+              className="w-full rounded-3xl border divide-y overflow-hidden"
               style={{
                 backgroundColor: 'var(--bg-surface)',
                 borderColor: 'var(--border-subtle)',
+                boxShadow: 'var(--md3-elevation-1)',
               }}
             >
               {interactive.listOptions.map((opt, idx) => (
                 <div
                   key={opt.id || idx}
-                  className="px-3.5 py-2 text-left"
+                  className="px-4 py-2.5 text-left"
                   style={{ borderColor: 'var(--border-subtle)' }}
                 >
                   <div className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
@@ -581,7 +586,7 @@ export function InteractiveMessageAddon({
           href={interactive.cta.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="w-full rounded-2xl border px-3.5 py-2 text-xs font-semibold flex items-center justify-center gap-2 shadow-sm transition-colors hover:border-[var(--brand-accent)]"
+          className="w-full min-h-[40px] rounded-full border px-4 py-2 text-xs font-semibold flex items-center justify-center gap-2 transition-all active:scale-[0.98] hover:border-[var(--brand-accent)]"
           style={{
             backgroundColor: 'var(--bg-surface)',
             borderColor: 'color-mix(in srgb, var(--brand-accent) 28%, var(--border-subtle))',

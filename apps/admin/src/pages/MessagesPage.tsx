@@ -1505,73 +1505,79 @@ export function MessagesPage() {
       <div
         key={conv.id}
         onContextMenu={(e) => openChatContextMenu(e, conv)}
-        className="group relative flex items-start gap-2.5 px-3.5 py-3 cursor-pointer transition-colors border-b"
+        className="group relative flex items-center gap-3 mx-2 my-1 px-3 py-2.5 rounded-2xl cursor-pointer transition-all duration-150 active:scale-[0.99]"
         style={{
-          borderColor: 'var(--border-subtle)',
           backgroundColor: isSelected
-            ? 'color-mix(in srgb, var(--brand-accent) 8%, var(--bg-surface))'
+            ? 'var(--md3-accent-container)'
             : 'transparent',
-          borderLeft: isSelected ? '3px solid var(--brand-accent)' : '3px solid transparent',
+          boxShadow: isSelected ? 'var(--md3-elevation-1)' : undefined,
         }}
         onClick={() => setActiveId(conv.id)}
       >
-        <div
-          className="w-9 h-9 rounded-full flex items-center justify-center text-[11px] font-semibold text-white shrink-0 select-none mt-0.5"
-          style={{ backgroundColor: avatarBg }}
-        >
-          {getInitials(conv.contactName)}
+        <div className="relative shrink-0">
+          <div
+            className="w-11 h-11 rounded-full flex items-center justify-center text-xs font-bold text-white select-none shadow-sm"
+            style={{ backgroundColor: avatarBg }}
+          >
+            {getInitials(conv.contactName)}
+          </div>
+          <span
+            className="w-5 h-5 rounded-full flex items-center justify-center absolute -bottom-0.5 -right-0.5 border-2"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              borderColor: isSelected ? 'var(--md3-accent-container)' : 'var(--bg-surface)',
+              color: channel.color,
+            }}
+            title={channel.label}
+          >
+            <ChannelIcon className="w-2.5 h-2.5" />
+          </span>
         </div>
 
-        <div className="flex-1 min-w-0 space-y-1">
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[12.5px] font-semibold truncate flex items-center gap-1">
+        <div className="flex-1 min-w-0 space-y-0.5">
+          <div className="flex items-center justify-between gap-1.5">
+            <span
+              className="text-[13.5px] font-semibold truncate flex items-center gap-1"
+              style={{ color: isSelected ? 'var(--brand-accent)' : 'var(--text-primary)' }}
+            >
               {conv.isPinned && <Pin className="w-3 h-3 shrink-0" style={{ color: 'var(--brand-accent)' }} />}
               <span className="truncate">{conv.contactName}</span>
             </span>
             <div className="flex items-center gap-1 shrink-0">
+              <span
+                className="text-[10px] tabular-nums"
+                style={{ color: conv.unreadCount > 0 ? 'var(--brand-accent)' : 'var(--text-muted)' }}
+              >
+                {formatRowTime(conv.lastMessageAt)}
+              </span>
+              <button
+                type="button"
+                title="Opciones del chat"
+                onClick={(e) => openChatContextMenu(e, conv)}
+                className="w-6 h-6 rounded-full inline-flex items-center justify-center opacity-0 group-hover:opacity-80 hover:!opacity-100 hover:bg-[var(--bg-subtle)] cursor-pointer"
+              >
+                <MoreVertical className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <p
+              className={`text-[12px] truncate leading-snug ${conv.unreadCount > 0 ? 'font-semibold' : ''}`}
+              style={{ color: conv.unreadCount > 0 ? 'var(--text-primary)' : 'var(--text-muted)' }}
+            >
+              {conv.subject || conv.lastMessage || 'Sin mensajes'}
+            </p>
+            <div className="flex items-center gap-1.5 shrink-0">
               {conv.unreadCount > 0 && (
                 <span
-                  className="min-w-[16px] h-[16px] px-1 rounded-full text-[9px] font-bold text-white flex items-center justify-center"
+                  className="min-w-[20px] h-[20px] px-1.5 rounded-full text-[10px] font-bold text-white flex items-center justify-center tabular-nums"
                   style={{ backgroundColor: 'var(--brand-accent)' }}
                 >
                   {conv.unreadCount}
                 </span>
               )}
-              <button
-                type="button"
-                title="Opciones del chat"
-                onClick={(e) => openChatContextMenu(e, conv)}
-                className="w-5 h-5 rounded-md inline-flex items-center justify-center opacity-0 group-hover:opacity-80 hover:!opacity-100 hover:bg-[var(--bg-subtle)] cursor-pointer"
-              >
-                <MoreVertical className="w-3 h-3" />
-              </button>
-            </div>
-          </div>
-
-          <p
-            className={`text-[11px] truncate leading-snug ${conv.unreadCount > 0 ? 'font-semibold' : ''}`}
-            style={{ color: conv.unreadCount > 0 ? 'var(--text-primary)' : 'var(--text-muted)' }}
-          >
-            {conv.subject || conv.lastMessage || 'Sin mensajes'}
-          </p>
-
-          <div className="flex items-center justify-between gap-1.5 pt-0.5">
-            <span
-              className="text-[10px] inline-flex items-center gap-1 truncate"
-              style={{ color: 'var(--text-muted)' }}
-            >
-              <Calendar className="w-2.5 h-2.5 shrink-0 opacity-70" />
-              {formatRowTime(conv.lastMessageAt)}
-            </span>
-            <div className="flex items-center gap-1.5 shrink-0">
               {renderStatusBadge(status.label, status.color, true)}
-              <span
-                className="w-5 h-5 rounded-full flex items-center justify-center"
-                style={{ backgroundColor: channel.bg, color: channel.color }}
-                title={channel.label}
-              >
-                <ChannelIcon className="w-3 h-3" />
-              </span>
             </div>
           </div>
         </div>
@@ -1581,25 +1587,27 @@ export function MessagesPage() {
 
   return (
     <div className="min-w-0 -mx-4 -my-5 sm:-mx-6 sm:-my-6 lg:m-0">
-      {/* 3-Column Inbox — edge-to-edge native app feel on mobile, rounded 3-column on desktop */}
+      {/* 3-Column MD3 Expressive Inbox — edge-to-edge native app on mobile, detached tonal cards on desktop */}
       <div
-        className="overflow-hidden grid grid-cols-1 lg:grid-cols-12 h-[100dvh] lg:h-[calc(100vh-4.5rem)] lg:min-h-[560px] rounded-none border-0 lg:rounded-3xl lg:border"
-        style={{
-          borderColor: 'var(--border-subtle)',
-          backgroundColor: 'var(--bg-surface)',
-          boxShadow: 'var(--md3-elevation-1)',
-        }}
+        className="grid grid-cols-1 lg:grid-cols-12 lg:gap-3 h-[100dvh] lg:h-[calc(100vh-4.5rem)] lg:min-h-[560px]"
       >
         {/* Column 1: Inbox Thread List */}
         <aside
-          className={`lg:col-span-4 xl:col-span-3 lg:border-r flex flex-col min-h-0 h-full ${
+          className={`lg:col-span-4 xl:col-span-3 flex flex-col min-h-0 h-full overflow-hidden rounded-none border-0 lg:rounded-[28px] lg:border ${
             activeId ? 'hidden lg:flex' : 'flex'
           }`}
-          style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+          style={{
+            borderColor: 'var(--border-subtle)',
+            backgroundColor: 'var(--bg-surface)',
+            boxShadow: 'var(--md3-elevation-1)',
+          }}
         >
           <div
-            className="px-3.5 pt-3.5 pb-2.5 space-y-2.5 border-b shrink-0"
-            style={{ borderColor: 'var(--border-subtle)' }}
+            className="px-4 pt-4 pb-3 space-y-3 border-b shrink-0"
+            style={{
+              borderColor: 'var(--border-subtle)',
+              paddingTop: 'max(1rem, env(safe-area-inset-top, 0px))',
+            }}
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
@@ -1670,15 +1678,15 @@ export function MessagesPage() {
 
             <div className="relative">
               <Search
-                className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                 style={{ color: 'var(--text-muted)' }}
               />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar..."
-                className="w-full h-8 rounded-xl border pl-8 pr-10 text-xs outline-none"
+                placeholder="Buscar conversaciones..."
+                className="w-full h-10 sm:h-9 rounded-full border pl-10 pr-11 text-[16px] sm:text-xs outline-none transition-colors focus:border-[var(--brand-accent)]"
                 style={{
                   borderColor: 'var(--border-subtle)',
                   backgroundColor: 'var(--bg-canvas)',
@@ -1686,7 +1694,7 @@ export function MessagesPage() {
                 }}
               />
               <kbd
-                className="text-[9px] font-mono px-1.5 py-0.5 rounded border absolute right-2 top-1/2 -translate-y-1/2 opacity-60 pointer-events-none"
+                className="hidden sm:inline-block text-[9px] font-mono px-1.5 py-0.5 rounded-full border absolute right-2.5 top-1/2 -translate-y-1/2 opacity-60 pointer-events-none"
                 style={{ borderColor: 'var(--border-subtle)' }}
               >
                 ⌘K
@@ -1694,7 +1702,7 @@ export function MessagesPage() {
             </div>
 
             <div
-              className="flex items-center gap-1 p-1 rounded-full border overflow-x-auto"
+              className="flex items-center gap-1 p-1 rounded-full border overflow-x-auto scrollbar-none"
               style={{
                 borderColor: 'var(--border-subtle)',
                 backgroundColor: 'var(--bg-canvas)',
@@ -1715,7 +1723,7 @@ export function MessagesPage() {
                     key={tab.id}
                     type="button"
                     onClick={() => setFilter(tab.id)}
-                    className="h-7 px-3 rounded-full text-[11px] font-semibold cursor-pointer shrink-0 transition-all duration-150 active:scale-95"
+                    className="h-8 sm:h-7 px-3.5 sm:px-3 rounded-full text-xs sm:text-[11px] font-semibold cursor-pointer shrink-0 transition-all duration-150 active:scale-95"
                     style={{
                       backgroundColor: active ? 'var(--md3-accent-container)' : 'transparent',
                       color: active ? 'var(--brand-accent)' : 'var(--text-muted)',
@@ -1729,7 +1737,7 @@ export function MessagesPage() {
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto pb-24 lg:pb-0">
+          <div className="flex-1 overflow-y-auto py-1.5 pb-24 lg:pb-2">
             {loading ? (
               <div className="h-44 flex items-center justify-center">
                 <Loader2 className="w-5 h-5 animate-spin opacity-50" />
@@ -1746,12 +1754,8 @@ export function MessagesPage() {
                 {pinnedConvs.length > 0 && (
                   <div>
                     <div
-                      className="px-3.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider border-b flex items-center gap-1"
-                      style={{
-                        borderColor: 'var(--border-subtle)',
-                        backgroundColor: 'var(--bg-canvas)',
-                        color: 'var(--text-muted)',
-                      }}
+                      className="px-4 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1"
+                      style={{ color: 'var(--text-muted)' }}
                     >
                       <Pin className="w-2.5 h-2.5" />
                       <span>Fijadas · {pinnedConvs.length}</span>
@@ -1762,14 +1766,10 @@ export function MessagesPage() {
 
                 <div>
                   <div
-                    className="px-3.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider border-b"
-                    style={{
-                      borderColor: 'var(--border-subtle)',
-                      backgroundColor: 'var(--bg-canvas)',
-                      color: 'var(--text-muted)',
-                    }}
+                    className="px-4 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wider"
+                    style={{ color: 'var(--text-muted)' }}
                   >
-                    {filter === 'ARCHIVED' ? 'Archivadas' : 'Todas las conversaciones'} ·{' '}
+                    {filter === 'ARCHIVED' ? 'Archivadas' : 'Conversaciones'} ·{' '}
                     {regularConvs.length}
                   </div>
                   {regularConvs.map(renderThreadRow)}
@@ -1810,7 +1810,7 @@ export function MessagesPage() {
             const dropped = e.dataTransfer.files?.[0];
             if (dropped) handleDropFile(dropped);
           }}
-          className={`relative ${
+          className={`relative overflow-hidden rounded-none border-0 lg:rounded-[28px] lg:border ${
             showDetails && activeConversation
               ? 'lg:col-span-8 xl:col-span-6'
               : 'lg:col-span-8 xl:col-span-9'
@@ -1819,7 +1819,11 @@ export function MessagesPage() {
               ? 'hidden lg:flex'
               : 'flex fixed inset-0 z-50 h-[100dvh] w-full lg:static lg:z-auto lg:h-auto lg:w-auto'
           }`}
-          style={getChatSurfaceStyle(chatStyle, isDark)}
+          style={{
+            ...getChatSurfaceStyle(chatStyle, isDark),
+            borderColor: 'var(--border-subtle)',
+            boxShadow: 'var(--md3-elevation-1)',
+          }}
         >
           {isDraggingFile && activeConversation && (
             <div
@@ -1858,19 +1862,20 @@ export function MessagesPage() {
             </div>
           ) : (
             <>
-              {/* Thread Toolbar */}
+              {/* Thread Toolbar (MD3 Expressive Top App Bar) */}
               <div
-                className="px-4 py-2.5 border-b flex items-center justify-between gap-2 shrink-0"
+                className="px-3 sm:px-4 py-2.5 border-b flex items-center justify-between gap-2 shrink-0"
                 style={{
                   borderColor: 'var(--border-subtle)',
                   backgroundColor: 'var(--bg-surface)',
+                  paddingTop: 'max(0.625rem, env(safe-area-inset-top, 0px))',
                 }}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <button
                     type="button"
                     onClick={() => setActiveId(null)}
-                    className="w-8 h-8 rounded-full border inline-flex items-center justify-center cursor-pointer shrink-0 transition-all duration-150 active:scale-90 hover:border-[var(--border-strong)]"
+                    className="w-10 h-10 lg:w-8 lg:h-8 rounded-full border inline-flex items-center justify-center cursor-pointer shrink-0 transition-all duration-150 active:scale-90 hover:border-[var(--border-strong)]"
                     style={{
                       borderColor: 'var(--border-subtle)',
                       backgroundColor: 'var(--bg-canvas)',
@@ -1882,13 +1887,23 @@ export function MessagesPage() {
                     <ArrowLeft className="w-4 h-4 lg:hidden" />
                     <X className="w-4 h-4 hidden lg:block" />
                   </button>
+                  <div
+                    className="w-9 h-9 rounded-full flex items-center justify-center text-[11px] font-bold text-white shrink-0 shadow-sm"
+                    style={{
+                      backgroundColor: getAvatarTone(
+                        activeConversation.id + activeConversation.contactName,
+                      ),
+                    }}
+                  >
+                    {getInitials(activeConversation.contactName)}
+                  </div>
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-[13px] font-semibold truncate">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-[13.5px] font-semibold truncate">
                         {activeConversation.subject || activeConversation.contactName}
                       </span>
                       <span
-                        className="hidden sm:inline-flex px-2 py-0.5 rounded-md text-[10px] font-medium shrink-0"
+                        className="hidden sm:inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0"
                         style={{
                           backgroundColor: CHANNEL_META[activeConversation.channel].bg,
                           color: CHANNEL_META[activeConversation.channel].color,
@@ -1897,7 +1912,7 @@ export function MessagesPage() {
                         #{CHANNEL_META[activeConversation.channel].label.toLowerCase()}
                       </span>
                     </div>
-                    <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
+                    <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
                       {messages.length} {messages.length === 1 ? 'mensaje' : 'mensajes'}
                     </div>
                   </div>
@@ -2809,7 +2824,7 @@ export function MessagesPage() {
                             ? 'Edita el mensaje...'
                             : 'Escribe tu respuesta aquí... (usa / para respuestas rápidas)'
                         }
-                        className="w-full px-4 py-2.5 text-xs outline-none resize-none bg-transparent"
+                        className="w-full px-4 py-2.5 text-[16px] sm:text-[13px] outline-none resize-none bg-transparent"
                         style={{ color: 'var(--text-primary)' }}
                       />
 
@@ -2981,15 +2996,19 @@ export function MessagesPage() {
           />
         )}
 
-        {/* Column 3: Right Context Sidebar (Desktop inline + Mobile slide-over drawer) */}
+        {/* Column 3: Right Context Sidebar (MD3 detached card on desktop + rounded sheet on mobile) */}
         {activeConversation && (showDetails || mobileDetailsOpen) && (
           <aside
             className={`${
               mobileDetailsOpen
-                ? 'flex fixed inset-y-0 right-0 z-[60] w-[min(340px,90vw)] h-[100dvh] shadow-2xl xl:static xl:z-auto xl:w-auto xl:h-auto xl:shadow-none'
-                : 'hidden xl:flex'
-            } xl:col-span-3 border-l flex-col min-h-0`}
-            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+                ? 'flex fixed inset-y-0 right-0 z-[60] w-[min(360px,92vw)] h-[100dvh] rounded-l-[28px] shadow-2xl xl:static xl:z-auto xl:w-auto xl:h-auto xl:rounded-[28px]'
+                : 'hidden xl:flex xl:rounded-[28px]'
+            } xl:col-span-3 border overflow-hidden flex-col min-h-0`}
+            style={{
+              borderColor: 'var(--border-subtle)',
+              backgroundColor: 'var(--bg-surface)',
+              boxShadow: 'var(--md3-elevation-1)',
+            }}
           >
             {/* MD3 3-Tab Segmented Bar + Mobile Close */}
             <div className="p-3 border-b shrink-0 flex items-center gap-2" style={{ borderColor: 'var(--border-subtle)' }}>
