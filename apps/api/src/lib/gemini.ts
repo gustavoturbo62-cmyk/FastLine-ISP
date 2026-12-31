@@ -2,6 +2,7 @@ import { prisma } from './prisma.js';
 import { decryptSecret } from './crypto.js';
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+const FALLBACK_GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
 
 export async function findGeminiConnection() {
   const bySlug = await prisma.apiConnection.findUnique({
@@ -34,6 +35,76 @@ export async function getGeminiStatus() {
   };
 }
 
+async function callGeminiOnce(params: {
+  apiKey: string;
+  model: string;
+  systemPrompt: string;
+  userPrompt: string;
+  temperature: number;
+  disableThinking: boolean;
+}): Promise<
+  | { ok: true; text: string; model: string }
+  | { ok: false; status: number; error: string }
+> {
+  const cleanModel = params.model.replace(/^models\//i, '').trim();
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(params.apiKey)}`;
+
+  const generationConfig: Record<string, unknown> = {
+    temperature: params.temperature,
+    maxOutputTokens: 1024,
+  };
+  if (params.disableThinking && /^gemini-2\.5/i.test(cleanModel)) {
+    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  }
+
+  const resp = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      system_instruction: {
+        parts: [{ text: params.systemPrompt }],
+      },
+      contents: [
+        {
+          role: 'user',
+          parts: [{ text: params.userPrompt }],
+        },
+      ],
+      generationConfig,
+    }),
+    signal: AbortSignal.timeout(15_000),
+  });
+
+  const json = (await resp.json().catch(() => null)) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
+    error?: { message?: string; status?: string };
+  } | null;
+
+  if (!resp.ok) {
+    return {
+      ok: false,
+      status: resp.status,
+      error: json?.error?.message || `Error HTTP ${resp.status} de Gemini API.`,
+    };
+  }
+
+  const text = json?.candidates?.[0]?.content?.parts
+    ?.filter((p) => !p.thought && typeof p.text === 'string')
+    .map((p) => p.text ?? '')
+    .join('')
+    .trim();
+
+  if (!text) {
+    return {
+      ok: false,
+      status: 200,
+      error: 'Gemini no devolvió contenido en la respuesta.',
+    };
+  }
+
+  return { ok: true, text, model: cleanModel };
+}
+
 export async function generateGeminiReply(params: {
   systemPrompt: string;
   userPrompt: string;
@@ -49,66 +120,65 @@ export async function generateGeminiReply(params: {
 
   let apiKey = '';
   try {
-    apiKey = decryptSecret(conn.apiKeyEnc);
+    apiKey = decryptSecret(conn.apiKeyEnc).trim();
   } catch {
     return { ok: false, error: 'No se pudo descifrar la API Key de Gemini.' };
+  }
+  if (!apiKey) {
+    return { ok: false, error: 'La API Key de Gemini está vacía.' };
   }
 
   const extra =
     conn.extraConfig && typeof conn.extraConfig === 'object' && !Array.isArray(conn.extraConfig)
       ? (conn.extraConfig as Record<string, unknown>)
       : {};
-  const model =
+  const primaryModel =
     typeof extra.model === 'string' && extra.model.trim()
-      ? extra.model.trim()
+      ? extra.model.trim().replace(/^models\//i, '')
       : DEFAULT_GEMINI_MODEL;
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const candidateModels = [...new Set([primaryModel, ...FALLBACK_GEMINI_MODELS])];
+  const temperature = params.temperature ?? 0.4;
+  let lastError = 'Error conectando con Gemini API.';
 
   try {
-    const resp = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        system_instruction: {
-          parts: [{ text: params.systemPrompt }],
-        },
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text: params.userPrompt }],
-          },
-        ],
-        generationConfig: {
-          temperature: params.temperature ?? 0.4,
-          maxOutputTokens: 512,
-        },
-      }),
-      signal: AbortSignal.timeout(12_000),
-    });
+    for (const model of candidateModels) {
+      const firstTry = await callGeminiOnce({
+        apiKey,
+        model,
+        systemPrompt: params.systemPrompt,
+        userPrompt: params.userPrompt,
+        temperature,
+        disableThinking: true,
+      });
+      if (firstTry.ok) return firstTry;
+      lastError = firstTry.error;
 
-    const json = (await resp.json().catch(() => null)) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      error?: { message?: string };
-    } | null;
+      // Retry same model without thinkingConfig if Gemini rejected that field
+      if (firstTry.status === 400 && /thinking/i.test(firstTry.error)) {
+        const retryNoThinking = await callGeminiOnce({
+          apiKey,
+          model,
+          systemPrompt: params.systemPrompt,
+          userPrompt: params.userPrompt,
+          temperature,
+          disableThinking: false,
+        });
+        if (retryNoThinking.ok) return retryNoThinking;
+        lastError = retryNoThinking.error;
+      }
 
-    if (!resp.ok) {
-      return {
-        ok: false,
-        error: json?.error?.message || `Error HTTP ${resp.status} de Gemini API.`,
-      };
+      // Stop retrying other models if API key is invalid or unauthorized
+      if (
+        firstTry.status === 401 ||
+        firstTry.status === 403 ||
+        /api key not valid|invalid api key/i.test(firstTry.error)
+      ) {
+        break;
+      }
     }
 
-    const text = json?.candidates?.[0]?.content?.parts
-      ?.map((p) => p.text ?? '')
-      .join('')
-      .trim();
-
-    if (!text) {
-      return { ok: false, error: 'Gemini no devolvió contenido en la respuesta.' };
-    }
-
-    return { ok: true, text, model };
+    return { ok: false, error: lastError };
   } catch (err) {
     return {
       ok: false,

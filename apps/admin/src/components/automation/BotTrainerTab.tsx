@@ -127,6 +127,17 @@ export function BotTrainerTab({ config, services, onTrainingPairsChange }: BotTr
           ]);
           return;
         }
+        const fallback = computeBotReply(text);
+        setSimMessages((prev) => [
+          ...prev,
+          {
+            id: `b-${Date.now() + 1}`,
+            role: 'bot',
+            text: fallback.text,
+            source: `${fallback.source} · Gemini: ${res.error.message}`,
+          },
+        ]);
+        return;
       } finally {
         setThinking(false);
       }

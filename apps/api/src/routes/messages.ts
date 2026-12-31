@@ -18,7 +18,7 @@ import { verifyAccessToken } from '../lib/jwt.js';
 import { findOctuviaConnection, sendOctuviaMessage } from '../lib/octuvia.js';
 import { generateGeminiReply, getGeminiStatus } from '../lib/gemini.js';
 import { broadcastRealtimeEvent, registerSseClient } from '../lib/realtime.js';
-import { attachMessageMetadata, saveMessageMetadata } from '../lib/messageMeta.js';
+import { attachMessageMetadata, extractMetaFromReactions, saveMessageMetadata } from '../lib/messageMeta.js';
 import { saveMediaDataUrl } from '../lib/storage.js';
 import { requireStaffAuth, requirePermission } from '../middlewares/auth.js';
 import { recordAudit } from '../lib/audit.js';
@@ -783,6 +783,7 @@ messagesRouter.post(
 
     const emoji = parsed.data.emoji;
     const actorId = req.auth!.sub;
+    const preservedMeta = extractMetaFromReactions(msg.reactions);
     const reactions = normalizeReactions(msg.reactions);
     const current = reactions[emoji] ?? [];
     if (current.includes(actorId)) {
@@ -793,12 +794,18 @@ messagesRouter.post(
       reactions[emoji] = [...current, actorId];
     }
 
+    const storedReactions: Record<string, unknown> = {
+      ...reactions,
+      ...(preservedMeta ? { __meta: preservedMeta } : {}),
+    };
+
     const updated = await prisma.message.update({
       where: { id: msg.id },
-      data: { reactions: reactions as unknown as Prisma.InputJsonValue },
+      data: { reactions: storedReactions as unknown as Prisma.InputJsonValue },
     });
 
-    return sendOk(res, serializeMessage(updated));
+    const [hydrated] = await attachMessageMetadata([updated]);
+    return sendOk(res, serializeMessage(hydrated));
   },
 );
 
