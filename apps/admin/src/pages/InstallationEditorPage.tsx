@@ -1,8 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Camera,
+  Check,
+  ChevronDown,
   ClipboardCheck,
   FileSignature,
   Loader2,
@@ -15,6 +18,7 @@ import {
   Trash2,
   User,
   UserCheck,
+  X,
 } from 'lucide-react';
 import type {
   CustomerItem,
@@ -211,6 +215,10 @@ export function InstallationEditorPage() {
 
   // Signer picker search state
   const [signerQuery, setSignerQuery] = useState('');
+
+  // Searchable customer picker modal (fixes Android WebView/APK native select issues)
+  const [customerPickerOpen, setCustomerPickerOpen] = useState(false);
+  const [customerQuery, setCustomerQuery] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -768,24 +776,35 @@ export function InstallationEditorPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div className="space-y-1">
               <label className="text-xs font-medium block">Cliente *</label>
-              <select
-                required
-                value={form.customerId}
-                onChange={(e) => handleCustomerChange(e.target.value)}
-                className="w-full h-10 rounded-xl border px-3 text-sm outline-none"
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomerQuery('');
+                  setCustomerPickerOpen(true);
+                }}
+                className="w-full h-11 rounded-2xl border px-3.5 text-sm flex items-center justify-between gap-2 text-left cursor-pointer transition-all hover:border-[var(--border-strong)] active:scale-[0.99]"
                 style={{
-                  borderColor: 'var(--border-subtle)',
+                  borderColor: form.customerId ? 'var(--brand-accent)' : 'var(--border-subtle)',
                   backgroundColor: 'var(--bg-canvas)',
-                  color: 'var(--text-primary)',
+                  color: selectedCustomer ? 'var(--text-primary)' : 'var(--text-muted)',
                 }}
               >
-                <option value="">Selecciona un cliente...</option>
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.fullName} {c.documentNumber ? `(${c.documentNumber})` : ''}
-                  </option>
-                ))}
-              </select>
+                <span className="truncate min-w-0 flex-1">
+                  {selectedCustomer
+                    ? `${selectedCustomer.fullName}${selectedCustomer.documentNumber ? ` (${selectedCustomer.documentNumber})` : ''}`
+                    : 'Buscar y seleccionar cliente...'}
+                </span>
+                <ChevronDown className="w-4 h-4 shrink-0 opacity-60" />
+              </button>
+              <input
+                type="text"
+                tabIndex={-1}
+                aria-hidden="true"
+                required
+                value={form.customerId}
+                onChange={() => {}}
+                className="sr-only"
+              />
             </div>
 
             <div className="space-y-1">
@@ -1707,6 +1726,149 @@ export function InstallationEditorPage() {
         onClose={() => setMapPickerOpen(false)}
         onConfirm={handlePickLocation}
       />
+
+      {customerPickerOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[1000] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/55 backdrop-blur-sm animate-md3-backdrop"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setCustomerPickerOpen(false)}
+          >
+            <div
+              className="w-full sm:max-w-lg max-h-[85dvh] rounded-t-[28px] sm:rounded-[28px] border overflow-hidden flex flex-col animate-md3-sheet-up"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                borderColor: 'var(--border-subtle)',
+                boxShadow: 'var(--md3-elevation-3)',
+                paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex justify-center pt-3 pb-1 sm:hidden shrink-0" aria-hidden="true">
+                <span
+                  className="w-10 h-1 rounded-full opacity-25"
+                  style={{ backgroundColor: 'var(--text-primary)' }}
+                />
+              </div>
+
+              <div
+                className="px-5 py-3.5 border-b flex items-center justify-between gap-3 shrink-0"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold">Seleccionar cliente</h3>
+                  <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                    {customers.length} clientes disponibles
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCustomerPickerOpen(false)}
+                  aria-label="Cerrar selector"
+                  className="w-9 h-9 rounded-full flex items-center justify-center cursor-pointer shrink-0"
+                  style={{ backgroundColor: 'var(--bg-subtle)' }}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-4 pb-2 shrink-0">
+                <div
+                  className="h-11 px-3.5 rounded-full flex items-center gap-2 border"
+                  style={{
+                    backgroundColor: 'var(--bg-canvas)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  <Search className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+                  <input
+                    type="text"
+                    value={customerQuery}
+                    onChange={(e) => setCustomerQuery(e.target.value)}
+                    placeholder="Buscar por nombre, DNI/RUC, código o teléfono..."
+                    className="flex-1 min-w-0 bg-transparent text-sm outline-none"
+                    autoFocus
+                  />
+                  {customerQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setCustomerQuery('')}
+                      aria-label="Limpiar búsqueda"
+                      className="w-7 h-7 rounded-full flex items-center justify-center shrink-0 cursor-pointer"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto px-3 pb-4 space-y-1.5">
+                {(() => {
+                  const q = customerQuery.trim().toLowerCase();
+                  const filtered = q
+                    ? customers.filter(
+                        (c) =>
+                          (c.fullName ?? '').toLowerCase().includes(q) ||
+                          (c.documentNumber ?? '').toLowerCase().includes(q) ||
+                          (c.code ?? '').toLowerCase().includes(q) ||
+                          (c.phone ?? '').toLowerCase().includes(q),
+                      )
+                    : customers;
+                  if (filtered.length === 0) {
+                    return (
+                      <div
+                        className="py-10 text-center text-xs"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        No se encontraron clientes con "{customerQuery}".
+                      </div>
+                    );
+                  }
+                  return filtered.map((c) => {
+                    const active = c.id === form.customerId;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => {
+                          handleCustomerChange(c.id);
+                          setCustomerPickerOpen(false);
+                        }}
+                        className="w-full rounded-2xl px-3.5 py-3 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors"
+                        style={{
+                          backgroundColor: active
+                            ? 'var(--md3-accent-container)'
+                            : 'transparent',
+                          color: 'var(--text-primary)',
+                        }}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-semibold truncate">{c.fullName}</div>
+                          <div
+                            className="text-[11px] font-mono truncate mt-0.5"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            {[c.documentNumber, c.code, c.phone].filter(Boolean).join(' · ') ||
+                              'Sin documento'}
+                          </div>
+                        </div>
+                        {active && (
+                          <Check
+                            className="w-4 h-4 shrink-0"
+                            style={{ color: 'var(--brand-accent)' }}
+                          />
+                        )}
+                      </button>
+                    );
+                  });
+                })()}
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

@@ -197,12 +197,23 @@ export function TechnicianAppPage() {
 
   const loadInstallations = useCallback(async () => {
     setLoading(true);
-    const res = await apiFetch<InstallationItem[]>('/admin/api/v1/installations?limit=50');
+    const res = await apiFetch<InstallationItem[]>('/admin/api/v1/installations?limit=200');
     setLoading(false);
     if (res.ok && Array.isArray(res.data)) {
       setItems(res.data);
+      const hasAssigned = user ? res.data.some((i) => i.technicianId === user.id) : false;
+      const hasUnassigned = res.data.some((i) => !i.technicianId);
+      if (!hasAssigned && hasUnassigned) {
+        setAssignmentTab('UNASSIGNED');
+      }
+    } else if (!res.ok && res.error.code !== 'ABORTED') {
+      showToast({
+        variant: 'error',
+        title: 'No se pudieron cargar las actas',
+        description: res.error.message,
+      });
     }
-  }, []);
+  }, [showToast, user]);
 
   const loadHrProfile = useCallback(async () => {
     setHrLoading(true);
@@ -603,9 +614,11 @@ export function TechnicianAppPage() {
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-xs font-medium opacity-80">Pendientes</div>
+                    <div className="text-xs font-medium opacity-80">
+                      {stats.total > 0 ? 'Pendientes' : 'Sin asignar'}
+                    </div>
                     <div className="text-3xl font-bold tabular-nums mt-1 leading-none tracking-tight">
-                      {stats.scheduled + stats.inProgress}
+                      {stats.total > 0 ? stats.scheduled + stats.inProgress : stats.unassigned}
                     </div>
                   </div>
                   <div className="relative shrink-0 w-[52px] h-[52px] flex items-center justify-center">
@@ -643,7 +656,13 @@ export function TechnicianAppPage() {
                   }}
                 >
                   <Clock className="w-3 h-3 shrink-0" />
-                  <span className="truncate">{stats.inProgress} en progreso</span>
+                  <span className="truncate">
+                    {stats.total > 0
+                      ? `${stats.inProgress} en progreso`
+                      : stats.unassigned > 0
+                        ? `${stats.unassigned} disponibles`
+                        : '0 en progreso'}
+                  </span>
                 </div>
               </div>
             </section>
@@ -1385,7 +1404,7 @@ export function TechnicianAppPage() {
                   id: 'installations',
                   label: 'Actas',
                   icon: ClipboardCheck,
-                  badge: stats.scheduled + stats.inProgress,
+                  badge: stats.scheduled + stats.inProgress + stats.unassigned,
                 },
                 { id: 'backpack', label: 'Mochila', icon: Backpack, badge: 0 },
                 { id: 'profile', label: 'Perfil', icon: User, badge: 0 },

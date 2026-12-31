@@ -86,6 +86,7 @@ export function TechnicianBackpackView() {
 
   const [backpack, setBackpack] = useState<BackpackUserSummary | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
 
@@ -108,17 +109,21 @@ export function TechnicianBackpackView() {
           backpacks: BackpackUserSummary[];
         }>('/admin/api/v1/inventory/backpack');
         if (res.ok) {
+          setLoadError(null);
           const mine =
             res.data.backpacks.find((b) => b.userId === user?.id) ??
             res.data.backpacks[0] ??
             null;
           setBackpack(mine);
-        } else if (!silent && res.error.code !== 'ABORTED') {
-          showToast({
-            variant: 'error',
-            title: 'No se pudo cargar tu mochila',
-            description: res.error.message,
-          });
+        } else if (res.error.code !== 'ABORTED') {
+          setLoadError(res.error.message || 'No se pudo cargar tu mochila.');
+          if (!silent) {
+            showToast({
+              variant: 'error',
+              title: 'No se pudo cargar tu mochila',
+              description: res.error.message,
+            });
+          }
         }
       } finally {
         if (!silent) setLoading(false);
@@ -342,6 +347,32 @@ export function TechnicianBackpackView() {
       {loading ? (
         <div className="py-12 flex items-center justify-center">
           <Loader2 className="w-5 h-5 animate-spin opacity-60" />
+        </div>
+      ) : loadError ? (
+        <div
+          className="rounded-[28px] border p-8 flex flex-col items-center text-center gap-3"
+          style={{
+            backgroundColor: 'var(--md3-danger-container)',
+            borderColor: 'color-mix(in srgb, var(--brand-danger) 25%, transparent)',
+            color: 'var(--brand-danger)',
+          }}
+        >
+          <AlertTriangle className="w-6 h-6" />
+          <div className="space-y-1">
+            <div className="text-sm font-semibold">Error al cargar tu mochila</div>
+            <p className="text-xs opacity-90">{loadError}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadMyBackpack()}
+            className="h-9 px-4 rounded-full text-xs font-semibold cursor-pointer"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              color: 'var(--text-primary)',
+            }}
+          >
+            Reintentar
+          </button>
         </div>
       ) : filteredItems.length === 0 ? (
         <div
