@@ -18,6 +18,7 @@ import { verifyAccessToken } from '../lib/jwt.js';
 import { findOctuviaConnection, sendOctuviaMessage } from '../lib/octuvia.js';
 import { generateGeminiReply, getGeminiStatus } from '../lib/gemini.js';
 import { broadcastRealtimeEvent, registerSseClient } from '../lib/realtime.js';
+import { attachMessageMetadata, saveMessageMetadata } from '../lib/messageMeta.js';
 import { saveMediaDataUrl } from '../lib/storage.js';
 import { requireStaffAuth, requirePermission } from '../middlewares/auth.js';
 import { recordAudit } from '../lib/audit.js';
@@ -310,7 +311,8 @@ messagesRouter.get(
       ]);
     }
 
-    return sendOk(res, items.map(serializeMessage));
+    const hydrated = await attachMessageMetadata(items);
+    return sendOk(res, hydrated.map(serializeMessage));
   },
 );
 
@@ -573,7 +575,6 @@ messagesRouter.post(
           mediaName: d.mediaName ?? null,
           mediaMime: storedMediaMime,
           mediaSize: storedMediaSize,
-          ...(d.metadata ? { metadata: d.metadata as Prisma.InputJsonValue } : {}),
           replyToId: validReplyToId,
           replyToBody,
           replyToSender,
@@ -594,7 +595,11 @@ messagesRouter.post(
       return createdMsg;
     });
 
-    const serialized = serializeMessage(msg);
+    if (d.metadata) {
+      await saveMessageMetadata(msg.id, d.metadata);
+    }
+
+    const serialized = { ...serializeMessage(msg), metadata: d.metadata ?? null };
     broadcastRealtimeEvent({
       type: 'message.created',
       tenantId: conv.tenantId,

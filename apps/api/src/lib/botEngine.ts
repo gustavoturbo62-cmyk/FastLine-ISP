@@ -1,5 +1,6 @@
 import { prisma } from './prisma.js';
 import { broadcastRealtimeEvent } from './realtime.js';
+import { saveMessageMetadata } from './messageMeta.js';
 import { sendOctuviaMessage, sendOctuviaTyping } from './octuvia.js';
 import { generateGeminiReply } from './gemini.js';
 
@@ -257,10 +258,13 @@ async function emitBotReply(params: {
         senderUserId: null,
         senderName: params.botName,
         body: savedBody || `[Plantilla: ${params.template?.id}]`,
-        ...(metadata ? { metadata: metadata as object } : {}),
         isRead: true,
       },
     });
+
+    if (metadata) {
+      await saveMessageMetadata(msg.id, metadata);
+    }
 
     const updatedConv = await prisma.conversation.update({
       where: { id: params.conversationId },
@@ -616,6 +620,34 @@ export async function processInboundBotMessage(input: {
             await runNode(activeFlow, waitingNode.nextNodeId, session);
           }
           return;
+        }
+      }
+    }
+
+    // 4b. Stateless fallback: if in-memory session was recycled (e.g. cPanel Passenger),
+    // still match button/list taps by interactiveReplyId or exact option label across published flows!
+    if (!session?.waitingNodeId) {
+      for (const flow of flows) {
+        for (const node of flow.nodes) {
+          if (node.type !== 'buttons' && node.type !== 'list') continue;
+          const picked = input.interactiveReplyId
+            ? matchOption(node, input.text, input.interactiveReplyId)
+            : (node.options ?? []).find((o) => {
+                const nl = normalizeText(o.label);
+                return nl && normText === nl;
+              }) ?? null;
+          if (picked?.nextNodeId) {
+            const recoveredState: SessionState = {
+              flowId: flow.id,
+              waitingNodeId: null,
+              variables: { ...baseVars },
+              retries: 0,
+              updatedAt: Date.now(),
+            };
+            sessions.set(input.conversationId, recoveredState);
+            await runNode(flow, picked.nextNodeId, recoveredState);
+            return;
+          }
         }
       }
     }

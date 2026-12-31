@@ -12,6 +12,7 @@ import {
 import { processInboundBotMessage } from '../lib/botEngine.js';
 import { decryptSecret } from '../lib/crypto.js';
 import { broadcastRealtimeEvent } from '../lib/realtime.js';
+import { saveMessageMetadata } from '../lib/messageMeta.js';
 import { resolveUploadPath, saveMediaDataUrl } from '../lib/storage.js';
 import { hashPassword } from '../lib/password.js';
 import { recordAudit } from '../lib/audit.js';
@@ -1525,7 +1526,6 @@ publicRouter.post('/webhooks/octuvia', async (req, res) => {
             mediaName,
             mediaMime: mediaMime ?? null,
             mediaSize: mediaSize ?? null,
-            ...(metadata ? { metadata: metadata as object } : {}),
             isRead: false,
           },
         });
@@ -1544,6 +1544,10 @@ publicRouter.post('/webhooks/octuvia', async (req, res) => {
         });
         return { createdMsg: msg, updatedConv: conv };
       });
+
+      if (metadata) {
+        await saveMessageMetadata(createdMsg.id, metadata);
+      }
 
       broadcastRealtimeEvent({
         type: 'message.created',
@@ -1597,15 +1601,19 @@ publicRouter.post('/webhooks/octuvia', async (req, res) => {
             mediaName,
             mediaMime: mediaMime ?? null,
             mediaSize: mediaSize ?? null,
-            ...(metadata ? { metadata: metadata as object } : {}),
             isRead: false,
           },
         },
       },
       include: {
         customer: { select: { id: true, code: true, fullName: true, phone: true, email: true } },
+        messages: { select: { id: true }, take: 1 },
       },
     });
+
+    if (metadata && created.messages[0]?.id) {
+      await saveMessageMetadata(created.messages[0].id, metadata);
+    }
 
     broadcastRealtimeEvent({
       type: 'conversation.created',

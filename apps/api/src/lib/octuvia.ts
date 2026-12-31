@@ -25,6 +25,16 @@ export interface OctuviaOutboundPayload {
   buttons?: Array<{ id: string; title: string }>;
   listButtonText?: string;
   listOptions?: Array<{ id: string; title: string; description?: string }>;
+  flow?: {
+    id: string;
+    cta: string;
+    name?: string;
+    token?: string;
+    mode?: 'draft' | 'published';
+    action?: 'navigate' | 'data_exchange';
+    screen?: string;
+    data?: Record<string, unknown>;
+  } | null;
   header?: string | null;
   footer?: string | null;
   template?: { id: string; body_parameters?: string[] } | null;
@@ -208,6 +218,25 @@ export async function sendOctuviaMessage(payload: OctuviaOutboundPayload): Promi
               })),
             },
           ],
+        },
+      };
+    } else if (payload.flow?.id) {
+      // Exact Octuvia native WhatsApp Flow schema (interactive.flow)
+      bodyPayload.type = 'interactive';
+      bodyPayload.interactive = {
+        type: 'flow',
+        ...(payload.header ? { header: payload.header.slice(0, 60) } : {}),
+        body: (payload.body || 'Completa el formulario para continuar:').slice(0, 1024),
+        ...(payload.footer ? { footer: payload.footer.slice(0, 60) } : {}),
+        flow: {
+          id: payload.flow.id,
+          cta: (payload.flow.cta || 'Abrir formulario').slice(0, 20),
+          ...(payload.flow.name ? { name: payload.flow.name } : {}),
+          ...(payload.flow.token ? { token: payload.flow.token } : {}),
+          ...(payload.flow.mode ? { mode: payload.flow.mode } : {}),
+          ...(payload.flow.action ? { action: payload.flow.action } : {}),
+          ...(payload.flow.screen ? { screen: payload.flow.screen } : {}),
+          ...(payload.flow.data ? { data: payload.flow.data } : {}),
         },
       };
     } else if (payload.cta) {
@@ -410,6 +439,12 @@ export function parseOctuviaWebhook(raw: unknown): OctuviaInboundParsed | null {
     !Array.isArray(content.interactive_reply)
       ? (content.interactive_reply as Record<string, unknown>)
       : {};
+  const contentFlowReply =
+    content.flow_reply &&
+    typeof content.flow_reply === 'object' &&
+    !Array.isArray(content.flow_reply)
+      ? (content.flow_reply as Record<string, unknown>)
+      : {};
 
   const rawFrom =
     (typeof data.from === 'string' && data.from) ||
@@ -505,12 +540,25 @@ export function parseOctuviaWebhook(raw: unknown): OctuviaInboundParsed | null {
       }
     : null;
 
+  const flowSummary =
+    Object.keys(contentFlowReply).length > 0
+      ? Object.entries(
+          (contentFlowReply.data && typeof contentFlowReply.data === 'object' && !Array.isArray(contentFlowReply.data)
+            ? (contentFlowReply.data as Record<string, unknown>)
+            : contentFlowReply),
+        )
+          .filter(([k, v]) => k !== 'flow_token' && v !== null && v !== undefined && String(v).trim() !== '')
+          .map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
+          .join('\n')
+      : '';
+
   const rawBody =
     (typeof contentText.body === 'string' && contentText.body.trim()) ||
     (typeof content.text === 'string' && content.text.trim()) ||
     (typeof mediaBlock.caption === 'string' && mediaBlock.caption.trim()) ||
     (typeof contentInteractive.title === 'string' && contentInteractive.title.trim()) ||
     (typeof contentInteractive.id === 'string' && contentInteractive.id.trim()) ||
+    flowSummary ||
     (locationData
       ? locationData.name || locationData.address || `${locationData.lat.toFixed(5)}, ${locationData.lng.toFixed(5)}`
       : '') ||
