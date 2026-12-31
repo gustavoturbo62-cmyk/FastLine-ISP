@@ -3,19 +3,24 @@ import {
   ArrowDown,
   ArrowUp,
   Building2,
+  Calendar,
   CheckCircle2,
   Clock,
   Copy,
+  Download,
+  ExternalLink,
   Eye,
   Layers,
   Loader2,
   Mail,
   MapPin,
+  MessageCircle,
   Package,
   PauseCircle,
   Pencil,
   Phone,
   Plus,
+  Router,
   Search,
   Sparkles,
   Trash2,
@@ -43,7 +48,11 @@ import { NO_AUTOFILL_INPUT_PROPS } from '../lib/noAutofill.js';
 import { useAuth } from '../providers/AuthProvider.js';
 import { useConfirm } from '../providers/ConfirmModalProvider.js';
 import { useToast } from '../providers/GlobalToastProvider.js';
-import { GlobalDataTable, type TableColumn } from '../components/GlobalDataTable.js';
+import {
+  GlobalDataTable,
+  type TableColumn,
+  type TableGroupOption,
+} from '../components/GlobalDataTable.js';
 import { GlobalInputField } from '../components/GlobalInputField.js';
 import { GlobalOffCanvas } from '../components/GlobalOffCanvas.js';
 import { GlobalTabs, type GlobalTabItem } from '../components/GlobalTabs.js';
@@ -490,12 +499,62 @@ export function CustomersPage() {
     }
   }
 
+  async function handleBulkStatus(rowsToUpdate: CustomerItem[], nextStatus: CustomerStatus, clear: () => void) {
+    if (rowsToUpdate.length === 0) return;
+    let okCount = 0;
+    await Promise.all(
+      rowsToUpdate.map(async (c) => {
+        const res = await apiFetch<CustomerItem>(`/admin/api/v1/customers/${c.id}`, {
+          method: 'PUT',
+          body: JSON.stringify({ status: nextStatus }),
+        });
+        if (res.ok) okCount += 1;
+      }),
+    );
+    clear();
+    showToast({
+      variant: okCount > 0 ? 'success' : 'error',
+      title: `${okCount} cliente(s) actualizados a ${STATUS_META[nextStatus].label}`,
+    });
+    await loadData();
+  }
+
+  function exportSelectedCsv(rowsToExport: CustomerItem[]) {
+    const cols = ['Código', 'Nombre', 'Documento', 'Teléfono', 'Correo', 'PPPoE', 'ONU SN', 'Servicio', 'Estado'];
+    const lines = [
+      cols.join(','),
+      ...rowsToExport.map((r) =>
+        [
+          r.code ?? '',
+          r.fullName,
+          `${r.documentType ?? ''} ${r.documentNumber ?? ''}`.trim(),
+          r.phone ?? '',
+          r.email ?? '',
+          r.pppoeUsername ?? '',
+          r.onuSerial ?? '',
+          r.service?.name ?? '',
+          STATUS_META[r.status].label,
+        ]
+          .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+          .join(','),
+      ),
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'clientes-seleccion.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   const columns = useMemo<TableColumn<CustomerItem>[]>(
     () => [
       {
         key: 'fullName',
         label: 'Cliente',
         sortable: true,
+        locked: true,
         csvValue: (row) => `${row.fullName} ${row.code ?? ''}`.trim(),
         render: (row) => (
           <div className="flex items-center gap-3 min-w-0">
@@ -532,9 +591,20 @@ export function CustomersPage() {
         csvValue: (row) => [row.phone, row.email].filter(Boolean).join(' / '),
         render: (row) => (
           <div className="space-y-0.5 min-w-0">
-            <div className="text-xs font-medium tabular-nums truncate">
-              {row.phone ?? '—'}
-            </div>
+            {row.phone ? (
+              <a
+                href={`tel:${row.phone}`}
+                className="text-xs font-medium tabular-nums truncate inline-flex items-center gap-1 hover:underline"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                <Phone className="w-3 h-3 shrink-0" style={{ color: 'var(--brand-accent)' }} />
+                {row.phone}
+              </a>
+            ) : (
+              <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                —
+              </div>
+            )}
             <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
               {row.email ?? 'Sin correo'}
             </div>
@@ -542,30 +612,102 @@ export function CustomersPage() {
         ),
       },
       {
-        key: 'location',
-        label: 'Ubicación',
-        csvValue: (row) => [row.city, row.zone, row.address].filter(Boolean).join(', '),
+        key: 'network',
+        label: 'Red / PPPoE / ONU',
+        csvValue: (row) => [row.pppoeUsername, row.onuSerial].filter(Boolean).join(' / '),
+        render: (row) =>
+          row.pppoeUsername || row.onuSerial ? (
+            <div className="space-y-1 min-w-0">
+              {row.pppoeUsername && (
+                <div className="inline-flex items-center gap-1 text-[11px] font-mono px-2 py-0.5 rounded-full border max-w-[160px] truncate" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}>
+                  <Router className="w-3 h-3 shrink-0 text-emerald-500" />
+                  <span className="truncate">{row.pppoeUsername}</span>
+                </div>
+              )}
+              {row.onuSerial && (
+                <div className="text-[10.5px] font-mono truncate max-w-[160px]" style={{ color: 'var(--text-muted)' }}>
+                  ONU: {row.onuSerial}
+                </div>
+              )}
+            </div>
+          ) : (
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              —
+            </span>
+          ),
+      },
+      {
+        key: 'billing',
+        label: 'Facturación',
+        csvValue: (row) =>
+          row.autoBillingEnabled
+            ? `Auto Día ${row.billingDay ?? 1}`
+            : 'Manual',
         render: (row) => (
           <div className="space-y-0.5 min-w-0">
-            <div className="text-xs truncate">
-              {[row.city, row.zone].filter(Boolean).join(' · ') || '—'}
-            </div>
-            {row.address && (
-              <div
-                className="text-[11px] truncate max-w-[220px]"
-                title={row.address}
-                style={{ color: 'var(--text-muted)' }}
-              >
-                {row.address}
+            <span
+              className="inline-flex items-center gap-1 text-[10.5px] font-semibold px-2 py-0.5 rounded-full"
+              style={{
+                backgroundColor: row.autoBillingEnabled
+                  ? 'color-mix(in srgb, #10b981 13%, transparent)'
+                  : 'var(--bg-subtle)',
+                color: row.autoBillingEnabled ? '#059669' : 'var(--text-muted)',
+              }}
+            >
+              {row.autoBillingEnabled ? `Día ${row.billingDay ?? 1} · Auto` : 'Manual'}
+            </span>
+            {row.billingDueDays && (
+              <div className="text-[10px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                Vence +{row.billingDueDays}d
               </div>
             )}
           </div>
         ),
       },
       {
+        key: 'location',
+        label: 'Ubicación',
+        csvValue: (row) => [row.city, row.zone, row.address].filter(Boolean).join(', '),
+        render: (row) => {
+          const mapsQuery = [row.address, row.zone, row.city].filter(Boolean).join(', ');
+          return (
+            <div className="space-y-0.5 min-w-0">
+              <div className="text-xs truncate flex items-center gap-1.5">
+                <span className="truncate">
+                  {[row.city, row.zone].filter(Boolean).join(' · ') || '—'}
+                </span>
+                {mapsQuery && (
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQuery)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Ver ubicación en Google Maps"
+                    className="inline-flex items-center gap-0.5 text-[10px] font-semibold shrink-0 hover:underline"
+                    style={{ color: 'var(--brand-accent)' }}
+                  >
+                    <MapPin className="w-3 h-3" />
+                    Mapa
+                  </a>
+                )}
+              </div>
+              {row.address && (
+                <div
+                  className="text-[11px] truncate max-w-[210px]"
+                  title={row.address}
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  {row.address}
+                </div>
+              )}
+            </div>
+          );
+        },
+      },
+      {
         key: 'type',
         label: 'Tipo',
         sortable: true,
+        defaultVisible: false,
         csvValue: (row) => (row.type === 'BUSINESS' ? 'Empresa' : 'Residencial'),
         render: (row) => (
           <span
@@ -613,6 +755,19 @@ export function CustomersPage() {
           ),
       },
       {
+        key: 'createdAt',
+        label: 'Registro',
+        sortable: true,
+        defaultVisible: false,
+        csvValue: (row) => new Date(row.createdAt).toLocaleDateString('es-PE'),
+        render: (row) => (
+          <span className="inline-flex items-center gap-1 text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
+            <Calendar className="w-3 h-3 shrink-0" />
+            {new Date(row.createdAt).toLocaleDateString('es-PE')}
+          </span>
+        ),
+      },
+      {
         key: 'status',
         label: 'Estado',
         sortable: true,
@@ -641,6 +796,7 @@ export function CustomersPage() {
         key: 'actions',
         label: 'Acciones',
         align: 'right',
+        locked: true,
         csvValue: () => '',
         render: (row) => (
           <div className="flex items-center justify-end gap-1.5">
@@ -703,6 +859,16 @@ export function CustomersPage() {
     [services, form.serviceId],
   );
 
+  const groupByOptions = useMemo<TableGroupOption<CustomerItem>[]>(
+    () => [
+      { id: 'status', label: 'Estado', getValue: (r) => STATUS_META[r.status].label },
+      { id: 'zone', label: 'Zona / Ciudad', getValue: (r) => r.zone || r.city || 'Sin zona' },
+      { id: 'service', label: 'Servicio', getValue: (r) => r.service?.name || 'Sin servicio' },
+      { id: 'type', label: 'Tipo', getValue: (r) => (r.type === 'BUSINESS' ? 'Empresa' : 'Residencial') },
+    ],
+    [],
+  );
+
   return (
     <div className="space-y-6 pb-24 md:pb-6 min-w-0">
 
@@ -745,9 +911,161 @@ export function CustomersPage() {
               ? 'Aún no tienes clientes registrados. Crea el primero con "Nuevo cliente".'
               : `No hay clientes en estado "${STATUS_META[statusFilter].label}".`
           }
-          searchPlaceholder="Buscar por nombre, código, documento, teléfono o ciudad..."
+          searchPlaceholder="Buscar por nombre, código, documento, teléfono, PPPoE, ONU o ciudad..."
           csvFilename="clientes-fastline.csv"
           pageSize={10}
+          pageSizeOptions={[10, 25, 50]}
+          enableColumnPicker
+          columnStorageKey={`fastline.customers_cols.${activeTenantId ?? 'default'}`}
+          groupByOptions={groupByOptions}
+          selectable={canUpdate}
+          renderBulkActions={(selectedRows, clear) => (
+            <>
+              <button
+                type="button"
+                onClick={() => void handleBulkStatus(selectedRows, 'ACTIVE', clear)}
+                className="h-8 px-3 rounded-full text-[11px] font-semibold border cursor-pointer transition-colors"
+                style={{
+                  borderColor: 'color-mix(in srgb, #10b981 35%, transparent)',
+                  backgroundColor: 'var(--bg-surface)',
+                  color: '#059669',
+                }}
+              >
+                Activar
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleBulkStatus(selectedRows, 'SUSPENDED', clear)}
+                className="h-8 px-3 rounded-full text-[11px] font-semibold border cursor-pointer transition-colors"
+                style={{
+                  borderColor: 'color-mix(in srgb, #f59e0b 35%, transparent)',
+                  backgroundColor: 'var(--bg-surface)',
+                  color: '#d97706',
+                }}
+              >
+                Suspender
+              </button>
+              <button
+                type="button"
+                onClick={() => exportSelectedCsv(selectedRows)}
+                className="h-8 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--brand-primary)',
+                  color: 'var(--brand-primary-foreground)',
+                }}
+              >
+                <Download className="w-3 h-3" />
+                Exportar
+              </button>
+            </>
+          )}
+          renderExpandedRow={(row) => {
+            const mapsQuery = [row.address, row.zone, row.city].filter(Boolean).join(', ');
+            return (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                <div
+                  className="rounded-2xl border p-3 space-y-1.5"
+                  style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+                >
+                  <div className="text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                    Conexión de Red
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span style={{ color: 'var(--text-muted)' }}>PPPoE:</span>
+                    <span className="font-mono font-semibold">{row.pppoeUsername || 'Sin vincular'}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span style={{ color: 'var(--text-muted)' }}>ONU SN:</span>
+                    <span className="font-mono font-semibold">{row.onuSerial || 'Sin vincular'}</span>
+                  </div>
+                </div>
+
+                <div
+                  className="rounded-2xl border p-3 space-y-1.5"
+                  style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+                >
+                  <div className="text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                    Facturación y Dirección
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span style={{ color: 'var(--text-muted)' }}>Cobro:</span>
+                    <span className="font-medium tabular-nums">
+                      {row.autoBillingEnabled ? `Auto · Día ${row.billingDay ?? 1}` : 'Manual'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate">{row.address || 'Sin dirección'}</span>
+                    {mapsQuery && (
+                      <a
+                        href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQuery)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-semibold shrink-0 hover:underline"
+                        style={{ color: 'var(--brand-accent)' }}
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        Maps
+                      </a>
+                    )}
+                  </div>
+                </div>
+
+                <div
+                  className="rounded-2xl border p-3 flex flex-wrap items-center justify-between gap-2"
+                  style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+                >
+                  <Link
+                    to="/messages"
+                    className="h-8 px-3 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1.5 hover:border-[var(--brand-accent)]"
+                    style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+                  >
+                    <MessageCircle className="w-3.5 h-3.5 text-emerald-500" />
+                    Ir a Mensajes
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setSelected(row)}
+                    className="h-8 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--brand-primary)',
+                      color: 'var(--brand-primary-foreground)',
+                    }}
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    Ver ficha completa
+                  </button>
+                </div>
+              </div>
+            );
+          }}
+          summaryFooter={(list) => {
+            const activeCount = list.filter((c) => c.status === 'ACTIVE').length;
+            const suspCount = list.filter((c) => c.status === 'SUSPENDED').length;
+            const mrrCents = list
+              .filter((c) => c.status === 'ACTIVE' && c.service)
+              .reduce((acc, c) => acc + (c.service?.priceCents ?? 0), 0);
+            return (
+              <>
+                <div className="flex flex-wrap items-center gap-3 tabular-nums">
+                  <span>
+                    Total: <strong style={{ color: 'var(--text-primary)' }}>{list.length}</strong>
+                  </span>
+                  <span>
+                    Activos: <strong style={{ color: '#059669' }}>{activeCount}</strong>
+                  </span>
+                  <span>
+                    Suspendidos: <strong style={{ color: '#d97706' }}>{suspCount}</strong>
+                  </span>
+                </div>
+                <div className="tabular-nums">
+                  Facturación mensual activa:{' '}
+                  <strong style={{ color: 'var(--brand-accent)' }}>
+                    {formatServicePrice(mrrCents, 'PEN')}
+                  </strong>
+                </div>
+              </>
+            );
+          }}
           mobileVisibleFields={3}
         />
       </div>

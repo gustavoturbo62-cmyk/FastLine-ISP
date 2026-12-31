@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   Search,
   Download,
@@ -7,6 +7,10 @@ import {
   ChevronDown,
   ChevronUp,
   ArrowUpDown,
+  Columns3,
+  Layers,
+  Check,
+  X,
 } from 'lucide-react';
 import type { TableStyle } from '@fastline/shared';
 import { useSystemConfig } from '../providers/SystemConfigProvider.js';
@@ -19,6 +23,16 @@ export interface TableColumn<T> {
   align?: 'left' | 'right' | 'center';
   render?: (row: T) => ReactNode;
   csvValue?: (row: T) => string;
+  /** Whether column is visible initially when column picker is enabled (default: true) */
+  defaultVisible?: boolean;
+  /** Prevent hiding this column in column picker */
+  locked?: boolean;
+}
+
+export interface TableGroupOption<T> {
+  id: string;
+  label: string;
+  getValue: (row: T) => string;
 }
 
 interface GlobalDataTableProps<T extends { id: string }> {
@@ -30,12 +44,27 @@ interface GlobalDataTableProps<T extends { id: string }> {
   styleOverride?: TableStyle;
   csvFilename?: string;
   pageSize?: number;
+  pageSizeOptions?: number[];
   /** Optional inline filters rendered next to the search bar (e.g. Role/Status selects) */
   toolbarFilters?: ReactNode;
   /** Optional primary action rendered at the right end of the toolbar */
   toolbarAction?: ReactNode;
   /** Show or hide CSV export button (default: true) */
   showCsv?: boolean;
+  /** Enable interactive column show/hide popover */
+  enableColumnPicker?: boolean;
+  /** LocalStorage key for persisting visible columns */
+  columnStorageKey?: string;
+  /** Optional grouping options (e.g. by Status, Zone, Service) */
+  groupByOptions?: TableGroupOption<T>[];
+  /** Enable row checkboxes and bulk action bar */
+  selectable?: boolean;
+  /** Render actions in floating bar when rows are selected */
+  renderBulkActions?: (selectedRows: T[], clearSelection: () => void) => ReactNode;
+  /** Optional expandable sub-panel below each desktop row */
+  renderExpandedRow?: (row: T) => ReactNode;
+  /** Optional summary footer rendered above pagination */
+  summaryFooter?: (filteredRows: T[]) => ReactNode;
   /** How many fields stay visible before collapsing extra info on mobile cards (default: 3) */
   mobileVisibleFields?: number;
   /** Automatically collapse cards on mobile when they have many columns or long text (default: true) */
@@ -75,10 +104,18 @@ export function GlobalDataTable<T extends { id: string }>({
   searchPlaceholder = 'Buscar...',
   styleOverride,
   csvFilename = 'export.csv',
-  pageSize = 8,
+  pageSize: initialPageSize = 8,
+  pageSizeOptions,
   toolbarFilters,
   toolbarAction,
   showCsv = true,
+  enableColumnPicker = false,
+  columnStorageKey,
+  groupByOptions,
+  selectable = false,
+  renderBulkActions,
+  renderExpandedRow,
+  summaryFooter,
   mobileVisibleFields = 3,
   mobileAutoCollapse = true,
   mobileLayoutOverride,
@@ -91,7 +128,58 @@ export function GlobalDataTable<T extends { id: string }>({
   const [sortKey, setSortKey] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(initialPageSize);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
+  const [colPickerOpen, setColPickerOpen] = useState(false);
+  const [groupById, setGroupById] = useState<string>('');
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+
+  const defaultHiddenKeys = useMemo(
+    () =>
+      columns
+        .filter((c) => c.defaultVisible === false && !c.locked)
+        .map((c) => c.key),
+    [columns],
+  );
+
+  const [hiddenCols, setHiddenCols] = useState<string[]>(() => {
+    if (columnStorageKey) {
+      try {
+        const raw = localStorage.getItem(columnStorageKey);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) return parsed.filter((x): x is string => typeof x === 'string');
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return defaultHiddenKeys;
+  });
+
+  useEffect(() => {
+    if (!columnStorageKey) return;
+    try {
+      localStorage.setItem(columnStorageKey, JSON.stringify(hiddenCols));
+    } catch {
+      // ignore
+    }
+  }, [hiddenCols, columnStorageKey]);
+
+  const visibleColumns = useMemo(
+    () =>
+      enableColumnPicker
+        ? columns.filter((c) => c.locked || !hiddenCols.includes(c.key))
+        : columns,
+    [columns, enableColumnPicker, hiddenCols],
+  );
+
+  function toggleColumn(key: string) {
+    setHiddenCols((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
+    );
+  }
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -161,9 +249,64 @@ export function GlobalDataTable<T extends { id: string }>({
   const getAlignClass = (col: TableColumn<T>) =>
     col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : 'text-left';
 
+  const selectedRows = useMemo(
+    () => rows.filter((r) => selectedIds[r.id]),
+    [rows, selectedIds],
+  );
+  const allPageSelected = paged.length > 0 && paged.every((r) => selectedIds[r.id]);
+
+  function toggleAllPage() {
+    if (allPageSelected) {
+      setSelectedIds((prev) => {
+        const next = { ...prev };
+        for (const r of paged) delete next[r.id];
+        return next;
+      });
+    } else {
+      setSelectedIds((prev) => {
+        const next = { ...prev };
+        for (const r of paged) next[r.id] = true;
+        return next;
+      });
+    }
+  }
+
+  function toggleSelectRow(id: string) {
+    setSelectedIds((prev) => {
+      const next = { ...prev };
+      if (next[id]) delete next[id];
+      else next[id] = true;
+      return next;
+    });
+  }
+
+  function clearSelection() {
+    setSelectedIds({});
+  }
+
+  const activeGroupOption = useMemo(
+    () => groupByOptions?.find((g) => g.id === groupById) ?? null,
+    [groupByOptions, groupById],
+  );
+
+  const groupedPage = useMemo(() => {
+    if (!activeGroupOption) return null;
+    const groups = new Map<string, T[]>();
+    for (const row of paged) {
+      const key = activeGroupOption.getValue(row) || 'Sin asignar';
+      const arr = groups.get(key) ?? [];
+      arr.push(row);
+      groups.set(key, arr);
+    }
+    return Array.from(groups.entries());
+  }, [activeGroupOption, paged]);
+
+  const totalColSpan =
+    visibleColumns.length + (selectable ? 1 : 0) + (renderExpandedRow ? 1 : 0);
+
   return (
     <div
-      className={`rounded-3xl border overflow-hidden transition-shadow ${
+      className={`rounded-3xl border overflow-hidden transition-shadow relative ${
         isGlass ? 'backdrop-blur-md' : ''
       }`}
       style={{
@@ -202,6 +345,117 @@ export function GlobalDataTable<T extends { id: string }>({
 
         {toolbarFilters && (
           <div className="flex flex-wrap items-center gap-2 min-w-0">{toolbarFilters}</div>
+        )}
+
+        {groupByOptions && groupByOptions.length > 0 && (
+          <div className="relative shrink-0">
+            <Layers
+              className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              style={{ color: groupById ? 'var(--brand-accent)' : 'var(--text-muted)' }}
+            />
+            <select
+              value={groupById}
+              onChange={(e) => {
+                setGroupById(e.target.value);
+                setCollapsedGroups({});
+              }}
+              aria-label="Agrupar filas"
+              className="ui-select h-10 pl-8 pr-7 text-xs font-medium rounded-xl border cursor-pointer"
+              style={{
+                borderColor: groupById ? 'var(--brand-accent)' : 'var(--border-subtle)',
+                backgroundColor: groupById ? 'var(--md3-accent-container)' : 'var(--bg-canvas)',
+                color: groupById ? 'var(--brand-accent)' : 'var(--text-primary)',
+              }}
+            >
+              <option value="">Sin agrupar</option>
+              {groupByOptions.map((g) => (
+                <option key={g.id} value={g.id}>
+                  Agrupar: {g.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {enableColumnPicker && (
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setColPickerOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl text-xs font-medium border cursor-pointer hover:border-[var(--border-strong)] transition-colors"
+              style={{
+                borderColor: colPickerOpen ? 'var(--brand-accent)' : 'var(--border-subtle)',
+                backgroundColor: colPickerOpen ? 'var(--md3-accent-container)' : 'var(--bg-canvas)',
+                color: colPickerOpen ? 'var(--brand-accent)' : 'var(--text-primary)',
+              }}
+            >
+              <Columns3 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Columnas</span>
+              <span
+                className="px-1.5 py-0.2 rounded-full text-[10px] font-semibold tabular-nums"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  color: 'var(--text-muted)',
+                }}
+              >
+                {visibleColumns.length}
+              </span>
+            </button>
+
+            {colPickerOpen && (
+              <>
+                <div className="fixed inset-0 z-30" onClick={() => setColPickerOpen(false)} />
+                <div
+                  className="absolute right-0 mt-2 z-40 w-60 rounded-2xl border p-2 shadow-xl space-y-1"
+                  style={{
+                    borderColor: 'var(--border-subtle)',
+                    backgroundColor: 'var(--bg-surface)',
+                    boxShadow: 'var(--md3-elevation-3)',
+                  }}
+                >
+                  <div className="flex items-center justify-between px-2 py-1">
+                    <span className="text-[11px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+                      Columnas visibles
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setHiddenCols(defaultHiddenKeys)}
+                      className="text-[10.5px] font-semibold cursor-pointer hover:underline"
+                      style={{ color: 'var(--brand-accent)' }}
+                    >
+                      Restaurar
+                    </button>
+                  </div>
+                  <div className="max-h-64 overflow-y-auto space-y-0.5">
+                    {columns.map((c) => {
+                      const visible = c.locked || !hiddenCols.includes(c.key);
+                      return (
+                        <button
+                          key={c.key}
+                          type="button"
+                          disabled={c.locked}
+                          onClick={() => !c.locked && toggleColumn(c.key)}
+                          className="w-full px-2.5 py-1.5 rounded-xl text-xs flex items-center justify-between gap-2 hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <span className="truncate font-medium">{c.label}</span>
+                          <span
+                            className="w-4 h-4 rounded-md border flex items-center justify-center shrink-0"
+                            style={{
+                              borderColor: visible ? 'var(--brand-accent)' : 'var(--border-strong)',
+                              backgroundColor: visible ? 'var(--brand-accent)' : 'transparent',
+                              color: '#FFFFFF',
+                            }}
+                          >
+                            {visible && <Check className="w-3 h-3" />}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
         )}
 
         {showCsv && (
@@ -248,7 +502,25 @@ export function GlobalDataTable<T extends { id: string }>({
                   backgroundColor: isAccentHeader ? 'var(--brand-accent)' : 'transparent',
                 }}
               >
-                {columns.map((col) => (
+                {selectable && (
+                  <th className="w-10 pl-4 pr-1 py-3 align-middle">
+                    <button
+                      type="button"
+                      onClick={toggleAllPage}
+                      aria-label="Seleccionar todos en esta página"
+                      className="w-4 h-4 rounded-md border flex items-center justify-center cursor-pointer transition-colors"
+                      style={{
+                        borderColor: allPageSelected ? 'var(--brand-accent)' : 'var(--border-strong)',
+                        backgroundColor: allPageSelected ? 'var(--brand-accent)' : 'transparent',
+                        color: '#FFFFFF',
+                      }}
+                    >
+                      {allPageSelected && <Check className="w-3 h-3" />}
+                    </button>
+                  </th>
+                )}
+                {renderExpandedRow && <th className="w-9 px-1 py-3" />}
+                {visibleColumns.map((col) => (
                   <th
                     key={col.key}
                     aria-sort={
@@ -260,7 +532,7 @@ export function GlobalDataTable<T extends { id: string }>({
                           : 'none'
                         : undefined
                     }
-                    className={`${isCompact ? 'px-3.5 py-2' : 'px-5 py-3'} text-xs font-medium select-none ${getAlignClass(col)} ${
+                    className={`${isCompact ? 'px-3.5 py-2' : 'px-4 py-3'} text-xs font-medium select-none whitespace-nowrap ${getAlignClass(col)} ${
                       isBordered
                         ? 'border-b border-r last:border-r-0 border-[var(--border-subtle)]'
                         : ''
@@ -288,31 +560,131 @@ export function GlobalDataTable<T extends { id: string }>({
               </tr>
             </thead>
             <tbody>
-              {paged.map((row, idx) => {
-                const isZebra = idx % 2 === 1;
+              {(groupedPage ?? [['', paged]]).map(([groupLabel, groupRows]) => {
+                const isGroupCollapsed = Boolean(groupLabel && collapsedGroups[groupLabel]);
                 return (
-                  <tr
-                    key={row.id}
-                    className={`transition-colors duration-150 hover:bg-[color-mix(in_srgb,var(--brand-accent)_6%,var(--bg-subtle))] ${
-                      isBordered ? 'border-b last:border-b-0 border-[var(--border-subtle)]' : ''
-                    }`}
-                    style={{
-                      backgroundColor: isZebra
-                        ? 'color-mix(in srgb, var(--bg-subtle) 68%, transparent)'
-                        : 'transparent',
-                    }}
-                  >
-                    {columns.map((col) => (
-                      <td
-                        key={col.key}
-                        className={`${cellPad} break-words align-middle ${getAlignClass(col)} ${
-                          isBordered ? 'border-r last:border-r-0 border-[var(--border-subtle)]' : ''
-                        }`}
+                  <Fragment key={groupLabel || 'all'}>
+                    {groupLabel && (
+                      <tr
+                        className="border-y"
+                        style={{
+                          borderColor: 'var(--border-subtle)',
+                          backgroundColor: 'var(--bg-canvas)',
+                        }}
                       >
-                        {renderCell(row, col)}
-                      </td>
-                    ))}
-                  </tr>
+                        <td colSpan={totalColSpan} className="px-4 py-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCollapsedGroups((p) => ({ ...p, [groupLabel]: !p[groupLabel] }))
+                            }
+                            className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer"
+                            style={{ color: 'var(--text-primary)' }}
+                          >
+                            {isGroupCollapsed ? (
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            ) : (
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            )}
+                            <span>{groupLabel}</span>
+                            <span
+                              className="px-2 py-0.5 rounded-full text-[10px] font-semibold tabular-nums"
+                              style={{
+                                backgroundColor: 'var(--md3-accent-container)',
+                                color: 'var(--brand-accent)',
+                              }}
+                            >
+                              {groupRows.length}
+                            </span>
+                          </button>
+                        </td>
+                      </tr>
+                    )}
+                    {!isGroupCollapsed &&
+                      groupRows.map((row, idx) => {
+                        const isZebra = idx % 2 === 1;
+                        const isRowExpanded = Boolean(expandedIds[row.id]);
+                        const isSelected = Boolean(selectedIds[row.id]);
+                        return (
+                          <Fragment key={row.id}>
+                            <tr
+                              className={`transition-colors duration-150 hover:bg-[color-mix(in_srgb,var(--brand-accent)_6%,var(--bg-subtle))] ${
+                                isBordered ? 'border-b border-[var(--border-subtle)]' : ''
+                              }`}
+                              style={{
+                                backgroundColor: isSelected
+                                  ? 'color-mix(in srgb, var(--brand-accent) 9%, var(--bg-surface))'
+                                  : isZebra
+                                    ? 'color-mix(in srgb, var(--bg-subtle) 68%, transparent)'
+                                    : 'transparent',
+                              }}
+                            >
+                              {selectable && (
+                                <td className="w-10 pl-4 pr-1 py-3 align-middle">
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleSelectRow(row.id)}
+                                    aria-label="Seleccionar fila"
+                                    className="w-4 h-4 rounded-md border flex items-center justify-center cursor-pointer transition-colors"
+                                    style={{
+                                      borderColor: isSelected
+                                        ? 'var(--brand-accent)'
+                                        : 'var(--border-strong)',
+                                      backgroundColor: isSelected
+                                        ? 'var(--brand-accent)'
+                                        : 'transparent',
+                                      color: '#FFFFFF',
+                                    }}
+                                  >
+                                    {isSelected && <Check className="w-3 h-3" />}
+                                  </button>
+                                </td>
+                              )}
+                              {renderExpandedRow && (
+                                <td className="w-9 px-1 py-3 align-middle">
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleRowExpand(row.id)}
+                                    aria-label={isRowExpanded ? 'Contraer detalles' : 'Expandir detalles'}
+                                    className="w-7 h-7 rounded-full inline-flex items-center justify-center cursor-pointer hover:bg-[var(--bg-subtle)] transition-colors"
+                                    style={{
+                                      color: isRowExpanded
+                                        ? 'var(--brand-accent)'
+                                        : 'var(--text-muted)',
+                                    }}
+                                  >
+                                    {isRowExpanded ? (
+                                      <ChevronDown className="w-4 h-4" />
+                                    ) : (
+                                      <ChevronRight className="w-4 h-4" />
+                                    )}
+                                  </button>
+                                </td>
+                              )}
+                              {visibleColumns.map((col) => (
+                                <td
+                                  key={col.key}
+                                  className={`${cellPad} break-words align-middle ${getAlignClass(col)} ${
+                                    isBordered
+                                      ? 'border-r last:border-r-0 border-[var(--border-subtle)]'
+                                      : ''
+                                  }`}
+                                >
+                                  {renderCell(row, col)}
+                                </td>
+                              ))}
+                            </tr>
+                            {renderExpandedRow && isRowExpanded && (
+                              <tr style={{ backgroundColor: 'var(--bg-canvas)' }}>
+                                <td colSpan={totalColSpan} className="px-5 py-4 border-y" style={{ borderColor: 'var(--border-subtle)' }}>
+                                  {renderExpandedRow(row)}
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        );
+                      })}
+                  </Fragment>
                 );
               })}
             </tbody>
@@ -471,16 +843,80 @@ export function GlobalDataTable<T extends { id: string }>({
         )}
       </div>
 
+      {/* Summary Footer (e.g. totals, active counts) */}
+      {summaryFooter && !loading && filtered.length > 0 && (
+        <div
+          className="px-5 py-2.5 border-t text-xs flex flex-wrap items-center justify-between gap-2"
+          style={{
+            borderColor: 'var(--border-subtle)',
+            backgroundColor: 'var(--bg-canvas)',
+            color: 'var(--text-muted)',
+          }}
+        >
+          {summaryFooter(filtered)}
+        </div>
+      )}
+
+      {/* Floating Bulk Actions Pill Bar */}
+      {selectable && selectedRows.length > 0 && renderBulkActions && (
+        <div
+          className="px-4 py-2.5 border-t flex flex-wrap items-center justify-between gap-2.5"
+          style={{
+            borderColor: 'color-mix(in srgb, var(--brand-accent) 28%, var(--border-subtle))',
+            backgroundColor: 'var(--md3-accent-container)',
+          }}
+        >
+          <div className="flex items-center gap-2 text-xs font-semibold" style={{ color: 'var(--brand-accent)' }}>
+            <span>{selectedRows.length} seleccionado{selectedRows.length === 1 ? '' : 's'}</span>
+            <button
+              type="button"
+              onClick={clearSelection}
+              className="w-5 h-5 rounded-full inline-flex items-center justify-center hover:bg-black/10 cursor-pointer"
+              title="Limpiar selección"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {renderBulkActions(selectedRows, clearSelection)}
+          </div>
+        </div>
+      )}
+
       {/* Modern Numbered Pagination Footer */}
       <div
         className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-t text-xs"
         style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
       >
-        <span className="tabular-nums">
-          {filtered.length === 0
-            ? 'Mostrando 0 de 0'
-            : `Mostrando ${rangeStart}–${rangeEnd} de ${filtered.length}`}
-        </span>
+        <div className="flex items-center gap-3">
+          <span className="tabular-nums">
+            {filtered.length === 0
+              ? 'Mostrando 0 de 0'
+              : `Mostrando ${rangeStart}–${rangeEnd} de ${filtered.length}`}
+          </span>
+          {pageSizeOptions && pageSizeOptions.length > 0 && (
+            <select
+              value={pageSize}
+              onChange={(e) => {
+                setPageSize(Number(e.target.value));
+                setPage(1);
+              }}
+              aria-label="Filas por página"
+              className="ui-select h-7 px-2 text-[11px] rounded-lg border cursor-pointer"
+              style={{
+                borderColor: 'var(--border-subtle)',
+                backgroundColor: 'var(--bg-canvas)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              {pageSizeOptions.map((n) => (
+                <option key={n} value={n}>
+                  {n} / pág
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
 
         <div className="flex items-center gap-1">
           <button
