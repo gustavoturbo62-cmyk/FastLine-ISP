@@ -527,17 +527,19 @@ export function BackpackPage() {
           </div>
         ) : (
           <>
-            {/* KPI Strip — 4 modern MD3 horizontal informative cards */}
-            <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {/* KPI Strip — 4 clickable MD3 filter cards */}
+            <section className="grid grid-cols-2 lg:grid-cols-4 gap-3" role="tablist" aria-label="Filtrar por tipo">
               {[
                 {
+                  id: 'ALL' as const,
                   label: 'Total ítems',
                   value: String(activeBackpack?.totalItems ?? 0),
-                  color: 'var(--text-primary)',
-                  bg: 'var(--bg-subtle)',
+                  color: 'var(--brand-primary)',
+                  bg: 'var(--md3-accent-container)',
                   icon: Package,
                 },
                 {
+                  id: 'SIMPLE' as const,
                   label: 'Simple',
                   value: String(activeBackpack?.countsByType?.SIMPLE ?? 0),
                   color: 'var(--brand-accent)',
@@ -545,6 +547,7 @@ export function BackpackPage() {
                   icon: Box,
                 },
                 {
+                  id: 'BULK' as const,
                   label: 'A Granel',
                   value: String(activeBackpack?.countsByType?.BULK ?? 0),
                   color: '#7c3aed',
@@ -552,6 +555,7 @@ export function BackpackPage() {
                   icon: Layers,
                 },
                 {
+                  id: 'EPP' as const,
                   label: 'EPP / Seg.',
                   value: String(activeBackpack?.countsByType?.EPP ?? 0),
                   color: '#d97706',
@@ -560,19 +564,29 @@ export function BackpackPage() {
                 },
               ].map((kpi) => {
                 const KpiIcon = kpi.icon;
+                const active = typeFilter === kpi.id;
                 return (
-                  <div
-                    key={kpi.label}
-                    className="rounded-[24px] border p-4 flex items-center gap-3.5 transition-shadow"
+                  <button
+                    key={kpi.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setTypeFilter(kpi.id)}
+                    className="rounded-[24px] border p-4 flex items-center gap-3.5 text-left cursor-pointer transition-all active:scale-[0.98]"
                     style={{
-                      borderColor: 'var(--border-subtle)',
-                      backgroundColor: 'var(--bg-surface)',
-                      boxShadow: 'var(--shadow-xs)',
+                      borderColor: active ? kpi.color : 'var(--border-subtle)',
+                      backgroundColor: active ? kpi.bg : 'var(--bg-surface)',
+                      boxShadow: active
+                        ? `0 0 0 1px ${kpi.color}, var(--shadow-sm)`
+                        : 'var(--shadow-xs)',
                     }}
                   >
                     <span
-                      className="w-11 h-11 rounded-2xl inline-flex items-center justify-center shrink-0"
-                      style={{ backgroundColor: kpi.bg, color: kpi.color }}
+                      className="w-11 h-11 rounded-2xl inline-flex items-center justify-center shrink-0 transition-colors"
+                      style={{
+                        backgroundColor: active ? kpi.color : kpi.bg,
+                        color: active ? '#ffffff' : kpi.color,
+                      }}
                     >
                       <KpiIcon className="w-5 h-5" />
                     </span>
@@ -587,68 +601,30 @@ export function BackpackPage() {
                         {kpi.value}
                       </div>
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </section>
 
-        {/* Filter Chips + Item Search */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {(
-              [
-                { id: 'ALL', label: `Todos (${activeBackpack?.totalItems ?? 0})` },
-                { id: 'SIMPLE', label: `Simple (${activeBackpack?.countsByType?.SIMPLE ?? 0})` },
-                { id: 'BULK', label: `A Granel (${activeBackpack?.countsByType?.BULK ?? 0})` },
-                { id: 'EPP', label: `EPP / Seg. (${activeBackpack?.countsByType?.EPP ?? 0})` },
-              ] as const
-            ).map((chip) => {
-              const active = typeFilter === chip.id;
-              return (
-                <button
-                  key={chip.id}
-                  type="button"
-                  onClick={() => setTypeFilter(chip.id)}
-                  className="h-9 px-4 rounded-full text-xs font-semibold border cursor-pointer transition-all active:scale-[0.98]"
-                  style={
-                    active
-                      ? {
-                          backgroundColor: 'var(--brand-primary)',
-                          borderColor: 'var(--brand-primary)',
-                          color: 'var(--brand-primary-foreground)',
-                        }
-                      : {
-                          backgroundColor: 'var(--bg-surface)',
-                          borderColor: 'var(--border-subtle)',
-                          color: 'var(--text-primary)',
-                        }
-                  }
-                >
-                  {chip.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="relative md:w-72 shrink-0">
-            <Search
-              className="w-3.5 h-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-              style={{ color: 'var(--text-muted)' }}
-            />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar material, SKU o serie..."
-              className="w-full h-9 pl-9 pr-3 rounded-full border text-xs outline-none transition-colors focus:border-[var(--brand-primary)]"
-              style={{
-                borderColor: 'var(--border-subtle)',
-                backgroundColor: 'var(--bg-surface)',
-                color: 'var(--text-primary)',
-              }}
-            />
-          </div>
-        </div>
+            {/* Full-width Item Search */}
+            <div className="relative">
+              <Search
+                className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"
+                style={{ color: 'var(--text-muted)' }}
+              />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar material, SKU o serie en esta mochila..."
+                className="w-full h-11 pl-11 pr-4 rounded-full border text-sm outline-none transition-colors focus:border-[var(--brand-primary)]"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  backgroundColor: 'var(--bg-surface)',
+                  color: 'var(--text-primary)',
+                }}
+              />
+            </div>
 
         {/* Grouped Items Content */}
         {loading ? (
