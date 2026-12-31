@@ -29,6 +29,7 @@ import { abortPendingPageRequests, apiFetch } from '../lib/api.js';
 import type { SystemAppearanceConfig } from '@fastline/shared';
 import { CommandPalette } from './CommandPalette.js';
 import { TenantSwitcher } from './TenantSwitcher.js';
+import { MobileAjaxSearchDock } from './MobileAjaxSearchDock.js';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Resumen', icon: LayoutDashboard, end: true },
@@ -540,67 +541,108 @@ export function AdminShell({ children }: { children: ReactNode }) {
         <main
           key={activeTenantId ?? 'default'}
           id="admin-main-content"
-          className="flex-1 w-full min-w-0 px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-8"
+          className="flex-1 w-full min-w-0 px-4 py-5 pb-40 sm:px-6 sm:py-6 md:pb-8 lg:px-8 lg:py-8"
         >
           {children}
         </main>
       </div>
 
-      {/* Mobile Split Floating Capsule Navbar + Detached Menu FAB (Material Design 3 Expressive) */}
-      <div
-        className="md:hidden fixed left-0 right-0 z-40 px-3 flex items-center justify-center gap-2.5 pointer-events-none"
+      {/* Mobile Collapsible Upward AJAX Search Dock */}
+      <MobileAjaxSearchDock navItems={NAV_ITEMS} />
+
+      {/* Mobile Fixed Full-Width Bottom Navbar with Raised Center Button (Material Design 3) */}
+      <nav
+        aria-label="Navegación principal móvil"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t"
         style={{
-          bottom: 'max(1rem, env(safe-area-inset-bottom, 0px))',
+          borderColor: 'var(--border-subtle)',
+          backgroundColor: 'var(--bg-surface)',
+          paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+          boxShadow: '0 -6px 24px -10px rgba(15, 23, 42, 0.14)',
         }}
       >
-        {/* Main Floating Pill Dock */}
-        <nav
-          aria-label="Navegación principal móvil"
-          className="pointer-events-auto h-14 px-1.5 rounded-full border flex items-center gap-1 md3-mobile-surface"
-          style={{
-            borderColor: 'var(--border-subtle)',
-          }}
-        >
-          {NAV_ITEMS.slice(0, 5).map((item) => (
+        <div className="h-16 px-2 grid grid-cols-5 items-center max-w-lg mx-auto">
+          {/* Left 2 destinations */}
+          {[NAV_ITEMS[0], NAV_ITEMS[1]].map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
               end={item.end}
               aria-label={item.label}
               title={item.label}
-              className={({ isActive }) =>
-                `w-10 h-10 min-[390px]:w-11 min-[390px]:h-11 rounded-full inline-flex items-center justify-center transition-all duration-150 shrink-0 ${
-                  isActive ? '' : 'opacity-75 hover:opacity-100'
-                }`
-              }
-              style={({ isActive }) =>
-                isActive
-                  ? {
-                      backgroundColor: 'color-mix(in srgb, var(--brand-accent) 16%, transparent)',
-                      color: 'var(--brand-accent)',
-                    }
-                  : { color: 'var(--text-primary)' }
-              }
+              className="flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-2xl transition-all"
+              style={({ isActive }) => ({
+                color: isActive ? 'var(--brand-accent)' : 'var(--text-muted)',
+              })}
             >
-              <item.icon className="w-4 h-4 shrink-0" />
+              {({ isActive }) => (
+                <>
+                  <span
+                    className="w-10 h-7 rounded-full inline-flex items-center justify-center transition-colors"
+                    style={{
+                      backgroundColor: isActive ? 'var(--md3-accent-container)' : 'transparent',
+                    }}
+                  >
+                    <item.icon className="w-[18px] h-[18px] shrink-0" />
+                  </span>
+                  <span className="text-[10px] font-semibold leading-none truncate max-w-[64px]">
+                    {item.label}
+                  </span>
+                </>
+              )}
             </NavLink>
           ))}
-        </nav>
 
-        {/* Detached Separate Menu FAB */}
-        <button
-          type="button"
-          onClick={() => setMobileOpen(true)}
-          aria-label="Abrir menú"
-          className="pointer-events-auto w-14 h-14 rounded-full inline-flex items-center justify-center active:scale-95 transition-all cursor-pointer shrink-0 shadow-lg"
-          style={{
-            backgroundColor: 'var(--brand-primary)',
-            color: 'var(--brand-primary-foreground)',
-          }}
-        >
-          <Menu className="w-5 h-5" />
-        </button>
-      </div>
+          {/* Raised Center Protruding Menu Button */}
+          <div className="flex items-center justify-center">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              aria-label="Abrir menú"
+              className="-mt-6 w-14 h-14 rounded-full inline-flex items-center justify-center active:scale-95 transition-all cursor-pointer shadow-xl"
+              style={{
+                backgroundColor: 'var(--brand-primary)',
+                color: 'var(--brand-primary-foreground)',
+                boxShadow:
+                  '0 10px 24px -6px color-mix(in srgb, var(--brand-primary) 55%, transparent), 0 0 0 4px var(--bg-surface)',
+              }}
+            >
+              <Menu className="w-6 h-6" />
+            </button>
+          </div>
+
+          {/* Right 2 destinations */}
+          {[NAV_ITEMS[4], NAV_ITEMS[9]].map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              aria-label={item.label}
+              title={item.label}
+              className="flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-2xl transition-all"
+              style={({ isActive }) => ({
+                color: isActive ? 'var(--brand-accent)' : 'var(--text-muted)',
+              })}
+            >
+              {({ isActive }) => (
+                <>
+                  <span
+                    className="w-10 h-7 rounded-full inline-flex items-center justify-center transition-colors"
+                    style={{
+                      backgroundColor: isActive ? 'var(--md3-accent-container)' : 'transparent',
+                    }}
+                  >
+                    <item.icon className="w-[18px] h-[18px] shrink-0" />
+                  </span>
+                  <span className="text-[10px] font-semibold leading-none truncate max-w-[64px]">
+                    {item.label}
+                  </span>
+                </>
+              )}
+            </NavLink>
+          ))}
+        </div>
+      </nav>
 
       <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />
     </div>
