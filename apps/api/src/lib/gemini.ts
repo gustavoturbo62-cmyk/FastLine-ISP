@@ -2,7 +2,36 @@ import { prisma } from './prisma.js';
 import { decryptSecret } from './crypto.js';
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
-const FALLBACK_GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
+const FALLBACK_GEMINI_MODELS = [
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
+  'gemini-2.0-flash',
+  'gemini-2.0-flash-lite',
+];
+
+async function discoverAvailableFlashModels(apiKey: string): Promise<string[]> {
+  try {
+    const resp = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`,
+      { signal: AbortSignal.timeout(8_000) },
+    );
+    if (!resp.ok) return [];
+    const json = (await resp.json().catch(() => null)) as {
+      models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
+    } | null;
+    const valid = (json?.models ?? [])
+      .filter((m) => m.name && (m.supportedGenerationMethods ?? []).includes('generateContent'))
+      .map((m) => m.name!.replace(/^models\//i, ''))
+      .filter((name) => /gemini/i.test(name) && !/embedding|imagen|veo|tts|audio|live|aqa/i.test(name));
+    // Prefer flash models first
+    return [
+      ...valid.filter((n) => /flash/i.test(n)),
+      ...valid.filter((n) => !/flash/i.test(n)),
+    ].slice(0, 6);
+  } catch {
+    return [];
+  }
+}
 
 export async function findGeminiConnection() {
   const bySlug = await prisma.apiConnection.findUnique({
@@ -139,10 +168,11 @@ export async function generateGeminiReply(params: {
 
   const candidateModels = [...new Set([primaryModel, ...FALLBACK_GEMINI_MODELS])];
   const temperature = params.temperature ?? 0.4;
+  let primaryError = '';
   let lastError = 'Error conectando con Gemini API.';
 
-  try {
-    for (const model of candidateModels) {
+  const tryModelList = async (models: string[]) => {
+    for (const model of models) {
       const firstTry = await callGeminiOnce({
         apiKey,
         model,
@@ -152,7 +182,8 @@ export async function generateGeminiReply(params: {
         disableThinking: true,
       });
       if (firstTry.ok) return firstTry;
-      lastError = firstTry.error;
+      if (!primaryError) primaryError = `[${model}] ${firstTry.error}`;
+      lastError = `[${model}] ${firstTry.error}`;
 
       // Retry same model without thinkingConfig if Gemini rejected that field
       if (firstTry.status === 400 && /thinking/i.test(firstTry.error)) {
@@ -165,7 +196,7 @@ export async function generateGeminiReply(params: {
           disableThinking: false,
         });
         if (retryNoThinking.ok) return retryNoThinking;
-        lastError = retryNoThinking.error;
+        lastError = `[${model}] ${retryNoThinking.error}`;
       }
 
       // Stop retrying other models if API key is invalid or unauthorized
@@ -174,11 +205,27 @@ export async function generateGeminiReply(params: {
         firstTry.status === 403 ||
         /api key not valid|invalid api key/i.test(firstTry.error)
       ) {
-        break;
+        return { ok: false as const, error: primaryError || lastError, stop: true };
       }
     }
+    return { ok: false as const, error: primaryError || lastError, stop: false };
+  };
 
-    return { ok: false, error: lastError };
+  try {
+    const firstPass = await tryModelList(candidateModels);
+    if (firstPass.ok) return firstPass;
+    if (firstPass.stop) return { ok: false, error: firstPass.error };
+
+    // Auto-discover active models from Google ListModels API
+    const discovered = (await discoverAvailableFlashModels(apiKey)).filter(
+      (m) => !candidateModels.includes(m),
+    );
+    if (discovered.length > 0) {
+      const secondPass = await tryModelList(discovered);
+      if (secondPass.ok) return secondPass;
+    }
+
+    return { ok: false, error: primaryError || lastError };
   } catch (err) {
     return {
       ok: false,
