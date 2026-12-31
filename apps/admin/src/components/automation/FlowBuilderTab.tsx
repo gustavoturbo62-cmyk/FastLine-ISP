@@ -1299,6 +1299,121 @@ export function FlowBuilderTab({
               />
             </div>
 
+            {/* Optional Header Image for buttons, list and CTA blocks */}
+            {(editingNode.type === 'buttons' ||
+              editingNode.type === 'list' ||
+              editingNode.type === 'cta') && (
+              <div
+                className="rounded-2xl border p-3 space-y-2.5"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  backgroundColor: 'var(--bg-canvas)',
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold">Imagen de encabezado (opcional)</span>
+                  {editingNode.headerImageUrl && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateNode(editingNode.id, {
+                          headerImageUrl: undefined,
+                          headerImageName: undefined,
+                        })
+                      }
+                      className="text-[11px] font-semibold cursor-pointer hover:underline"
+                      style={{ color: 'var(--brand-danger)' }}
+                    >
+                      Quitar imagen
+                    </button>
+                  )}
+                </div>
+
+                {editingNode.headerImageUrl && (
+                  <div
+                    className="relative rounded-xl overflow-hidden border max-h-40 flex items-center justify-center"
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      backgroundColor: 'var(--bg-surface)',
+                    }}
+                  >
+                    <img
+                      src={editingNode.headerImageUrl}
+                      alt={editingNode.headerImageName || 'Vista previa'}
+                      className="w-full max-h-40 object-contain"
+                    />
+                  </div>
+                )}
+
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <label
+                    className="h-9 px-3.5 rounded-full border text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 hover:border-[var(--brand-accent)]"
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      backgroundColor: 'var(--bg-surface)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        if (file.size > 2 * 1024 * 1024) {
+                          window.alert('La imagen no debe superar los 2 MB.');
+                          return;
+                        }
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          if (typeof reader.result === 'string') {
+                            updateNode(editingNode.id, {
+                              headerImageUrl: reader.result,
+                              headerImageName: file.name,
+                            });
+                          }
+                        };
+                        reader.readAsDataURL(file);
+                      }}
+                    />
+                    Subir imagen
+                  </label>
+                  <input
+                    type="url"
+                    value={
+                      editingNode.headerImageUrl?.startsWith('data:')
+                        ? ''
+                        : (editingNode.headerImageUrl ?? '')
+                    }
+                    onChange={(e) =>
+                      updateNode(editingNode.id, {
+                        headerImageUrl: e.target.value.trim() || undefined,
+                        headerImageName: e.target.value.trim() ? 'imagen.jpg' : undefined,
+                      })
+                    }
+                    placeholder="O pega una URL pública https://..."
+                    className="flex-1 h-9 rounded-full border px-3.5 text-xs outline-none min-w-0"
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      backgroundColor: 'var(--bg-surface)',
+                    }}
+                  />
+                </div>
+
+                <p className="text-[10.5px] leading-snug" style={{ color: 'var(--text-muted)' }}>
+                  Se enviará la imagen junto con el mensaje y{' '}
+                  {editingNode.type === 'buttons'
+                    ? 'los botones interactivos'
+                    : editingNode.type === 'list'
+                      ? 'la lista desplegable'
+                      : 'el botón de enlace'}
+                  . (Máx. 2 MB si subes archivo.)
+                </p>
+              </div>
+            )}
+
             {/* KEYWORD Node Fields */}
             {editingNode.type === 'keyword' && (
               <div className="space-y-2">

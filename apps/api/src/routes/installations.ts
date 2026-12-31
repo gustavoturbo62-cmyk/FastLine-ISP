@@ -9,7 +9,8 @@ import {
   type InstallationStatus,
 } from '@fastline/shared';
 import { prisma } from '../lib/prisma.js';
-import { sendOctuviaMessage } from '../lib/octuvia.js';
+import { sendOctuviaMessageDetailed } from '../lib/octuvia.js';
+import { saveMessageMetadata } from '../lib/messageMeta.js';
 import { broadcastRealtimeEvent } from '../lib/realtime.js';
 import { saveMediaDataUrl } from '../lib/storage.js';
 import { requireAuth, requirePermission } from '../middlewares/auth.js';
@@ -665,15 +666,31 @@ installationsRouter.post(
       payload: { ...msg, reactions: {} },
     });
 
-    const octuviaResult = await sendOctuviaMessage({
+    const octuviaResult = await sendOctuviaMessageDetailed({
       to: phone,
       body: rawBody,
       messageType: 'TEXT',
       conversationId: conv.id,
     });
 
+    const deliveryMeta = {
+      delivery: octuviaResult.ok
+        ? { status: 'queued', octuviaMessageId: octuviaResult.octuviaMessageId ?? null }
+        : { status: 'failed', error: octuviaResult.error ?? 'Octuvia rechazó el envío.' },
+    };
+    await saveMessageMetadata(msg.id, deliveryMeta);
+    broadcastRealtimeEvent({
+      type: 'message.updated',
+      tenantId: conv.tenantId,
+      payload: { ...msg, reactions: {}, metadata: deliveryMeta },
+    });
+
+    if (!octuviaResult.ok) {
+      console.error('[installations] Octuvia notify-whatsapp failed:', octuviaResult.error);
+    }
+
     return sendOk(res, {
-      sent: true,
+      sent: octuviaResult.ok,
       conversationId: conv.id,
       messageId: msg.id,
       octuvia: octuviaResult,

@@ -26,6 +26,7 @@ import { techniciansRouter } from './routes/technicians.js';
 import { receiptsRouter } from './routes/receipts.js';
 import { hrPublicRouter, hrRouter } from './routes/hr.js';
 import { dashboardRouter } from './routes/dashboard.js';
+import { reportsRouter } from './routes/reports.js';
 import { inventoryRouter } from './routes/inventory.js';
 import { inventoryRequestsRouter } from './routes/inventoryRequests.js';
 import { networkRouter } from './routes/network.js';
@@ -178,6 +179,7 @@ export function createApp() {
   app.use('/admin/api/v1', receiptsRouter);
   app.use('/admin/api/v1', hrRouter);
   app.use('/admin/api/v1/dashboard', dashboardRouter);
+  app.use('/admin/api/v1/reports', reportsRouter);
 
   // Forward rejected async route promises to the global error handler (Express 4 fix)
   wrapAppAsyncHandlers(app);

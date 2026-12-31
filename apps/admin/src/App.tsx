@@ -26,6 +26,9 @@ const CustomersPage = lazy(() =>
 const ReceiptsPage = lazy(() =>
   import('./pages/ReceiptsPage.js').then((m) => ({ default: m.ReceiptsPage })),
 );
+const ReportsPage = lazy(() =>
+  import('./pages/ReportsPage.js').then((m) => ({ default: m.ReportsPage })),
+);
 const ServicesPage = lazy(() =>
   import('./pages/ServicesPage.js').then((m) => ({ default: m.ServicesPage })),
 );
@@ -221,6 +224,7 @@ function AppRoutes() {
                   <Route path="/" element={<DashboardPage />} />
                 <Route path="/customers" element={<CustomersPage />} />
                 <Route path="/receipts" element={<ReceiptsPage />} />
+                <Route path="/reports" element={<ReportsPage />} />
                 <Route path="/services" element={<ServicesPage />} />
                 <Route path="/installations" element={<InstallationsPage />} />
                 <Route path="/inventory" element={<InventoryPage />} />

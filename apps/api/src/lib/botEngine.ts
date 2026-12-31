@@ -34,6 +34,8 @@ interface FlowNodeItem {
   templateName?: string;
   ctaLabel?: string;
   ctaUrl?: string;
+  headerImageUrl?: string;
+  headerImageName?: string;
   inputKind?: 'text' | 'number' | 'dni' | 'location' | 'media';
   variableName?: string;
   validationError?: string;
@@ -216,6 +218,8 @@ async function emitBotReply(params: {
   listOptions?: Array<{ id: string; title: string; description?: string }>;
   cta?: { label: string; url: string } | null;
   template?: { id: string; body_parameters?: string[] } | null;
+  headerImageUrl?: string | null;
+  headerImageName?: string | null;
 }) {
   const displayLines = [params.body];
   if (params.buttons && params.buttons.length > 0 && params.buttons.length > 3) {
@@ -251,6 +255,7 @@ async function emitBotReply(params: {
       : undefined;
 
   let savedMsgId: string | null = null;
+  const headerImg = params.headerImageUrl?.trim() || null;
   try {
     const msg = await prisma.message.create({
       data: {
@@ -259,6 +264,9 @@ async function emitBotReply(params: {
         senderUserId: null,
         senderName: params.botName,
         body: savedBody || `[Plantilla: ${params.template?.id}]`,
+        messageType: headerImg ? 'IMAGE' : 'TEXT',
+        mediaUrl: headerImg,
+        mediaName: headerImg ? params.headerImageName?.trim() || 'imagen.jpg' : null,
         isRead: true,
       },
     });
@@ -294,6 +302,22 @@ async function emitBotReply(params: {
   }
 
   if (params.contactPhone || params.octuviaConversationId) {
+    // Send optional header image first so Octuvia delivers image + interactive buttons/list reliably
+    if (headerImg) {
+      const imgRes = await sendOctuviaMessageDetailed({
+        to: params.contactPhone || '',
+        body: '',
+        messageType: 'IMAGE',
+        mediaUrl: headerImg,
+        mediaName: params.headerImageName?.trim() || 'imagen.jpg',
+        octuviaConversationId: params.octuviaConversationId ?? null,
+        conversationId: params.conversationId,
+      });
+      if (!imgRes.ok) {
+        console.error('[botEngine] Octuvia rejected header image:', imgRes.error);
+      }
+    }
+
     const result = await sendOctuviaMessageDetailed({
       to: params.contactPhone || '',
       body: params.body,
@@ -521,6 +545,8 @@ export async function processInboundBotMessage(input: {
           body: bodyText || 'Elige una opción:',
           buttons: node.type === 'buttons' ? mapped : undefined,
           listOptions: node.type === 'list' ? mapped : undefined,
+          headerImageUrl: node.headerImageUrl ?? null,
+          headerImageName: node.headerImageName ?? null,
         });
         state.waitingNodeId = node.id;
         sessions.set(input.conversationId, state);
@@ -539,6 +565,8 @@ export async function processInboundBotMessage(input: {
             node.ctaUrl && node.ctaUrl.startsWith('http')
               ? { label: node.ctaLabel || 'Abrir enlace', url: node.ctaUrl }
               : null,
+          headerImageUrl: node.headerImageUrl ?? null,
+          headerImageName: node.headerImageName ?? null,
         });
         state.waitingNodeId = null;
         if (node.nextNodeId) {

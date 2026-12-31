@@ -8,6 +8,7 @@ import {
   Building2,
   CalendarDays,
   Check,
+  ChevronDown,
   ChevronRight,
   ClipboardCheck,
   Clock,
@@ -161,7 +162,9 @@ function formatPrice(cents?: number | null, currency?: string | null) {
 
 export function TechnicianAppPage() {
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const { user, logout, switchTenant } = useAuth();
+  const [tenantMenuOpen, setTenantMenuOpen] = useState(false);
+  const [switchingTenantId, setSwitchingTenantId] = useState<string | null>(null);
   const { confirm } = useConfirm();
   const { showToast } = useToast();
   const { company, isDark, toggleTheme } = useSystemConfig();
@@ -365,13 +368,21 @@ export function TechnicianAppPage() {
         },
       );
       if (res.ok) {
-        showToast({
-          variant: 'success',
-          title: 'Mensaje enviado por WhatsApp',
-          description: res.data.octuvia?.ok === false
-            ? 'Guardado en Mensajes (Octuvia no está activo o respondió error).'
-            : 'Despachado correctamente vía Octuvia.',
-        });
+        if (res.data.octuvia?.ok) {
+          showToast({
+            variant: 'success',
+            title: 'Enviado por WhatsApp',
+            description: 'El mensaje llegó a la cola de Octuvia para entrega al cliente.',
+          });
+        } else {
+          showToast({
+            variant: 'error',
+            title: 'Guardado en Mensajes, pero Octuvia falló',
+            description:
+              res.data.octuvia?.error ||
+              'Verifica la conexión de Octuvia en Configuración → Conexiones API.',
+          });
+        }
         setWaOpen(false);
       } else {
         showToast({ variant: 'error', title: 'No se pudo enviar', description: res.error.message });
@@ -457,57 +468,176 @@ export function TechnicianAppPage() {
           </button>
         </header>
       ) : (
-        <header className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-4 pb-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div
-              className="w-12 h-12 rounded-full flex items-center justify-center text-sm font-bold shrink-0 tracking-tight"
-              style={{
-                backgroundColor: 'var(--md3-primary-container)',
-                color: 'var(--md3-on-primary-container)',
-              }}
-            >
-              {getInitials(user?.fullName)}
-            </div>
-            <div className="min-w-0">
-              <div className="text-[17px] font-semibold tracking-tight truncate leading-tight">
-                Hola, {firstName}
-              </div>
+        <header className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-4 pb-3 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
               <div
-                className="flex items-center gap-1 text-xs truncate mt-0.5"
-                style={{ color: 'var(--text-muted)' }}
+                className="w-11 h-11 rounded-2xl flex items-center justify-center text-sm font-bold shrink-0 tracking-tight"
+                style={{
+                  backgroundColor: 'var(--md3-primary-container)',
+                  color: 'var(--md3-on-primary-container)',
+                }}
               >
-                <MapPin className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{company.tradeName} · Técnico</span>
+                {getInitials(user?.fullName)}
               </div>
+              <div className="min-w-0">
+                <div className="text-[17px] font-semibold tracking-tight truncate leading-tight">
+                  Hola, {firstName}
+                </div>
+                <div
+                  className="flex items-center gap-1 text-xs truncate mt-0.5"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  <MapPin className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    {user?.activeTenant?.name ?? company.tradeName} · Técnico
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void loadInstallations()}
+                aria-label="Actualizar actas"
+                className="w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-all active:scale-95"
+                style={{
+                  backgroundColor: 'var(--md3-surface-high)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <RefreshCw className={`w-[17px] h-[17px] ${loading ? 'animate-spin' : ''}`} />
+              </button>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-label={isDark ? 'Modo claro' : 'Modo oscuro'}
+                className="w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-all active:scale-95"
+                style={{
+                  backgroundColor: 'var(--md3-surface-high)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                {isDark ? <Sun className="w-[17px] h-[17px]" /> : <Moon className="w-[17px] h-[17px]" />}
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => void loadInstallations()}
-              aria-label="Actualizar actas"
-              className="w-11 h-11 rounded-full flex items-center justify-center cursor-pointer transition-all active:scale-95"
+          {/* Multi-tenant switcher card when technician is assigned to 2+ companies */}
+          {user && user.tenants.length > 1 && (
+            <div
+              className="rounded-2xl border overflow-hidden transition-all"
               style={{
-                backgroundColor: 'var(--md3-surface-high)',
-                color: 'var(--text-primary)',
+                backgroundColor: 'var(--md3-surface-low)',
+                borderColor: tenantMenuOpen
+                  ? 'var(--brand-accent)'
+                  : 'var(--md3-outline-variant)',
+                boxShadow: 'var(--md3-elevation-1)',
               }}
             >
-              <RefreshCw className={`w-[18px] h-[18px] ${loading ? 'animate-spin' : ''}`} />
-            </button>
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={isDark ? 'Modo claro' : 'Modo oscuro'}
-              className="w-11 h-11 rounded-full flex items-center justify-center cursor-pointer transition-all active:scale-95"
-              style={{
-                backgroundColor: 'var(--md3-surface-high)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              {isDark ? <Sun className="w-[18px] h-[18px]" /> : <Moon className="w-[18px] h-[18px]" />}
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => setTenantMenuOpen((prev) => !prev)}
+                className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer text-left"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                    style={{
+                      background: 'linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)',
+                      color: '#ffffff',
+                    }}
+                  >
+                    <Building2 className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div
+                      className="text-[10.5px] font-medium leading-tight"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      Empresa activa ({user.tenants.length} asignadas)
+                    </div>
+                    <div className="text-xs font-bold truncate leading-snug">
+                      {user.activeTenant?.name ?? company.tradeName}
+                    </div>
+                  </div>
+                </div>
+                <span
+                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold shrink-0"
+                  style={{
+                    backgroundColor: 'var(--md3-primary-container)',
+                    color: 'var(--md3-on-primary-container)',
+                  }}
+                >
+                  Cambiar
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                      tenantMenuOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </span>
+              </button>
+
+              {tenantMenuOpen && (
+                <div
+                  className="border-t px-2 py-2 space-y-1"
+                  style={{
+                    borderColor: 'var(--md3-outline-variant)',
+                    backgroundColor: 'var(--bg-canvas)',
+                  }}
+                >
+                  {user.tenants.map((t) => {
+                    const isActive = t.id === user.activeTenant?.id;
+                    const isSwitching = switchingTenantId === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        disabled={Boolean(switchingTenantId)}
+                        onClick={async () => {
+                          if (isActive) {
+                            setTenantMenuOpen(false);
+                            return;
+                          }
+                          setSwitchingTenantId(t.id);
+                          try {
+                            await switchTenant(t.id);
+                            setTenantMenuOpen(false);
+                            void loadInstallations();
+                          } finally {
+                            setSwitchingTenantId(null);
+                          }
+                        }}
+                        className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left cursor-pointer transition-colors disabled:opacity-60"
+                        style={{
+                          backgroundColor: isActive
+                            ? 'color-mix(in srgb, var(--brand-accent) 12%, transparent)'
+                            : 'transparent',
+                          color: isActive ? 'var(--brand-accent)' : 'var(--text-primary)',
+                        }}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold truncate">{t.name}</div>
+                          <div
+                            className="text-[10px] truncate uppercase"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            {t.roleSlug} · Plan {t.planCode}
+                          </div>
+                        </div>
+                        {isSwitching ? (
+                          <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                        ) : isActive ? (
+                          <Check className="w-4 h-4 shrink-0" />
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </header>
       )}
 
@@ -528,143 +658,154 @@ export function TechnicianAppPage() {
           />
         ) : activeTab === 'home' ? (
           <>
-            {/* MD3 KPI Bento Row */}
-            <section className="grid grid-cols-2 gap-3.5">
-              {/* Surface Container Low card with labeled vertical progress capsules */}
+            {/* Modern KPI Bento Row */}
+            <section className="grid grid-cols-2 gap-3">
+              {/* Redesigned Resumen card with segmented horizontal progress & compact metric rows */}
               <div
-                className="rounded-[28px] border p-4 sm:p-5 flex flex-col justify-between gap-4 min-w-0"
+                className="rounded-3xl border p-4 flex flex-col justify-between gap-3 min-w-0"
                 style={{
                   backgroundColor: 'var(--md3-surface-low)',
                   borderColor: 'var(--md3-outline-variant)',
+                  boxShadow: 'var(--md3-elevation-1)',
                 }}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
-                    Resumen
-                  </span>
-                  <span
-                    className="px-2.5 py-0.5 rounded-full text-xs font-bold tabular-nums leading-5"
-                    style={{
-                      backgroundColor: 'var(--md3-secondary-container)',
-                      color: 'var(--md3-on-secondary-container)',
-                    }}
-                  >
-                    {stats.pct}%
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2 items-end">
-                  {[
-                    {
-                      label: 'Pend.',
-                      count: stats.scheduled,
-                      color: 'var(--brand-accent)',
-                    },
-                    {
-                      label: 'Prog.',
-                      count: stats.inProgress,
-                      color: '#d97706',
-                    },
-                    {
-                      label: 'Listo',
-                      count: stats.completed,
-                      color: '#059669',
-                    },
-                  ].map((b) => {
-                    const h =
-                      stats.total > 0 ? Math.max(18, Math.round((b.count / stats.total) * 100)) : 14;
-                    return (
-                      <div key={b.label} className="flex flex-col items-center gap-1.5 min-w-0">
-                        <div
-                          className="w-7 rounded-full overflow-hidden flex items-end"
-                          style={{ height: '44px', backgroundColor: 'var(--md3-surface-high)' }}
-                        >
-                          <div
-                            className="w-full rounded-full transition-all duration-300"
-                            style={{ height: `${h}%`, backgroundColor: b.color }}
-                          />
-                        </div>
-                        <div className="flex flex-col items-center leading-tight">
-                          <span
-                            className="text-xs font-bold tabular-nums"
-                            style={{ color: 'var(--text-primary)' }}
-                          >
-                            {b.count}
-                          </span>
-                          <span
-                            className="text-[10px] truncate"
-                            style={{ color: 'var(--text-muted)' }}
-                          >
-                            {b.label}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* MD3 Primary Container hero card with progress ring */}
-              <div
-                className="rounded-[28px] p-4 sm:p-5 flex flex-col justify-between gap-3 min-w-0"
-                style={{
-                  backgroundColor: 'var(--md3-primary-container)',
-                  color: 'var(--md3-on-primary-container)',
-                }}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-xs font-medium opacity-80">
-                      {stats.total > 0 ? 'Pendientes' : 'Sin asignar'}
-                    </div>
-                    <div className="text-3xl font-bold tabular-nums mt-1 leading-none tracking-tight">
-                      {stats.total > 0 ? stats.scheduled + stats.inProgress : stats.unassigned}
-                    </div>
-                  </div>
-                  <div className="relative shrink-0 w-[52px] h-[52px] flex items-center justify-center">
-                    <svg width="52" height="52" viewBox="0 0 56 56" className="-rotate-90">
-                      <circle
-                        cx="28"
-                        cy="28"
-                        r={ringRadius}
-                        fill="none"
-                        stroke="color-mix(in srgb, var(--md3-on-primary-container) 18%, transparent)"
-                        strokeWidth="5.5"
-                      />
-                      <circle
-                        cx="28"
-                        cy="28"
-                        r={ringRadius}
-                        fill="none"
-                        stroke="var(--md3-on-primary-container)"
-                        strokeWidth="5.5"
-                        strokeLinecap="round"
-                        strokeDasharray={ringCircumference}
-                        strokeDashoffset={ringOffset}
-                      />
-                    </svg>
-                    <span className="absolute text-[10px] font-bold tabular-nums">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
+                      Resumen
+                    </span>
+                    <span
+                      className="px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums"
+                      style={{
+                        backgroundColor: 'color-mix(in srgb, #10b981 15%, transparent)',
+                        color: '#059669',
+                      }}
+                    >
                       {stats.pct}%
                     </span>
                   </div>
+
+                  {/* Thin horizontal multi-segment progress bar */}
+                  <div
+                    className="h-2 w-full rounded-full overflow-hidden flex gap-0.5"
+                    style={{ backgroundColor: 'var(--md3-surface-high)' }}
+                  >
+                    {stats.total > 0 && (
+                      <>
+                        {stats.scheduled > 0 && (
+                          <div
+                            className="h-full rounded-full transition-all duration-300"
+                            style={{
+                              width: `${(stats.scheduled / stats.total) * 100}%`,
+                              backgroundColor: '#2563eb',
+                            }}
+                          />
+                        )}
+                        {stats.inProgress > 0 && (
+                          <div
+                            className="h-full rounded-full transition-all duration-300"
+                            style={{
+                              width: `${(stats.inProgress / stats.total) * 100}%`,
+                              backgroundColor: '#f59e0b',
+                            }}
+                          />
+                        )}
+                        {stats.completed > 0 && (
+                          <div
+                            className="h-full rounded-full transition-all duration-300"
+                            style={{
+                              width: `${(stats.completed / stats.total) * 100}%`,
+                              backgroundColor: '#10b981',
+                            }}
+                          />
+                        )}
+                      </>
+                    )}
+                  </div>
                 </div>
 
-                <div
-                  className="inline-flex items-center gap-1.5 self-start px-2.5 py-1 rounded-full text-[11px] font-semibold max-w-full"
-                  style={{
-                    backgroundColor: 'color-mix(in srgb, var(--md3-on-primary-container) 12%, transparent)',
-                  }}
-                >
+                <div className="space-y-1.5">
+                  {[
+                    { label: 'Pendientes', count: stats.scheduled, color: '#2563eb' },
+                    { label: 'En progreso', count: stats.inProgress, color: '#f59e0b' },
+                    { label: 'Completadas', count: stats.completed, color: '#10b981' },
+                  ].map((row) => (
+                    <div key={row.label} className="flex items-center justify-between gap-2 text-[11px]">
+                      <span
+                        className="inline-flex items-center gap-1.5 truncate"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: row.color }}
+                        />
+                        <span className="truncate">{row.label}</span>
+                      </span>
+                      <span
+                        className="font-bold tabular-nums shrink-0"
+                        style={{ color: 'var(--text-primary)' }}
+                      >
+                        {row.count}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Redesigned vivid Sin asignar / Pendientes hero card */}
+              <button
+                type="button"
+                onClick={() => {
+                  setAssignmentTab(stats.total > 0 ? 'ASSIGNED' : 'UNASSIGNED');
+                  setActiveTab('installations');
+                }}
+                className="group relative rounded-3xl p-4 flex flex-col justify-between gap-3 text-left text-white overflow-hidden cursor-pointer transition-all active:scale-[0.98] min-w-0"
+                style={{
+                  background:
+                    stats.total > 0
+                      ? 'linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)'
+                      : stats.unassigned > 0
+                        ? 'linear-gradient(135deg, #d97706 0%, #f59e0b 100%)'
+                        : 'linear-gradient(135deg, #0f172a 0%, #334155 100%)',
+                  boxShadow:
+                    stats.total > 0
+                      ? '0 10px 24px -10px rgba(37, 99, 235, 0.55)'
+                      : stats.unassigned > 0
+                        ? '0 10px 24px -10px rgba(217, 119, 6, 0.55)'
+                        : '0 10px 24px -10px rgba(15, 23, 42, 0.45)',
+                }}
+              >
+                <ClipboardCheck
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -right-2 -bottom-2 w-20 h-20 text-white/[0.13] transition-transform duration-300 group-hover:scale-110"
+                  strokeWidth={1.6}
+                />
+
+                <div className="relative z-10 flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-white/80">
+                      {stats.total > 0 ? 'Pendientes' : 'Sin asignar'}
+                    </div>
+                    <div className="text-4xl font-extrabold tabular-nums mt-1.5 leading-none tracking-tight">
+                      {stats.total > 0 ? stats.scheduled + stats.inProgress : stats.unassigned}
+                    </div>
+                  </div>
+                  <span className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+                    <ChevronRight className="w-4 h-4 text-white transition-transform group-hover:translate-x-0.5" />
+                  </span>
+                </div>
+
+                <div className="relative z-10 inline-flex items-center gap-1.5 self-start px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white/15 backdrop-blur-sm max-w-full">
                   <Clock className="w-3 h-3 shrink-0" />
                   <span className="truncate">
                     {stats.total > 0
                       ? `${stats.inProgress} en progreso`
                       : stats.unassigned > 0
                         ? `${stats.unassigned} disponibles`
-                        : '0 en progreso'}
+                        : 'Sin actas en cola'}
                   </span>
                 </div>
-              </div>
+              </button>
             </section>
 
             {/* Active Installation Card OR MD3 Empty State */}
@@ -838,40 +979,44 @@ export function TechnicianAppPage() {
               </section>
             )}
 
-            {/* MD3 Quick Actions Grid (4-column app style) */}
-            <section className="space-y-3">
+            {/* Modern Quick Actions App Grid */}
+            <section className="space-y-2.5">
               <div className="px-1 flex items-center justify-between">
                 <h2 className="text-sm font-semibold tracking-tight">Accesos rápidos</h2>
               </div>
 
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 {[
                   {
                     title: 'Nueva acta',
+                    subtitle: 'Crear registro',
                     icon: Plus,
-                    toneBg: 'var(--md3-primary-container)',
-                    toneFg: 'var(--md3-on-primary-container)',
+                    gradient: 'linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)',
+                    shadow: 'rgba(37, 99, 235, 0.3)',
                     onClick: () => navigate('/installations/new'),
                   },
                   {
                     title: 'Actas',
+                    subtitle: 'Ver órdenes',
                     icon: ClipboardCheck,
-                    toneBg: 'var(--md3-secondary-container)',
-                    toneFg: 'var(--md3-on-secondary-container)',
+                    gradient: 'linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%)',
+                    shadow: 'rgba(124, 58, 237, 0.3)',
                     onClick: () => setActiveTab('installations'),
                   },
                   {
                     title: 'Mochila',
+                    subtitle: 'Stock técnico',
                     icon: Backpack,
-                    toneBg: 'color-mix(in srgb, #d97706 14%, transparent)',
-                    toneFg: '#d97706',
+                    gradient: 'linear-gradient(135deg, #d97706 0%, #f59e0b 100%)',
+                    shadow: 'rgba(217, 119, 6, 0.3)',
                     onClick: () => setActiveTab('backpack'),
                   },
                   {
                     title: 'Perfil',
+                    subtitle: 'Mi cuenta',
                     icon: User,
-                    toneBg: 'color-mix(in srgb, #059669 14%, transparent)',
-                    toneFg: '#059669',
+                    gradient: 'linear-gradient(135deg, #059669 0%, #0d9488 100%)',
+                    shadow: 'rgba(5, 150, 105, 0.3)',
                     onClick: () => setActiveTab('profile'),
                   },
                 ].map((action) => {
@@ -881,25 +1026,36 @@ export function TechnicianAppPage() {
                       key={action.title}
                       type="button"
                       onClick={action.onClick}
-                      className="flex flex-col items-center gap-2 py-2 px-1 rounded-2xl cursor-pointer transition-all active:scale-95 min-w-0"
+                      className="group rounded-2xl border p-3 flex items-center sm:flex-col sm:items-center sm:text-center gap-3 sm:gap-2 cursor-pointer transition-all duration-150 active:scale-[0.97] hover:border-[var(--border-strong)] min-w-0 text-left"
+                      style={{
+                        backgroundColor: 'var(--md3-surface-low)',
+                        borderColor: 'var(--md3-outline-variant)',
+                        boxShadow: 'var(--md3-elevation-1)',
+                      }}
                     >
                       <span
-                        className="w-14 h-14 rounded-[20px] flex items-center justify-center shrink-0 border"
+                        className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 text-white transition-transform duration-200 group-hover:scale-105"
                         style={{
-                          backgroundColor: action.toneBg,
-                          borderColor: 'var(--md3-outline-variant)',
-                          color: action.toneFg,
-                          boxShadow: 'var(--md3-elevation-1)',
+                          background: action.gradient,
+                          boxShadow: `0 6px 14px -6px ${action.shadow}`,
                         }}
                       >
-                        <Icon className="w-6 h-6" />
+                        <Icon className="w-5 h-5" />
                       </span>
-                      <span
-                        className="text-[11px] font-medium truncate max-w-full leading-tight"
-                        style={{ color: 'var(--text-primary)' }}
-                      >
-                        {action.title}
-                      </span>
+                      <div className="min-w-0">
+                        <div
+                          className="text-xs font-bold truncate leading-tight"
+                          style={{ color: 'var(--text-primary)' }}
+                        >
+                          {action.title}
+                        </div>
+                        <div
+                          className="text-[10.5px] truncate leading-tight mt-0.5"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          {action.subtitle}
+                        </div>
+                      </div>
                     </button>
                   );
                 })}
@@ -1376,84 +1532,94 @@ export function TechnicianAppPage() {
         )}
       </main>
 
-      {/* Material Design 3 Floating Navigation Bar (portaled to body per UI rules) */}
+      {/* Fixed Edge-to-Edge Bottom Navigation Bar (portaled to body per UI rules) */}
       {!selectedItem &&
         createPortal(
           <nav
             aria-label="Navegación de técnico"
-            className="md3-field-app border grid grid-cols-4 gap-1 px-2 py-2"
+            className="md3-field-app border-t"
             style={{
               position: 'fixed',
-              bottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))',
-              left: '50%',
-              transform: 'translateX(-50%)',
+              bottom: 0,
+              left: 0,
+              right: 0,
               zIndex: 40,
-              width: 'min(calc(100% - 1.5rem), 24rem)',
-              borderRadius: '2rem',
+              paddingBottom: 'calc(0.4rem + env(safe-area-inset-bottom, 0px))',
               borderColor: 'var(--md3-outline-variant)',
-              backgroundColor: 'color-mix(in srgb, var(--md3-surface-container) 94%, transparent)',
-              backdropFilter: 'blur(22px) saturate(165%)',
-              WebkitBackdropFilter: 'blur(22px) saturate(165%)',
-              boxShadow: 'var(--md3-elevation-3)',
+              backgroundColor: 'color-mix(in srgb, var(--bg-surface) 95%, transparent)',
+              backdropFilter: 'blur(20px) saturate(160%)',
+              WebkitBackdropFilter: 'blur(20px) saturate(160%)',
+              boxShadow: '0 -4px 20px -8px rgba(0, 0, 0, 0.08)',
             }}
           >
-            {(
-              [
-                { id: 'home', label: 'Inicio', icon: Home, badge: 0 },
-                {
-                  id: 'installations',
-                  label: 'Actas',
-                  icon: ClipboardCheck,
-                  badge: stats.scheduled + stats.inProgress + stats.unassigned,
-                },
-                { id: 'backpack', label: 'Mochila', icon: Backpack, badge: 0 },
-                { id: 'profile', label: 'Perfil', icon: User, badge: 0 },
-              ] as const
-            ).map((tab) => {
-              const active = activeTab === tab.id;
-              const Icon = tab.icon;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  aria-label={tab.label}
-                  aria-current={active ? 'page' : undefined}
-                  className="md3-nav-item flex flex-col items-center justify-center gap-1 py-1 rounded-2xl transition-all duration-200 cursor-pointer active:scale-95 min-w-0"
-                >
-                  <span
-                    className="relative w-14 h-8 rounded-full flex items-center justify-center transition-all duration-200"
-                    style={{
-                      backgroundColor: active ? 'var(--md3-secondary-container)' : 'transparent',
-                      color: active ? 'var(--md3-on-secondary-container)' : 'var(--text-muted)',
-                    }}
+            <div className="w-full max-w-2xl mx-auto grid grid-cols-4 gap-1 px-2 pt-1.5">
+              {(
+                [
+                  { id: 'home', label: 'Inicio', icon: Home, badge: 0 },
+                  {
+                    id: 'installations',
+                    label: 'Actas',
+                    icon: ClipboardCheck,
+                    badge: stats.scheduled + stats.inProgress + stats.unassigned,
+                  },
+                  { id: 'backpack', label: 'Mochila', icon: Backpack, badge: 0 },
+                  { id: 'profile', label: 'Perfil', icon: User, badge: 0 },
+                ] as const
+              ).map((tab) => {
+                const active = activeTab === tab.id;
+                const Icon = tab.icon;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    aria-label={tab.label}
+                    aria-current={active ? 'page' : undefined}
+                    className="relative flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl transition-colors duration-150 cursor-pointer active:scale-95 min-w-0"
                   >
-                    <Icon className={`w-5 h-5 shrink-0 ${active ? 'stroke-[2.25]' : ''}`} />
-                    {tab.badge > 0 && (
+                    {active && (
                       <span
-                        className="absolute top-0 right-1.5 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-bold flex items-center justify-center tabular-nums"
-                        style={{
-                          backgroundColor: 'var(--brand-primary)',
-                          color: 'var(--brand-primary-foreground)',
-                        }}
-                      >
-                        {tab.badge > 99 ? '99+' : tab.badge}
-                      </span>
+                        aria-hidden="true"
+                        className="absolute -top-1.5 w-8 h-0.5 rounded-full"
+                        style={{ backgroundColor: 'var(--brand-accent)' }}
+                      />
                     )}
-                  </span>
-                  <span
-                    className={`text-[11px] leading-none truncate max-w-full ${
-                      active ? 'font-semibold' : 'font-medium'
-                    }`}
-                    style={{
-                      color: active ? 'var(--text-primary)' : 'var(--text-muted)',
-                    }}
-                  >
-                    {tab.label}
-                  </span>
-                </button>
-              );
-            })}
+                    <span
+                      className="relative w-12 h-7 rounded-full flex items-center justify-center transition-colors duration-150"
+                      style={{
+                        backgroundColor: active
+                          ? 'color-mix(in srgb, var(--brand-accent) 14%, transparent)'
+                          : 'transparent',
+                        color: active ? 'var(--brand-accent)' : 'var(--text-muted)',
+                      }}
+                    >
+                      <Icon className={`w-5 h-5 shrink-0 ${active ? 'stroke-[2.25]' : ''}`} />
+                      {tab.badge > 0 && (
+                        <span
+                          className="absolute -top-0.5 right-1 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-bold flex items-center justify-center tabular-nums"
+                          style={{
+                            backgroundColor: 'var(--brand-primary)',
+                            color: 'var(--brand-primary-foreground)',
+                          }}
+                        >
+                          {tab.badge > 99 ? '99+' : tab.badge}
+                        </span>
+                      )}
+                    </span>
+                    <span
+                      className={`text-[10.5px] leading-none truncate max-w-full ${
+                        active ? 'font-bold' : 'font-medium'
+                      }`}
+                      style={{
+                        color: active ? 'var(--brand-accent)' : 'var(--text-muted)',
+                      }}
+                    >
+                      {tab.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </nav>,
           document.body,
         )}

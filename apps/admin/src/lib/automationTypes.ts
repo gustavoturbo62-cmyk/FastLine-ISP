@@ -37,6 +37,8 @@ export interface FlowNodeItem {
   templateName?: string;
   ctaLabel?: string;
   ctaUrl?: string;
+  headerImageUrl?: string;
+  headerImageName?: string;
   // Captura de datos / Input
   inputKind?: FlowInputKind;
   variableName?: string;
