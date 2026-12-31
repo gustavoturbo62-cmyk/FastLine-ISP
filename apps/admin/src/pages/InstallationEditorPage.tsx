@@ -6,10 +6,12 @@ import {
   ClipboardCheck,
   FileSignature,
   Loader2,
+  MapPin,
   Package,
   Plus,
   Router,
   Save,
+  Search,
   Trash2,
   User,
   UserCheck,
@@ -32,6 +34,31 @@ import {
   BarcodeScannerModal,
   type ScanTargetField,
 } from '../components/BarcodeScannerModal.js';
+import {
+  AddressMapPickerModal,
+  type PickedLocation,
+} from '../components/AddressMapPickerModal.js';
+
+interface SmartOltDeviceLite {
+  id: string;
+  name: string;
+  kind?: string;
+  slug?: string;
+}
+
+interface SmartOltOnuLite {
+  externalId: string;
+  sn: string;
+  name: string;
+  dni?: string;
+  oltName?: string;
+  board?: string;
+  port?: string;
+  zone?: string;
+  vlan?: string;
+  rxPower?: string;
+  status?: string;
+}
 
 const UNIT_OPTIONS = [
   { value: 'und', label: 'Unidad (und)' },
@@ -172,6 +199,18 @@ export function InstallationEditorPage() {
   const [newEquip, setNewEquip] = useState({ name: '', brand: '', mac: '', serial: '', quantity: 1 });
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannerDefaultTarget, setScannerDefaultTarget] = useState<ScanTargetField>('equip_serial');
+  const [mapPickerOpen, setMapPickerOpen] = useState(false);
+
+  // SmartOLT search state (loaded lazily on demand)
+  const [oltOpen, setOltOpen] = useState(false);
+  const [oltQuery, setOltQuery] = useState('');
+  const [oltLoading, setOltLoading] = useState(false);
+  const [oltError, setOltError] = useState<string | null>(null);
+  const [oltOnus, setOltOnus] = useState<SmartOltOnuLite[]>([]);
+  const [oltLoaded, setOltLoaded] = useState(false);
+
+  // Signer picker search state
+  const [signerQuery, setSignerQuery] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -415,11 +454,131 @@ export function InstallationEditorPage() {
       setNewEquip((p) => ({ ...p, mac: value }));
     } else if (target === 'equip_serial') {
       setNewEquip((p) => ({ ...p, serial: value }));
-    } else if (target === 'router_serial') {
-      setForm((p) => ({ ...p, routerSerial: value }));
     }
     showToast({ variant: 'success', title: 'Código escaneado asignado' });
   }
+
+  async function loadOltOnus() {
+    if (oltLoaded || oltLoading) return;
+    setOltLoading(true);
+    setOltError(null);
+    try {
+      const devRes = await apiFetch<SmartOltDeviceLite[] | { devices?: SmartOltDeviceLite[] }>(
+        '/admin/api/v1/network/devices',
+      );
+      if (!devRes.ok) {
+        setOltError(devRes.error.message);
+        return;
+      }
+      const rawDevices = Array.isArray(devRes.data)
+        ? devRes.data
+        : Array.isArray(devRes.data?.devices)
+          ? devRes.data.devices
+          : [];
+      const smartOltDev = rawDevices.find((d) => {
+        const key = `${d.kind || ''} ${d.slug || ''} ${d.name || ''}`.toLowerCase();
+        return key.includes('smartolt') || key.includes('olt');
+      });
+      if (!smartOltDev) {
+        setOltError('No hay conexión SmartOLT configurada en Red.');
+        return;
+      }
+      const onuRes = await apiFetch<{ onus?: SmartOltOnuLite[] }>(
+        `/admin/api/v1/network/smartolt/${smartOltDev.id}/onus`,
+      );
+      if (!onuRes.ok) {
+        setOltError(onuRes.error.message);
+        return;
+      }
+      setOltOnus(Array.isArray(onuRes.data?.onus) ? onuRes.data.onus : []);
+      setOltLoaded(true);
+    } finally {
+      setOltLoading(false);
+    }
+  }
+
+  function handleSelectOltOnu(onu: SmartOltOnuLite) {
+    setForm((prev) => ({
+      ...prev,
+      opticalPowerDbm: onu.rxPower || prev.opticalPowerDbm,
+      vlanOrPppoe: onu.vlan ? `VLAN ${onu.vlan}` : prev.vlanOrPppoe,
+      zone: prev.zone || onu.zone || '',
+      routerSerial: onu.sn || prev.routerSerial,
+    }));
+    if (onu.sn) {
+      setNewEquip((prev) => ({
+        ...prev,
+        serial: onu.sn,
+        name: prev.name || 'ONU / ONT',
+      }));
+    }
+    setOltOpen(false);
+    setOltQuery('');
+    showToast({
+      variant: 'success',
+      title: 'Datos OLT aplicados',
+      description: `${onu.name}${onu.rxPower ? ` · ${onu.rxPower}` : ''}${onu.vlan ? ` · VLAN ${onu.vlan}` : ''}`,
+    });
+  }
+
+  function handlePickLocation(loc: PickedLocation) {
+    setForm((prev) => ({
+      ...prev,
+      address: loc.address || prev.address,
+      city: loc.city || prev.city,
+      zone: loc.zone || prev.zone,
+      coordinates: loc.coordinates || prev.coordinates,
+    }));
+    setMapPickerOpen(false);
+    showToast({
+      variant: 'success',
+      title: 'Ubicación actualizada desde el mapa',
+      description: loc.address || loc.coordinates,
+    });
+  }
+
+  const selectedCustomer = customers.find((c) => c.id === form.customerId) ?? null;
+  const signerCandidates = (() => {
+    if (!selectedCustomer) return [];
+    const list: Array<{ role: string; name: string; doc: string }> = [
+      {
+        role: 'Cliente',
+        name: selectedCustomer.fullName,
+        doc: selectedCustomer.documentNumber || '',
+      },
+    ];
+    const anyCust = selectedCustomer as unknown as {
+      legalRepName?: string | null;
+      legalRepDocument?: string | null;
+    };
+    if (anyCust.legalRepName?.trim()) {
+      list.push({
+        role: 'Representante legal',
+        name: anyCust.legalRepName.trim(),
+        doc: anyCust.legalRepDocument?.trim() || '',
+      });
+    }
+    const q = signerQuery.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      (s) => s.name.toLowerCase().includes(q) || s.doc.toLowerCase().includes(q) || s.role.toLowerCase().includes(q),
+    );
+  })();
+
+  const filteredOltOnus = (() => {
+    const q = oltQuery.trim().toLowerCase();
+    if (!q) return oltOnus.slice(0, 12);
+    return oltOnus
+      .filter(
+        (o) =>
+          o.name.toLowerCase().includes(q) ||
+          o.sn.toLowerCase().includes(q) ||
+          (o.dni || '').toLowerCase().includes(q) ||
+          (o.vlan || '').toLowerCase().includes(q) ||
+          (o.zone || '').toLowerCase().includes(q),
+      )
+      .slice(0, 20);
+  })();
 
   function handleRemoveMaterial(index: number) {
     setForm((prev) => ({
@@ -512,14 +671,25 @@ export function InstallationEditorPage() {
         onSubmit={(e) => void handleSubmit(e)}
         className="w-full max-w-4xl mx-auto space-y-5"
       >
-        {/* Minimal inline title row (not a sticky chrome header) */}
+        {/* Minimal inline title row with MD3 correlative badge */}
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight truncate">
-              {isEditing ? `Editar acta ${recordCode ?? ''}` : 'Nueva acta de instalación'}
-            </h1>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight truncate">
+                {isEditing ? 'Editar acta de instalación' : 'Nueva acta de instalación'}
+              </h1>
+              <span
+                className="px-3 py-1 rounded-full text-[11px] font-bold font-mono tabular-nums"
+                style={{
+                  backgroundColor: 'var(--md3-accent-container)',
+                  color: 'var(--brand-accent)',
+                }}
+              >
+                {recordCode || form.code || 'Correlativo automático'}
+              </span>
+            </div>
             <p className="text-xs sm:text-sm mt-0.5" style={{ color: 'var(--text-muted)' }}>
-              Completa los datos del cliente, equipo técnico, materiales y firmas de conformidad.
+              Completa los datos del cliente, ubicación, OLT, equipos, materiales y firmas de conformidad.
             </p>
           </div>
           <button
@@ -571,12 +741,13 @@ export function InstallationEditorPage() {
           </div>
         )}
 
-        {/* Section 1: General */}
+        {/* Section 1: General (MD3) */}
         <section
-          className="rounded-3xl border p-5 sm:p-6 space-y-4"
+          className="rounded-[28px] border p-5 sm:p-6 space-y-4"
           style={{
             borderColor: 'var(--border-subtle)',
             backgroundColor: 'var(--bg-surface)',
+            boxShadow: 'var(--shadow-sm)',
           }}
         >
           <div
@@ -699,48 +870,156 @@ export function InstallationEditorPage() {
               value={form.technicianName}
               onChange={(v) => setForm((p) => ({ ...p, technicianName: v }))}
             />
-
-            <GlobalInputField
-              label="Código (opcional)"
-              placeholder="Auto: ACT-0001"
-              value={form.code}
-              onChange={(v) => setForm((p) => ({ ...p, code: v }))}
-            />
           </div>
         </section>
 
-        {/* Section 2: Location & Technical */}
+        {/* Section 2: Location & Technical (MD3 with Map Picker & OLT Search) */}
         <section
-          className="rounded-3xl border p-5 sm:p-6 space-y-4"
+          className="rounded-[28px] border p-5 sm:p-6 space-y-4"
           style={{
             borderColor: 'var(--border-subtle)',
             backgroundColor: 'var(--bg-surface)',
+            boxShadow: 'var(--shadow-sm)',
           }}
         >
-          <div
-            className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            <Router className="w-3.5 h-3.5" />
-            <span>Ubicación y datos técnicos</span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div
+              className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide"
+              style={{ color: 'var(--brand-accent)' }}
+            >
+              <Router className="w-3.5 h-3.5" />
+              <span>Ubicación y datos técnicos</span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setMapPickerOpen(true)}
+                className="h-8 px-3.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all hover:brightness-105"
+                style={{
+                  backgroundColor: 'var(--md3-accent-container)',
+                  color: 'var(--brand-accent)',
+                }}
+              >
+                <MapPin className="w-3.5 h-3.5" />
+                <span>{form.coordinates ? 'Cambiar pin' : 'Ubicar en mapa'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !oltOpen;
+                  setOltOpen(next);
+                  if (next) void loadOltOnus();
+                }}
+                className="h-8 px-3.5 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors hover:bg-[var(--bg-subtle)]"
+                style={{
+                  borderColor: oltOpen ? 'var(--brand-accent)' : 'var(--border-subtle)',
+                  backgroundColor: oltOpen ? 'var(--md3-accent-container)' : 'var(--bg-surface)',
+                  color: oltOpen ? 'var(--brand-accent)' : 'var(--text-primary)',
+                }}
+              >
+                <Search className="w-3.5 h-3.5" />
+                <span>Buscar en OLT</span>
+              </button>
+            </div>
           </div>
+
+          {oltOpen && (
+            <div
+              className="rounded-2xl border p-3.5 space-y-2.5"
+              style={{
+                borderColor: 'color-mix(in srgb, var(--brand-accent) 30%, transparent)',
+                backgroundColor: 'var(--bg-canvas)',
+              }}
+            >
+              <div className="relative">
+                <Search
+                  className="w-3.5 h-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  style={{ color: 'var(--text-muted)' }}
+                />
+                <input
+                  type="text"
+                  value={oltQuery}
+                  onChange={(e) => setOltQuery(e.target.value)}
+                  placeholder="Buscar ONU por nombre, DNI, serie SN, VLAN o zona..."
+                  className="w-full h-9 pl-9 pr-3 rounded-full border text-xs outline-none focus:border-[var(--brand-accent)]"
+                  style={{
+                    borderColor: 'var(--border-subtle)',
+                    backgroundColor: 'var(--bg-surface)',
+                    color: 'var(--text-primary)',
+                  }}
+                />
+              </div>
+
+              {oltLoading ? (
+                <div className="py-4 flex items-center justify-center gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Consultando SmartOLT...</span>
+                </div>
+              ) : oltError ? (
+                <div className="text-xs px-1" style={{ color: 'var(--brand-danger)' }}>
+                  {oltError}
+                </div>
+              ) : filteredOltOnus.length === 0 ? (
+                <div className="text-xs px-1 py-2 text-center" style={{ color: 'var(--text-muted)' }}>
+                  No se encontraron ONUs coincidentes.
+                </div>
+              ) : (
+                <div className="max-h-52 overflow-y-auto space-y-1.5">
+                  {filteredOltOnus.map((onu) => (
+                    <button
+                      key={onu.externalId || onu.sn}
+                      type="button"
+                      onClick={() => handleSelectOltOnu(onu)}
+                      className="w-full rounded-xl border px-3 py-2 text-left flex items-center justify-between gap-2 cursor-pointer transition-colors hover:bg-[var(--bg-subtle)]"
+                      style={{
+                        borderColor: 'var(--border-subtle)',
+                        backgroundColor: 'var(--bg-surface)',
+                      }}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold truncate">{onu.name}</div>
+                        <div className="text-[10.5px] font-mono truncate" style={{ color: 'var(--text-muted)' }}>
+                          SN: {onu.sn || '—'}
+                          {onu.vlan ? ` · VLAN ${onu.vlan}` : ''}
+                          {onu.zone ? ` · ${onu.zone}` : ''}
+                        </div>
+                      </div>
+                      <span
+                        className="px-2 py-0.5 rounded-full text-[10.5px] font-bold font-mono shrink-0"
+                        style={{
+                          backgroundColor: 'var(--md3-accent-container)',
+                          color: 'var(--brand-accent)',
+                        }}
+                      >
+                        {onu.rxPower || onu.status || 'Seleccionar'}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div className="sm:col-span-2">
               <GlobalInputField
                 label="Dirección de instalación"
-                placeholder="Calle, número, referencia..."
+                placeholder="Calle, número, referencia... o usa «Ubicar en mapa»"
                 value={form.address}
                 onChange={(v) => setForm((p) => ({ ...p, address: v }))}
               />
             </div>
             <GlobalInputField
               label="Ciudad"
+              placeholder="Ej. Carabayllo"
               value={form.city}
               onChange={(v) => setForm((p) => ({ ...p, city: v }))}
             />
             <GlobalInputField
               label="Zona / Sector"
+              placeholder="Ej. Sector A / NAP-01"
               value={form.zone}
               onChange={(v) => setForm((p) => ({ ...p, zone: v }))}
             />
@@ -751,29 +1030,19 @@ export function InstallationEditorPage() {
               onChange={(v) => setForm((p) => ({ ...p, coordinates: v }))}
             />
             <GlobalInputField
-              label="Modelo ONU / ONT / Router"
-              placeholder="Ej. Huawei EG8145V5"
-              value={form.routerModel}
-              onChange={(v) => setForm((p) => ({ ...p, routerModel: v }))}
-            />
-            <GlobalInputField
-              label="Serie / MAC / PON"
-              placeholder="Ej. HWTC1234ABCD"
-              value={form.routerSerial}
-              onChange={(v) => setForm((p) => ({ ...p, routerSerial: v }))}
-            />
-            <GlobalInputField
               label="Potencia óptica (dBm)"
               placeholder="Ej. -18.5 dBm"
               value={form.opticalPowerDbm}
               onChange={(v) => setForm((p) => ({ ...p, opticalPowerDbm: v }))}
             />
-            <GlobalInputField
-              label="VLAN / Usuario PPPoE / IP"
-              placeholder="Ej. VLAN 210 / user123"
-              value={form.vlanOrPppoe}
-              onChange={(v) => setForm((p) => ({ ...p, vlanOrPppoe: v }))}
-            />
+            <div className="sm:col-span-2">
+              <GlobalInputField
+                label="VLAN / Usuario PPPoE / IP"
+                placeholder="Ej. VLAN 210 / user123"
+                value={form.vlanOrPppoe}
+                onChange={(v) => setForm((p) => ({ ...p, vlanOrPppoe: v }))}
+              />
+            </div>
           </div>
         </section>
 
@@ -1265,17 +1534,73 @@ export function InstallationEditorPage() {
             <span>Conformidad y firmas digitales</span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <GlobalInputField
-              label="Nombre de quien recibe"
-              value={form.signedByName}
-              onChange={(v) => setForm((p) => ({ ...p, signedByName: v }))}
-            />
-            <GlobalInputField
-              label="Documento de identidad"
-              value={form.signedByDocument}
-              onChange={(v) => setForm((p) => ({ ...p, signedByDocument: v }))}
-            />
+          <div className="space-y-3">
+            {signerCandidates.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                    Seleccionar del contrato:
+                  </span>
+                  {signerCandidates.map((cand) => (
+                    <button
+                      key={`${cand.role}-${cand.name}`}
+                      type="button"
+                      onClick={() =>
+                        setForm((p) => ({
+                          ...p,
+                          signedByName: cand.name,
+                          signedByDocument: cand.doc,
+                        }))
+                      }
+                      className="h-8 px-3 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all hover:brightness-95"
+                      style={{
+                        borderColor: 'var(--border-subtle)',
+                        backgroundColor: 'var(--md3-accent-container)',
+                        color: 'var(--brand-accent)',
+                      }}
+                    >
+                      <UserCheck className="w-3 h-3" />
+                      <span>
+                        {cand.role}: {cand.name}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                <div className="relative max-w-sm">
+                  <Search
+                    className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    style={{ color: 'var(--text-muted)' }}
+                  />
+                  <input
+                    type="text"
+                    value={signerQuery}
+                    onChange={(e) => setSignerQuery(e.target.value)}
+                    placeholder="Filtrar titular o representante legal..."
+                    className="w-full h-8 pl-8 pr-3 rounded-full border text-[11px] outline-none"
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      backgroundColor: 'var(--bg-canvas)',
+                      color: 'var(--text-primary)',
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <GlobalInputField
+                label="Nombre de quien recibe"
+                placeholder="Ej. María Fernanda Gómez"
+                value={form.signedByName}
+                onChange={(v) => setForm((p) => ({ ...p, signedByName: v }))}
+              />
+              <GlobalInputField
+                label="Documento de identidad"
+                placeholder="Ej. 70112407"
+                value={form.signedByDocument}
+                onChange={(v) => setForm((p) => ({ ...p, signedByDocument: v }))}
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1364,6 +1689,16 @@ export function InstallationEditorPage() {
         defaultTarget={scannerDefaultTarget}
         onClose={() => setScannerOpen(false)}
         onAssign={handleScanAssign}
+      />
+
+      <AddressMapPickerModal
+        open={mapPickerOpen}
+        initialCoordinates={form.coordinates}
+        initialAddress={form.address}
+        initialCity={form.city}
+        initialZone={form.zone}
+        onClose={() => setMapPickerOpen(false)}
+        onConfirm={handlePickLocation}
       />
     </div>
   );

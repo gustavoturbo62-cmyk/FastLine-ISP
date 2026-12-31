@@ -8,8 +8,7 @@ export type ScanTargetField =
   | 'equip_name'
   | 'equip_brand'
   | 'material_name'
-  | 'material_serial'
-  | 'router_serial';
+  | 'material_serial';
 
 interface TargetOption {
   id: ScanTargetField;
@@ -24,7 +23,6 @@ const TARGET_OPTIONS: TargetOption[] = [
   { id: 'equip_brand', label: 'Marca', group: 'Equipo' },
   { id: 'material_name', label: 'Nombre de material', group: 'Material' },
   { id: 'material_serial', label: 'Serie de material', group: 'Material' },
-  { id: 'router_serial', label: 'Serie / MAC principal', group: 'Datos técnicos' },
 ];
 
 interface BarcodeScannerModalProps {
@@ -147,7 +145,7 @@ export function BarcodeScannerModal({
         aria-modal="true"
         aria-label="Escáner de código de barras"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg rounded-3xl border overflow-hidden shadow-2xl flex flex-col max-h-[92vh]"
+        className="w-full max-w-lg rounded-[28px] border overflow-hidden shadow-2xl flex flex-col max-h-[92vh]"
         style={{
           borderColor: 'var(--border-subtle)',
           backgroundColor: 'var(--bg-surface)',
