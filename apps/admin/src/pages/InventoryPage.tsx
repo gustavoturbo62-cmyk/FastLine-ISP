@@ -662,13 +662,14 @@ export function InventoryPage() {
     <div className="space-y-4">
       <h1 className="sr-only">Inventario</h1>
 
-      {/* Top Floating Navigation Bar (exact 6-tab layout) */}
+      {/* Top Material Design 3 Pill Navigation Bar */}
       <nav
         aria-label="Secciones de inventario"
-        className="rounded-2xl border p-2 flex items-center gap-1 overflow-x-auto scrollbar-none"
+        className="rounded-full border p-1.5 inline-flex max-w-full items-center gap-1 overflow-x-auto scrollbar-none"
         style={{
           borderColor: 'var(--border-subtle)',
           backgroundColor: 'var(--bg-surface)',
+          boxShadow: 'var(--shadow-xs)',
         }}
       >
         {TOP_TABS.map((item) => {
@@ -678,14 +679,20 @@ export function InventoryPage() {
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`h-9 px-3.5 rounded-xl text-xs font-medium inline-flex items-center gap-2 whitespace-nowrap cursor-pointer transition-all ${
-                active ? 'border shadow-xs font-semibold' : 'opacity-75 hover:opacity-100'
-              }`}
-              style={{
-                backgroundColor: active ? 'var(--bg-subtle)' : 'transparent',
-                borderColor: active ? 'var(--border-subtle)' : 'transparent',
-                color: 'var(--text-primary)',
-              }}
+              className="h-9 px-4 rounded-full text-xs inline-flex items-center gap-2 whitespace-nowrap cursor-pointer transition-all"
+              style={
+                active
+                  ? {
+                      backgroundColor: 'var(--md3-accent-container)',
+                      color: 'var(--brand-accent)',
+                      fontWeight: 700,
+                    }
+                  : {
+                      backgroundColor: 'transparent',
+                      color: 'var(--text-muted)',
+                      fontWeight: 500,
+                    }
+              }
             >
               <item.icon className="w-3.5 h-3.5 shrink-0" />
               <span>{item.label}</span>
@@ -705,17 +712,18 @@ export function InventoryPage() {
       {/* ==================== TAB 1: CATÁLOGO ==================== */}
       {tab === 'catalog' && (
         <section
-          className="rounded-2xl border overflow-hidden"
+          className="rounded-[28px] border overflow-hidden"
           style={{
             borderColor: 'var(--border-subtle)',
             backgroundColor: 'var(--bg-surface)',
+            boxShadow: 'var(--shadow-sm)',
           }}
         >
-          {/* Search + Filters + Categories + New Product */}
+          {/* Search + Filters + Categories + New Product (MD3 Pills) */}
           <div className="p-4 flex flex-wrap items-center gap-2.5 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
             <div className="relative flex-1 min-w-[220px]">
               <Search
-                className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"
                 style={{ color: 'var(--text-muted)' }}
               />
               <input
@@ -727,7 +735,7 @@ export function InventoryPage() {
                   setPage(1);
                 }}
                 placeholder="Buscar producto..."
-                className="w-full h-10 pl-10 pr-4 text-xs rounded-xl border outline-none"
+                className="w-full h-10 pl-10 pr-4 text-xs rounded-full border outline-none transition-colors focus:border-[var(--brand-primary)]"
                 style={{
                   backgroundColor: 'var(--bg-canvas)',
                   borderColor: 'var(--border-subtle)',
@@ -738,10 +746,11 @@ export function InventoryPage() {
             <button
               type="button"
               onClick={() => setFiltersOpen((v) => !v)}
-              className="h-10 px-3.5 rounded-xl border text-xs font-medium inline-flex items-center gap-2 cursor-pointer transition-colors"
+              className="h-10 px-4 rounded-full border text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-all"
               style={{
-                borderColor: filtersOpen ? 'var(--brand-primary)' : 'var(--border-subtle)',
-                backgroundColor: 'var(--bg-surface)',
+                borderColor: filtersOpen ? 'var(--brand-accent)' : 'var(--border-subtle)',
+                backgroundColor: filtersOpen ? 'var(--md3-accent-container)' : 'var(--bg-surface)',
+                color: filtersOpen ? 'var(--brand-accent)' : 'var(--text-primary)',
               }}
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -751,7 +760,7 @@ export function InventoryPage() {
             <button
               type="button"
               onClick={() => setCategoriesOpen(true)}
-              className="h-10 px-3.5 rounded-xl border text-xs font-medium inline-flex items-center gap-2 cursor-pointer transition-colors"
+              className="h-10 px-4 rounded-full border text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors hover:bg-[var(--bg-subtle)]"
               style={{
                 borderColor: 'var(--border-subtle)',
                 backgroundColor: 'var(--bg-surface)',
@@ -767,10 +776,11 @@ export function InventoryPage() {
                 setEditingProduct(null);
                 setProductModalOpen(true);
               }}
-              className="h-10 px-4 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+              className="h-10 px-5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all hover:brightness-105 active:scale-[0.98]"
               style={{
                 backgroundColor: 'var(--brand-primary)',
                 color: 'var(--brand-primary-foreground)',
+                boxShadow: '0 6px 16px -6px color-mix(in srgb, var(--brand-primary) 50%, transparent)',
               }}
             >
               <Plus className="w-4 h-4" />
@@ -783,7 +793,7 @@ export function InventoryPage() {
               className="px-4 py-3 border-b flex flex-wrap items-center gap-2.5"
               style={{
                 borderColor: 'var(--border-subtle)',
-                backgroundColor: 'var(--bg-canvas)',
+                backgroundColor: 'var(--bg-subtle)',
               }}
             >
               <select
@@ -793,7 +803,7 @@ export function InventoryPage() {
                   setCategoryFilter(e.target.value);
                   setPage(1);
                 }}
-                className="h-9 px-3 text-xs rounded-xl border"
+                className="h-9 px-3.5 text-xs rounded-full border"
                 style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
               >
                 <option value="Todos">Todas las categorías</option>
@@ -811,7 +821,7 @@ export function InventoryPage() {
                   setStatusFilter(e.target.value);
                   setPage(1);
                 }}
-                className="h-9 px-3 text-xs rounded-xl border"
+                className="h-9 px-3.5 text-xs rounded-full border"
                 style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
               >
                 <option value="Todos">Todos los estados</option>
@@ -828,7 +838,7 @@ export function InventoryPage() {
                   setTypeFilter(e.target.value);
                   setPage(1);
                 }}
-                className="h-9 px-3 text-xs rounded-xl border"
+                className="h-9 px-3.5 text-xs rounded-full border"
                 style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
               >
                 <option value="">Todos los tipos</option>
@@ -847,7 +857,7 @@ export function InventoryPage() {
                   className="border-b text-[11px] font-semibold"
                   style={{
                     borderColor: 'var(--border-subtle)',
-                    backgroundColor: 'var(--bg-canvas)',
+                    backgroundColor: 'var(--bg-subtle)',
                     color: 'var(--text-muted)',
                   }}
                 >
@@ -942,7 +952,7 @@ export function InventoryPage() {
                             setEditingProduct(null);
                             setProductModalOpen(true);
                           }}
-                          className="mt-1 h-10 px-5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                          className="mt-1 h-10 px-5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all hover:brightness-105 active:scale-[0.98]"
                           style={{
                             backgroundColor: 'var(--brand-primary)',
                             color: 'var(--brand-primary-foreground)',
