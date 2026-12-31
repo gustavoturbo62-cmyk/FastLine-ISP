@@ -146,10 +146,11 @@ export function StaffProfileDocumentView({
   data: StaffPublicPayload;
   compact?: boolean;
 }) {
-  const { user, profile, payments, companyName } = data;
+  const { user, profile, payments = [], companyName } = data;
   const areaStyle = AREA_COLORS[profile.area] ?? AREA_COLORS.ADM;
   const statusStyle = STATUS_LABELS[profile.accountStatus] ?? STATUS_LABELS.ACTIVE;
-  const specialMap = new Map(profile.specialDays.map((s) => [s.day, s]));
+  const specialMap = new Map((profile.specialDays ?? []).map((s) => [s.day, s]));
+  const workDays = profile.workDays ?? [];
 
   return (
     <div
@@ -339,7 +340,7 @@ export function StaffProfileDocumentView({
           <div className="grid grid-cols-7 gap-1.5">
             {WEEK_DAYS.map((d) => {
               const special = specialMap.get(d.key);
-              const active = profile.workDays.includes(d.key);
+              const active = workDays.includes(d.key);
               return (
                 <div
                   key={d.key}
