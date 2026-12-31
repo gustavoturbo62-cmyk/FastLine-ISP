@@ -147,13 +147,30 @@ export function GlobalColorField({
 
   const normalizedValue = normalizeHex(value) ?? '#000000';
   const [open, setOpen] = useState(false);
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false,
+  );
   const [alignRight, setAlignRight] = useState(false);
   const [openUp, setOpenUp] = useState(false);
   const [hsv, setHsv] = useState<Hsv>(() => hexToHsv(normalizedValue));
+  const hsvRef = useRef<Hsv>(hsv);
   const [hexDraft, setHexDraft] = useState(normalizedValue);
   const [copied, setCopied] = useState(false);
   const [invalidHex, setInvalidHex] = useState(false);
   const [isDragging, setIsDragging] = useState<'sv' | 'hue' | null>(null);
+
+  useEffect(() => {
+    hsvRef.current = hsv;
+  }, [hsv]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const onChange = () => setIsMobile(mq.matches);
+    onChange();
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   // Sync local draft when external value changes (and not actively dragging)
   useEffect(() => {
@@ -203,36 +220,35 @@ export function GlobalColorField({
   }, [open]);
 
   const updateSvFromPointer = useCallback(
-    (clientX: number, clientY: number) => {
-      if (!svRef.current) return;
-      const rect = svRef.current.getBoundingClientRect();
+    (target: HTMLDivElement, clientX: number, clientY: number) => {
+      const rect = target.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
       const s = clamp(((clientX - rect.left) / rect.width) * 100, 0, 100);
       const v = clamp((1 - (clientY - rect.top) / rect.height) * 100, 0, 100);
-      setHsv((prev) => {
-        const next = { ...prev, s, v };
-        const hex = hsvToHex(next);
-        setHexDraft(hex);
-        setInvalidHex(false);
-        onChange(hex);
-        return next;
-      });
+      const next = { ...hsvRef.current, s, v };
+      hsvRef.current = next;
+      const hex = hsvToHex(next);
+      setHsv(next);
+      setHexDraft(hex);
+      setInvalidHex(false);
+      onChange(hex);
     },
     [onChange],
   );
 
   const updateHueFromPointer = useCallback(
-    (clientX: number) => {
-      if (!hueRef.current) return;
-      const rect = hueRef.current.getBoundingClientRect();
+    (target: HTMLDivElement, clientX: number) => {
+      const rect = target.getBoundingClientRect();
+      if (rect.width <= 0) return;
       const h = clamp(((clientX - rect.left) / rect.width) * 360, 0, 360);
-      setHsv((prev) => {
-        const next = { ...prev, h };
-        const hex = hsvToHex(next);
-        setHexDraft(hex);
-        setInvalidHex(false);
-        onChange(hex);
-        return next;
-      });
+      const prev = hsvRef.current;
+      const next = { ...prev, h };
+      hsvRef.current = next;
+      const hex = hsvToHex(next);
+      setHsv(next);
+      setHexDraft(hex);
+      setInvalidHex(false);
+      onChange(hex);
     },
     [onChange],
   );
@@ -240,23 +256,23 @@ export function GlobalColorField({
   const onSvPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
     setIsDragging('sv');
-    updateSvFromPointer(e.clientX, e.clientY);
+    updateSvFromPointer(e.currentTarget, e.clientX, e.clientY);
   };
 
   const onSvPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (isDragging !== 'sv') return;
-    updateSvFromPointer(e.clientX, e.clientY);
+    updateSvFromPointer(e.currentTarget, e.clientX, e.clientY);
   };
 
   const onHuePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
     setIsDragging('hue');
-    updateHueFromPointer(e.clientX);
+    updateHueFromPointer(e.currentTarget, e.clientX);
   };
 
   const onHuePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (isDragging !== 'hue') return;
-    updateHueFromPointer(e.clientX);
+    updateHueFromPointer(e.currentTarget, e.clientX);
   };
 
   const endDrag = () => setIsDragging(null);
@@ -616,10 +632,10 @@ export function GlobalColorField({
         </p>
       )}
 
-      {/* Desktop Floating Popover */}
-      {open && (
+      {/* Render ONLY ONE picker instance so refs and pointer events never target a hidden copy */}
+      {open && !isMobile && (
         <div
-          className={`hidden md:block absolute z-50 w-[280px] p-4 rounded-xl border shadow-xl ${
+          className={`absolute z-50 w-[280px] p-4 rounded-xl border shadow-xl ${
             alignRight ? 'right-0' : 'left-0'
           } ${openUp ? 'bottom-full mb-2' : 'top-full mt-2'}`}
           style={{
@@ -631,10 +647,9 @@ export function GlobalColorField({
         </div>
       )}
 
-      {/* Mobile Bottom Sheet */}
-      {open && (
+      {open && isMobile && (
         <div
-          className="md:hidden fixed inset-0 z-50 flex items-end bg-black/50 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-end bg-black/50 backdrop-blur-[2px]"
           onClick={() => setOpen(false)}
         >
           <div
