@@ -29,7 +29,6 @@ import { abortPendingPageRequests, apiFetch } from '../lib/api.js';
 import type { SystemAppearanceConfig } from '@fastline/shared';
 import { CommandPalette } from './CommandPalette.js';
 import { TenantSwitcher } from './TenantSwitcher.js';
-import { MobileAjaxSearchDock } from './MobileAjaxSearchDock.js';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Resumen', icon: LayoutDashboard, end: true },
@@ -541,14 +540,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
         <main
           key={activeTenantId ?? 'default'}
           id="admin-main-content"
-          className="flex-1 w-full min-w-0 px-4 py-5 pb-40 sm:px-6 sm:py-6 md:pb-8 lg:px-8 lg:py-8"
+          className="flex-1 w-full min-w-0 px-4 py-5 pb-24 sm:px-6 sm:py-6 md:pb-8 lg:px-8 lg:py-8"
         >
           {children}
         </main>
       </div>
-
-      {/* Mobile Collapsible Upward AJAX Search Dock */}
-      <MobileAjaxSearchDock navItems={NAV_ITEMS} />
 
       {/* Mobile Fixed Full-Width Bottom Navbar with Raised Center Button (Material Design 3) */}
       <nav

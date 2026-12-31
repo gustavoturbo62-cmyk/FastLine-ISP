@@ -138,8 +138,7 @@ export function BackpackPage() {
         setBackpacks(res.data.backpacks);
         setSelectedUserId((prev) => {
           if (prev && res.data.backpacks.some((b) => b.userId === prev)) return prev;
-          const withItems = res.data.backpacks.find((b) => b.totalItems > 0);
-          return withItems?.userId || res.data.backpacks[0]?.userId || '';
+          return res.data.canViewAll ? '' : res.data.backpacks[0]?.userId || '';
         });
       } else if (!silent && res.error.code !== 'ABORTED') {
         showToast({
@@ -240,10 +239,10 @@ export function BackpackPage() {
     );
   }, [backpacks, userSearch]);
 
-  const activeBackpack = useMemo(
-    () => backpacks.find((b) => b.userId === selectedUserId) || backpacks[0] || null,
-    [backpacks, selectedUserId],
-  );
+  const activeBackpack = useMemo(() => {
+    if (!selectedUserId) return canViewAll ? null : backpacks[0] || null;
+    return backpacks.find((b) => b.userId === selectedUserId) || null;
+  }, [backpacks, selectedUserId, canViewAll]);
 
   const filteredItems = useMemo(() => {
     if (!activeBackpack) return [];
@@ -503,41 +502,95 @@ export function BackpackPage() {
 
       {/* ==================== RIGHT: KPIs + FILTERS + GROUPED ITEMS (MD3) ==================== */}
       <div className="min-w-0 space-y-4">
-        {/* KPI Strip */}
-        <section className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
-          {[
-            { label: 'Total ítems', value: String(activeBackpack?.totalItems ?? 0), color: 'var(--text-primary)' },
-            { label: 'Simple', value: String(activeBackpack?.countsByType?.SIMPLE ?? 0), color: 'var(--brand-accent)' },
-            { label: 'A Granel', value: String(activeBackpack?.countsByType?.BULK ?? 0), color: '#7c3aed' },
-            { label: 'EPP / Seg.', value: String(activeBackpack?.countsByType?.EPP ?? 0), color: '#d97706' },
-            { label: 'Valor custodia', value: formatMoney(activeBackpack?.totalValue ?? 0), color: 'var(--text-primary)' },
-            {
-              label: 'Alertas EPP',
-              value: String(activeBackpack?.alertsCount ?? 0),
-              color: (activeBackpack?.alertsCount ?? 0) > 0 ? 'var(--brand-danger)' : 'var(--text-primary)',
-            },
-          ].map((kpi) => (
-            <div
-              key={kpi.label}
-              className="rounded-3xl border px-4 py-3.5 transition-shadow"
-              style={{
-                borderColor: 'var(--border-subtle)',
-                backgroundColor: 'var(--bg-surface)',
-                boxShadow: 'var(--shadow-xs)',
-              }}
+        {!activeBackpack && !loading ? (
+          <div
+            className="rounded-[28px] border min-h-[340px] p-10 flex flex-col items-center justify-center text-center gap-3"
+            style={{
+              borderColor: 'var(--border-subtle)',
+              backgroundColor: 'var(--bg-surface)',
+              color: 'var(--text-muted)',
+              boxShadow: 'var(--shadow-sm)',
+            }}
+          >
+            <span
+              className="w-16 h-16 rounded-3xl inline-flex items-center justify-center"
+              style={{ backgroundColor: 'var(--md3-accent-container)', color: 'var(--brand-accent)' }}
             >
-              <div className="text-[11px] font-semibold truncate" style={{ color: kpi.label === 'Total ítems' || kpi.label === 'Valor custodia' || kpi.label === 'Alertas EPP' ? 'var(--text-muted)' : kpi.color }}>
-                {kpi.label}
-              </div>
-              <div
-                className="text-xl font-extrabold tabular-nums tracking-tight mt-1 truncate"
-                style={{ color: kpi.color }}
-              >
-                {kpi.value}
-              </div>
+              <Package className="w-7 h-7" />
+            </span>
+            <div className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>
+              Selecciona un usuario
             </div>
-          ))}
-        </section>
+            <p className="text-xs max-w-xs">
+              Elige un colaborador de la lista para visualizar sus materiales, equipos y EPP en custodia.
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* KPI Strip — 4 modern MD3 horizontal informative cards */}
+            <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              {[
+                {
+                  label: 'Total ítems',
+                  value: String(activeBackpack?.totalItems ?? 0),
+                  color: 'var(--text-primary)',
+                  bg: 'var(--bg-subtle)',
+                  icon: Package,
+                },
+                {
+                  label: 'Simple',
+                  value: String(activeBackpack?.countsByType?.SIMPLE ?? 0),
+                  color: 'var(--brand-accent)',
+                  bg: 'var(--md3-accent-container)',
+                  icon: Box,
+                },
+                {
+                  label: 'A Granel',
+                  value: String(activeBackpack?.countsByType?.BULK ?? 0),
+                  color: '#7c3aed',
+                  bg: 'color-mix(in srgb, #7c3aed 12%, transparent)',
+                  icon: Layers,
+                },
+                {
+                  label: 'EPP / Seg.',
+                  value: String(activeBackpack?.countsByType?.EPP ?? 0),
+                  color: '#d97706',
+                  bg: 'color-mix(in srgb, #d97706 14%, transparent)',
+                  icon: ShieldCheck,
+                },
+              ].map((kpi) => {
+                const KpiIcon = kpi.icon;
+                return (
+                  <div
+                    key={kpi.label}
+                    className="rounded-[24px] border p-4 flex items-center gap-3.5 transition-shadow"
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      backgroundColor: 'var(--bg-surface)',
+                      boxShadow: 'var(--shadow-xs)',
+                    }}
+                  >
+                    <span
+                      className="w-11 h-11 rounded-2xl inline-flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: kpi.bg, color: kpi.color }}
+                    >
+                      <KpiIcon className="w-5 h-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-semibold truncate" style={{ color: 'var(--text-muted)' }}>
+                        {kpi.label}
+                      </div>
+                      <div
+                        className="text-2xl font-extrabold tabular-nums leading-tight"
+                        style={{ color: kpi.color }}
+                      >
+                        {kpi.value}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </section>
 
         {/* Filter Chips + Item Search */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -809,6 +862,8 @@ export function BackpackPage() {
               );
             })}
           </div>
+        )}
+          </>
         )}
       </div>
 
