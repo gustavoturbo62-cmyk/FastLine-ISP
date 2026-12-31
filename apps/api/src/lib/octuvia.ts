@@ -118,10 +118,54 @@ function normalizePhoneToE164(raw: string): string {
  * - WhatsApp buttons:          { type: "interactive", interactive: { type: "buttons", body, buttons: [{ id, title }] } }
  * - Template:                  { type: "template", template: { id, body_parameters } }
  */
+export interface OctuviaSendResult {
+  ok: boolean;
+  status?: number;
+  error?: string;
+  octuviaMessageId?: string | null;
+}
+
+function summarizeOctuviaError(status: number, raw: string): string {
+  try {
+    const parsed = JSON.parse(raw) as {
+      error?: { code?: string; message?: string; details?: unknown };
+      message?: string;
+    };
+    const code = parsed.error?.code ? `${parsed.error.code}: ` : '';
+    const msg = parsed.error?.message || parsed.message || raw;
+    const details =
+      parsed.error?.details && typeof parsed.error.details !== 'string'
+        ? ` ${JSON.stringify(parsed.error.details).slice(0, 240)}`
+        : typeof parsed.error?.details === 'string' && parsed.error.details
+          ? ` ${parsed.error.details.slice(0, 240)}`
+          : '';
+    return `HTTP ${status} ${code}${msg}${details}`.slice(0, 500);
+  } catch {
+    return `HTTP ${status} ${raw.slice(0, 400)}`;
+  }
+}
+
+function uniqueIds<T extends { id: string }>(items: T[], prefix: string): T[] {
+  const seen = new Set<string>();
+  return items.map((item, i) => {
+    let id = (item.id || `${prefix}_${i + 1}`).trim().slice(0, 200) || `${prefix}_${i + 1}`;
+    if (seen.has(id)) id = `${id.slice(0, 190)}_${i + 1}`;
+    seen.add(id);
+    return { ...item, id };
+  });
+}
+
 export async function sendOctuviaMessage(payload: OctuviaOutboundPayload): Promise<boolean> {
+  const result = await sendOctuviaMessageDetailed(payload);
+  return result.ok;
+}
+
+export async function sendOctuviaMessageDetailed(
+  payload: OctuviaOutboundPayload,
+): Promise<OctuviaSendResult> {
   const conn = await findOctuviaConnection();
   if (!conn || !conn.isEnabled || !conn.apiKeyEnc || !conn.baseUrl) {
-    return false;
+    return { ok: false, error: 'Octuvia no está configurado o está deshabilitado.' };
   }
 
   try {
@@ -186,10 +230,13 @@ export async function sendOctuviaMessage(payload: OctuviaOutboundPayload): Promi
           : {}),
       };
     } else if (payload.buttons && payload.buttons.length > 0) {
-      const cleanButtons = payload.buttons.slice(0, 3).map((b, i) => ({
-        id: (b.id || `btn_${i + 1}`).slice(0, 256),
-        title: (b.title || `Opción ${i + 1}`).slice(0, 20),
-      }));
+      const cleanButtons = uniqueIds(
+        payload.buttons.slice(0, 3).map((b, i) => ({
+          id: b.id || `btn_${i + 1}`,
+          title: (b.title || `Opción ${i + 1}`).trim().slice(0, 20),
+        })),
+        'btn',
+      );
       bodyPayload.type = 'interactive';
       bodyPayload.interactive = {
         type: 'buttons',
@@ -211,11 +258,14 @@ export async function sendOctuviaMessage(payload: OctuviaOutboundPayload): Promi
           sections: [
             {
               title: 'Opciones',
-              rows: payload.listOptions.slice(0, 10).map((r, i) => ({
-                id: (r.id || `row_${i + 1}`).slice(0, 200),
-                title: (r.title || `Opción ${i + 1}`).slice(0, 24),
-                ...(r.description ? { description: r.description.slice(0, 72) } : {}),
-              })),
+              rows: uniqueIds(
+                payload.listOptions.slice(0, 10).map((r, i) => ({
+                  id: r.id || `row_${i + 1}`,
+                  title: (r.title || `Opción ${i + 1}`).trim().slice(0, 24),
+                  ...(r.description ? { description: r.description.slice(0, 72) } : {}),
+                })),
+                'row',
+              ),
             },
           ],
         },
@@ -320,8 +370,10 @@ export async function sendOctuviaMessage(payload: OctuviaOutboundPayload): Promi
         if (!mediaRes.ok) {
           const errText = await mediaRes.text().catch(() => '');
           console.error('[octuvia] multipart media upload failed:', mediaRes.status, errText.slice(0, 400));
+          return { ok: false, status: mediaRes.status, error: summarizeOctuviaError(mediaRes.status, errText) };
         }
-        return mediaRes.ok;
+        const mediaJson = (await mediaRes.json().catch(() => null)) as { id?: string } | null;
+        return { ok: true, status: mediaRes.status, octuviaMessageId: mediaJson?.id ?? null };
       }
 
       // External public HTTPS URL fallback
@@ -354,13 +406,19 @@ export async function sendOctuviaMessage(payload: OctuviaOutboundPayload): Promi
       signal: AbortSignal.timeout(8000),
     });
 
-    if (res.ok) return true;
+    if (res.ok) {
+      const okJson = (await res.json().catch(() => null)) as { id?: string } | null;
+      return { ok: true, status: res.status, octuviaMessageId: okJson?.id ?? null };
+    }
 
     const errText = await res.text().catch(() => '');
     console.error('[octuvia] sendOctuviaMessage failed:', res.status, errText.slice(0, 400));
-    return false;
-  } catch {
-    return false;
+    return { ok: false, status: res.status, error: summarizeOctuviaError(res.status, errText) };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? `Error de red con Octuvia: ${err.message}` : 'Error de red con Octuvia.',
+    };
   }
 }
 

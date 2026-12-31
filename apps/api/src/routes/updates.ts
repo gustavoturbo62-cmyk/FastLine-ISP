@@ -56,7 +56,7 @@ interface GitHubReleaseResponse {
   assets?: GitHubReleaseAsset[];
 }
 
-function readVersionMeta(): VersionMeta | null {
+export function readVersionMeta(): VersionMeta | null {
   try {
     if (!fs.existsSync(VERSION_FILE_PATH)) return null;
     const raw = fs.readFileSync(VERSION_FILE_PATH, 'utf8');

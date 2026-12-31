@@ -282,6 +282,11 @@ export interface MessageMetadata {
     contextMessageBody?: string | null;
   } | null;
   location?: MessageLocationData | null;
+  delivery?: {
+    status: 'queued' | 'failed';
+    error?: string | null;
+    octuviaMessageId?: string | null;
+  } | null;
 }
 
 export type MessageMediaType =

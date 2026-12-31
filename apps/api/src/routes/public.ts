@@ -1455,6 +1455,58 @@ publicRouter.post('/webhooks/octuvia', async (req, res) => {
       return sendOk(res, { received: true, test: true, eventId: rawEvent.id ?? null });
     }
 
+    // Surface WhatsApp/Meta delivery failures inside the conversation so agents see WHY
+    if (rawEvent.object === 'event' && eventType === 'message.failed') {
+      try {
+        const dataObj = (rawEvent.data && typeof rawEvent.data === 'object'
+          ? ((rawEvent.data as Record<string, unknown>).object as Record<string, unknown> | undefined)
+          : undefined) ?? {};
+        const errObj = (dataObj.error && typeof dataObj.error === 'object'
+          ? (dataObj.error as Record<string, unknown>)
+          : {}) as Record<string, unknown>;
+        const platformErr = (errObj.platform_error && typeof errObj.platform_error === 'object'
+          ? (errObj.platform_error as Record<string, unknown>)
+          : {}) as Record<string, unknown>;
+        const toPhone = typeof dataObj.to === 'string' ? dataObj.to : '';
+        const msgType = typeof dataObj.type === 'string' ? dataObj.type : 'mensaje';
+        const reason = [
+          typeof platformErr.message === 'string' ? platformErr.message : '',
+          typeof errObj.message === 'string' ? errObj.message : '',
+        ]
+          .filter(Boolean)
+          .join(' · ');
+        const code = platformErr.code ?? errObj.code ?? '';
+        const digits = toPhone.replace(/\D/g, '');
+        const candidates = [...new Set([toPhone, digits, `+${digits}`, digits.startsWith('51') ? digits.slice(2) : ''].filter(Boolean))];
+        const failedConv = candidates.length
+          ? await prisma.conversation.findFirst({
+              where: { contactPhone: { in: candidates }, channel: 'WHATSAPP' },
+              orderBy: { lastMessageAt: 'desc' },
+            })
+          : null;
+        if (failedConv) {
+          const sysMsg = await prisma.message.create({
+            data: {
+              conversationId: failedConv.id,
+              senderType: 'SYSTEM',
+              senderName: 'Octuvia',
+              body: `⚠️ WhatsApp no entregó el ${msgType}${code ? ` (código ${String(code)})` : ''}: ${reason || 'rechazado por la plataforma.'}`,
+              isRead: true,
+            },
+          });
+          broadcastRealtimeEvent({
+            type: 'message.created',
+            tenantId: failedConv.tenantId,
+            payload: { ...sysMsg, reactions: {}, metadata: null },
+          });
+        }
+        console.error('[octuvia] message.failed', { to: toPhone, type: msgType, code, reason });
+      } catch (err) {
+        console.error('[octuvia] could not record message.failed', err);
+      }
+      return sendOk(res, { received: true, recorded: true, type: eventType });
+    }
+
     // Acknowledge non-inbound Octuvia v1 events (status updates, outbound echoes, etc.) with 200 OK
     // so Octuvia doesn't mark the webhook delivery as failed and retry.
     if (

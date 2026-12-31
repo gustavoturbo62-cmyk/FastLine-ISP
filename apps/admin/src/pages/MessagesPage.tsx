@@ -540,6 +540,17 @@ export function MessagesPage() {
       }
     });
 
+    es.addEventListener('message.updated', (ev) => {
+      try {
+        const parsed = JSON.parse((ev as MessageEvent).data) as { payload?: MessageItem };
+        const updatedMsg = parsed.payload;
+        if (!updatedMsg) return;
+        setMessages((prev) => prev.map((m) => (m.id === updatedMsg.id ? { ...m, ...updatedMsg } : m)));
+      } catch {
+        // ignore malformed SSE frame
+      }
+    });
+
     es.addEventListener('message.created', (ev) => {
       try {
         const parsed = JSON.parse((ev as MessageEvent).data) as { payload?: MessageItem };
@@ -2349,6 +2360,23 @@ export function MessagesPage() {
                             interactive={msg.metadata?.interactive}
                             isAgent={isAgent}
                           />
+
+                          {msg.metadata?.delivery?.status === 'failed' && (
+                            <div
+                              className={`mt-1 max-w-[320px] rounded-2xl border px-2.5 py-1.5 text-[10.5px] leading-snug ${
+                                isAgent ? 'self-end text-right' : 'self-start'
+                              }`}
+                              style={{
+                                borderColor: 'color-mix(in srgb, var(--brand-danger) 35%, transparent)',
+                                backgroundColor: 'var(--md3-danger-container)',
+                                color: 'var(--brand-danger)',
+                              }}
+                              title={msg.metadata.delivery.error ?? undefined}
+                            >
+                              <span className="font-semibold">No entregado a WhatsApp.</span>{' '}
+                              {msg.metadata.delivery.error}
+                            </div>
+                          )}
 
                           {/* Reaction Chips */}
                           {reactionEntries.length > 0 && (

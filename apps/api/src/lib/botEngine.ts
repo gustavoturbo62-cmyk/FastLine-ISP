@@ -1,7 +1,7 @@
 import { prisma } from './prisma.js';
 import { broadcastRealtimeEvent } from './realtime.js';
 import { saveMessageMetadata } from './messageMeta.js';
-import { sendOctuviaMessage, sendOctuviaTyping } from './octuvia.js';
+import { sendOctuviaMessageDetailed, sendOctuviaTyping } from './octuvia.js';
 import { generateGeminiReply } from './gemini.js';
 
 interface FlowButtonOption {
@@ -250,6 +250,7 @@ async function emitBotReply(params: {
         }
       : undefined;
 
+  let savedMsgId: string | null = null;
   try {
     const msg = await prisma.message.create({
       data: {
@@ -261,6 +262,7 @@ async function emitBotReply(params: {
         isRead: true,
       },
     });
+    savedMsgId = msg.id;
 
     if (metadata) {
       await saveMessageMetadata(msg.id, metadata);
@@ -292,7 +294,7 @@ async function emitBotReply(params: {
   }
 
   if (params.contactPhone || params.octuviaConversationId) {
-    await sendOctuviaMessage({
+    const result = await sendOctuviaMessageDetailed({
       to: params.contactPhone || '',
       body: params.body,
       buttons: params.buttons && params.buttons.length > 0 && params.buttons.length <= 3 ? params.buttons : undefined,
@@ -303,6 +305,25 @@ async function emitBotReply(params: {
       conversationId: params.conversationId,
       footer: params.botName,
     });
+
+    if (savedMsgId) {
+      const delivery = result.ok
+        ? { status: 'queued', octuviaMessageId: result.octuviaMessageId ?? null }
+        : { status: 'failed', error: result.error ?? 'Octuvia rechazó el envío.' };
+      const nextMeta = { ...(metadata ?? {}), delivery };
+      await saveMessageMetadata(savedMsgId, nextMeta);
+      if (!result.ok) {
+        console.error('[botEngine] Octuvia rejected bot reply:', result.error);
+        const refreshed = await prisma.message.findUnique({ where: { id: savedMsgId } });
+        if (refreshed) {
+          broadcastRealtimeEvent({
+            type: 'message.updated',
+            tenantId: params.tenantId,
+            payload: { ...refreshed, reactions: {}, metadata: nextMeta },
+          });
+        }
+      }
+    }
   }
 }
 

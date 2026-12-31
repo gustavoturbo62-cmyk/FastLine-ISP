@@ -20,7 +20,7 @@ import { installationsRouter } from './routes/installations.js';
 import { messagesRouter } from './routes/messages.js';
 import { mailRouter } from './routes/mail.js';
 import { tenantsRouter } from './routes/tenants.js';
-import { updatesRouter } from './routes/updates.js';
+import { readVersionMeta, updatesRouter } from './routes/updates.js';
 import { ftthRouter } from './routes/ftth.js';
 import { techniciansRouter } from './routes/technicians.js';
 import { receiptsRouter } from './routes/receipts.js';
@@ -141,6 +141,7 @@ export function createApp() {
       status: 'ok',
       service: 'fastline-api',
       version: APP_VERSION,
+      build: readVersionMeta()?.sha ?? null,
       hostingMode: env.HOSTING_MODE,
       uptimeSeconds: Math.floor((Date.now() - startTime) / 1000),
       db: dbStatus,
