@@ -1480,8 +1480,11 @@ publicRouter.post('/webhooks/octuvia', async (req, res) => {
       messageType,
       mediaUrl,
       mediaName,
+      mediaMime,
+      mediaSize,
       octuviaConversationId,
       interactiveReplyId,
+      metadata,
     } = parsed;
 
     const phoneCandidates: string[] = [];
@@ -1520,13 +1523,16 @@ publicRouter.post('/webhooks/octuvia', async (req, res) => {
             messageType,
             mediaUrl,
             mediaName,
+            mediaMime: mediaMime ?? null,
+            mediaSize: mediaSize ?? null,
+            ...(metadata ? { metadata: metadata as object } : {}),
             isRead: false,
           },
         });
         const conv = await tx.conversation.update({
           where: { id: existingConv.id },
           data: {
-            lastMessage: body,
+            lastMessage: messageType === 'LOCATION' ? `📍 ${body}` : body,
             lastMessageAt: msg.createdAt,
             unreadCount: { increment: 1 },
             status: 'OPEN',
@@ -1542,7 +1548,7 @@ publicRouter.post('/webhooks/octuvia', async (req, res) => {
       broadcastRealtimeEvent({
         type: 'message.created',
         tenantId: existingConv.tenantId,
-        payload: { ...createdMsg, reactions: {} },
+        payload: { ...createdMsg, reactions: {}, metadata: metadata ?? null },
       });
       broadcastRealtimeEvent({
         type: 'conversation.updated',
@@ -1579,7 +1585,7 @@ publicRouter.post('/webhooks/octuvia', async (req, res) => {
         channel: 'WHATSAPP',
         status: 'OPEN',
         unreadCount: 1,
-        lastMessage: body,
+        lastMessage: messageType === 'LOCATION' ? `📍 ${body}` : body,
         lastMessageAt: new Date(),
         messages: {
           create: {
@@ -1589,6 +1595,9 @@ publicRouter.post('/webhooks/octuvia', async (req, res) => {
             messageType,
             mediaUrl,
             mediaName,
+            mediaMime: mediaMime ?? null,
+            mediaSize: mediaSize ?? null,
+            ...(metadata ? { metadata: metadata as object } : {}),
             isRead: false,
           },
         },

@@ -223,6 +223,32 @@ async function emitBotReply(params: {
   const savedBody = displayLines.join('\n').trim();
   if (!savedBody && !params.template?.id) return;
 
+  const hasButtons = Boolean(params.buttons && params.buttons.length > 0);
+  const hasList = Boolean(params.listOptions && params.listOptions.length > 0);
+  const hasCta = Boolean(params.cta);
+  const hasTemplate = Boolean(params.template?.id);
+  const metadata =
+    hasButtons || hasList || hasCta || hasTemplate
+      ? {
+          interactive: {
+            type: hasTemplate
+              ? ('template' as const)
+              : hasButtons
+                ? ('buttons' as const)
+                : hasList
+                  ? ('list' as const)
+                  : ('cta_url' as const),
+            footer: params.botName || null,
+            ...(hasButtons ? { buttons: params.buttons } : {}),
+            ...(hasList
+              ? { listButtonText: 'Ver opciones', listOptions: params.listOptions }
+              : {}),
+            ...(hasCta ? { cta: params.cta } : {}),
+            ...(hasTemplate ? { template: params.template } : {}),
+          },
+        }
+      : undefined;
+
   const msg = await prisma.message.create({
     data: {
       conversationId: params.conversationId,
@@ -230,6 +256,7 @@ async function emitBotReply(params: {
       senderUserId: null,
       senderName: params.botName,
       body: savedBody || `[Plantilla: ${params.template?.id}]`,
+      ...(metadata ? { metadata: metadata as object } : {}),
       isRead: true,
     },
   });
@@ -248,7 +275,7 @@ async function emitBotReply(params: {
   broadcastRealtimeEvent({
     type: 'message.created',
     tenantId: params.tenantId,
-    payload: { ...msg, reactions: {} },
+    payload: { ...msg, reactions: {}, metadata: metadata ?? null },
   });
   broadcastRealtimeEvent({
     type: 'conversation.updated',

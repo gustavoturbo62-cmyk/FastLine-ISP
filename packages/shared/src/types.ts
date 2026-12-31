@@ -245,6 +245,54 @@ export interface PublicInstallationView {
   branding: PublicInstallationBranding;
 }
 
+export interface MessageInteractiveButton {
+  id: string;
+  title: string;
+}
+
+export interface MessageInteractiveListOption {
+  id: string;
+  title: string;
+  description?: string;
+}
+
+export interface MessageLocationData {
+  lat: number;
+  lng: number;
+  name?: string | null;
+  address?: string | null;
+  url?: string | null;
+}
+
+export interface MessageMetadata {
+  interactive?: {
+    type: 'buttons' | 'list' | 'cta_url' | 'template';
+    header?: string | null;
+    footer?: string | null;
+    buttons?: MessageInteractiveButton[];
+    listButtonText?: string | null;
+    listOptions?: MessageInteractiveListOption[];
+    cta?: { label: string; url: string } | null;
+    template?: { id: string; body_parameters?: string[] } | null;
+  } | null;
+  interactiveReply?: {
+    id?: string | null;
+    title?: string | null;
+    type?: string | null;
+    contextMessageBody?: string | null;
+  } | null;
+  location?: MessageLocationData | null;
+}
+
+export type MessageMediaType =
+  | 'TEXT'
+  | 'IMAGE'
+  | 'VIDEO'
+  | 'AUDIO'
+  | 'DOCUMENT'
+  | 'STICKER'
+  | 'LOCATION';
+
 export interface MessageItem {
   id: string;
   conversationId: string;
@@ -252,7 +300,7 @@ export interface MessageItem {
   senderUserId: string | null;
   senderName: string;
   body: string;
-  messageType?: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'DOCUMENT' | 'STICKER';
+  messageType?: MessageMediaType;
   mediaUrl?: string | null;
   mediaName?: string | null;
   mediaMime?: string | null;
@@ -262,6 +310,7 @@ export interface MessageItem {
   replyToSender: string | null;
   forwardedFrom: string | null;
   reactions: Record<string, string[]>;
+  metadata?: MessageMetadata | null;
   isPinned: boolean;
   editedAt: string | null;
   isRead: boolean;

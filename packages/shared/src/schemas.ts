@@ -250,7 +250,7 @@ export const createConversationSchema = z.object({
   senderType: z.enum(MESSAGE_SENDER_TYPES).optional().default('AGENT'),
 });
 
-export const MESSAGE_MEDIA_TYPES = ['TEXT', 'IMAGE', 'VIDEO', 'AUDIO', 'DOCUMENT', 'STICKER'] as const;
+export const MESSAGE_MEDIA_TYPES = ['TEXT', 'IMAGE', 'VIDEO', 'AUDIO', 'DOCUMENT', 'STICKER', 'LOCATION'] as const;
 
 export const createMessageSchema = z.object({
   body: z.string().trim().max(4000).optional().default(''),
@@ -259,9 +259,10 @@ export const createMessageSchema = z.object({
   mediaName: optionalTrimmedString(240),
   mediaMime: optionalTrimmedString(120),
   mediaSize: z.number().int().min(0).optional().nullable(),
+  metadata: z.record(z.string(), z.unknown()).optional().nullable(),
   senderType: z.enum(MESSAGE_SENDER_TYPES).optional().default('AGENT'),
   replyToId: optionalTrimmedString(64),
-}).refine((data) => (data.body && data.body.length > 0) || Boolean(data.mediaUrl), {
+}).refine((data) => (data.body && data.body.length > 0) || Boolean(data.mediaUrl) || Boolean(data.metadata), {
   message: 'El mensaje no puede estar vacío.',
 });
 

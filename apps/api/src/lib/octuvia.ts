@@ -36,11 +36,28 @@ export interface OctuviaInboundParsed {
   contactPhone: string | null;
   contactName: string;
   body: string;
-  messageType: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'DOCUMENT' | 'STICKER';
+  messageType: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'DOCUMENT' | 'STICKER' | 'LOCATION';
   mediaUrl: string | null;
   mediaName: string | null;
+  mediaMime?: string | null;
+  mediaSize?: number | null;
   octuviaConversationId?: string | null;
   interactiveReplyId?: string | null;
+  metadata?: {
+    interactiveReply?: {
+      id?: string | null;
+      title?: string | null;
+      type?: string | null;
+      contextMessageBody?: string | null;
+    } | null;
+    location?: {
+      lat: number;
+      lng: number;
+      name?: string | null;
+      address?: string | null;
+      url?: string | null;
+    } | null;
+  } | null;
 }
 
 export async function findOctuviaConnection() {
@@ -418,8 +435,31 @@ export function parseOctuviaWebhook(raw: unknown): OctuviaInboundParsed | null {
     'Contacto Octuvia';
 
   const rawType = String(data.type || msgObj.type || 'TEXT').toUpperCase();
+  const contentLocation =
+    (content.location && typeof content.location === 'object' && !Array.isArray(content.location)
+      ? (content.location as Record<string, unknown>)
+      : null) ||
+    (data.location && typeof data.location === 'object' && !Array.isArray(data.location)
+      ? (data.location as Record<string, unknown>)
+      : null) ||
+    (msgObj.location && typeof msgObj.location === 'object' && !Array.isArray(msgObj.location)
+      ? (msgObj.location as Record<string, unknown>)
+      : null);
+
+  const parsedLat = contentLocation
+    ? Number(contentLocation.latitude ?? contentLocation.lat)
+    : NaN;
+  const parsedLng = contentLocation
+    ? Number(contentLocation.longitude ?? contentLocation.lng ?? contentLocation.lon)
+    : NaN;
+  const hasLocation = Number.isFinite(parsedLat) && Number.isFinite(parsedLng);
+
   const messageType = (
-    ['IMAGE', 'VIDEO', 'AUDIO', 'DOCUMENT', 'STICKER'].includes(rawType) ? rawType : 'TEXT'
+    hasLocation || rawType === 'LOCATION'
+      ? 'LOCATION'
+      : ['IMAGE', 'VIDEO', 'AUDIO', 'DOCUMENT', 'STICKER'].includes(rawType)
+        ? rawType
+        : 'TEXT'
   ) as OctuviaInboundParsed['messageType'];
 
   const lowerType = rawType.toLowerCase();
@@ -440,6 +480,30 @@ export function parseOctuviaWebhook(raw: unknown): OctuviaInboundParsed | null {
     (typeof data.mediaName === 'string' && data.mediaName) ||
     (typeof msgObj.mediaName === 'string' && msgObj.mediaName) ||
     null;
+  const mediaMime =
+    (typeof mediaBlock.mime_type === 'string' && mediaBlock.mime_type) ||
+    (typeof mediaBlock.mimeType === 'string' && mediaBlock.mimeType) ||
+    (typeof data.mediaMime === 'string' && data.mediaMime) ||
+    null;
+  const rawMediaSize = mediaBlock.file_size ?? mediaBlock.size ?? data.mediaSize;
+  const mediaSize =
+    typeof rawMediaSize === 'number' && Number.isFinite(rawMediaSize) && rawMediaSize >= 0
+      ? Math.round(rawMediaSize)
+      : null;
+
+  const locationData = hasLocation
+    ? {
+        lat: parsedLat,
+        lng: parsedLng,
+        name:
+          (typeof contentLocation?.name === 'string' && contentLocation.name.trim()) || null,
+        address:
+          (typeof contentLocation?.address === 'string' && contentLocation.address.trim()) || null,
+        url:
+          (typeof contentLocation?.url === 'string' && contentLocation.url.trim()) ||
+          `https://www.google.com/maps?q=${parsedLat},${parsedLng}`,
+      }
+    : null;
 
   const rawBody =
     (typeof contentText.body === 'string' && contentText.body.trim()) ||
@@ -447,6 +511,9 @@ export function parseOctuviaWebhook(raw: unknown): OctuviaInboundParsed | null {
     (typeof mediaBlock.caption === 'string' && mediaBlock.caption.trim()) ||
     (typeof contentInteractive.title === 'string' && contentInteractive.title.trim()) ||
     (typeof contentInteractive.id === 'string' && contentInteractive.id.trim()) ||
+    (locationData
+      ? locationData.name || locationData.address || `${locationData.lat.toFixed(5)}, ${locationData.lng.toFixed(5)}`
+      : '') ||
     (typeof data.message === 'string' && data.message.trim()) ||
     (typeof data.text === 'string' && data.text.trim()) ||
     (typeof data.body === 'string' && data.body.trim()) ||
@@ -454,7 +521,7 @@ export function parseOctuviaWebhook(raw: unknown): OctuviaInboundParsed | null {
     (typeof msgObj.body === 'string' && msgObj.body.trim()) ||
     '';
 
-  if (!rawBody && !mediaUrl) return null;
+  if (!rawBody && !mediaUrl && !locationData) return null;
 
   const octuviaConversationId =
     (typeof data.conversation_id === 'string' && data.conversation_id.trim()) ||
@@ -464,26 +531,66 @@ export function parseOctuviaWebhook(raw: unknown): OctuviaInboundParsed | null {
     (typeof contentInteractive.id === 'string' && contentInteractive.id.trim()) ||
     (typeof contentInteractive.payload === 'string' && contentInteractive.payload.trim()) ||
     null;
+  const interactiveReplyTitle =
+    (typeof contentInteractive.title === 'string' && contentInteractive.title.trim()) || null;
+  const interactiveReplyType =
+    (typeof contentInteractive.type === 'string' && contentInteractive.type.trim()) ||
+    (interactiveReplyId ? 'button_reply' : null);
+
+  const contextObj =
+    (data.context && typeof data.context === 'object' && !Array.isArray(data.context)
+      ? (data.context as Record<string, unknown>)
+      : null) ||
+    (content.context && typeof content.context === 'object' && !Array.isArray(content.context)
+      ? (content.context as Record<string, unknown>)
+      : null);
+  const contextMessageBody =
+    (typeof contextObj?.body === 'string' && contextObj.body.trim()) ||
+    (typeof contextObj?.message === 'string' && contextObj.message.trim()) ||
+    (typeof contextObj?.text === 'string' && contextObj.text.trim()) ||
+    null;
+
+  const metadata: OctuviaInboundParsed['metadata'] =
+    locationData || interactiveReplyId || interactiveReplyTitle
+      ? {
+          ...(locationData ? { location: locationData } : {}),
+          ...(interactiveReplyId || interactiveReplyTitle
+            ? {
+                interactiveReply: {
+                  id: interactiveReplyId,
+                  title: interactiveReplyTitle,
+                  type: interactiveReplyType,
+                  contextMessageBody,
+                },
+              }
+            : {}),
+        }
+      : null;
 
   return {
     contactPhone,
     contactName,
     body:
       rawBody ||
-      (messageType === 'IMAGE'
-        ? '📷 Imagen'
-        : messageType === 'VIDEO'
-          ? '🎬 Video'
-          : messageType === 'AUDIO'
-            ? '🎤 Nota de voz'
-            : messageType === 'STICKER'
-              ? '✨ Sticker'
-              : '📎 Archivo'),
+      (messageType === 'LOCATION'
+        ? 'Ubicación'
+        : messageType === 'IMAGE'
+          ? '📷 Imagen'
+          : messageType === 'VIDEO'
+            ? '🎬 Video'
+            : messageType === 'AUDIO'
+              ? '🎤 Nota de voz'
+              : messageType === 'STICKER'
+                ? '✨ Sticker'
+                : '📎 Archivo'),
     messageType,
     mediaUrl,
     mediaName,
+    mediaMime,
+    mediaSize,
     octuviaConversationId,
     interactiveReplyId,
+    metadata,
   };
 }
 

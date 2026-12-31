@@ -537,7 +537,9 @@ messagesRouter.post(
               ? `📄 ${d.mediaName ?? 'Documento'}`
               : d.messageType === 'STICKER'
                 ? '🧩 Sticker'
-                : '';
+                : d.messageType === 'LOCATION'
+                  ? '📍 Ubicación'
+                  : '';
     const effectiveBody = d.body?.trim() || fallbackLabel;
 
     // Store base64 media attachments on disk instead of bloating PostgreSQL
@@ -571,6 +573,7 @@ messagesRouter.post(
           mediaName: d.mediaName ?? null,
           mediaMime: storedMediaMime,
           mediaSize: storedMediaSize,
+          ...(d.metadata ? { metadata: d.metadata as Prisma.InputJsonValue } : {}),
           replyToId: validReplyToId,
           replyToBody,
           replyToSender,

@@ -646,7 +646,7 @@ model Message {
   senderUser     User?             @relation(fields: [senderUserId], references: [id], onDelete: SetNull)
   senderName     String
   body           String            @db.Text
-  messageType    String            @default("TEXT") // TEXT | IMAGE | VIDEO | AUDIO | DOCUMENT
+  messageType    String            @default("TEXT") // TEXT | IMAGE | VIDEO | AUDIO | DOCUMENT | STICKER | LOCATION
   mediaUrl       String?           @db.Text
   mediaName      String?
   mediaMime      String?
@@ -656,6 +656,7 @@ model Message {
   replyToSender  String?
   forwardedFrom  String?
   reactions      Json?
+  metadata       Json?
   isPinned       Boolean           @default(false)
   editedAt       DateTime?
   isRead         Boolean           @default(true)

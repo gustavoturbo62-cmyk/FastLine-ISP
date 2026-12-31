@@ -71,6 +71,14 @@ import { GlobalInputField } from '../components/GlobalInputField.js';
 import { CustomerDocumentsSection } from '../components/CustomerDocumentsSection.js';
 import { EmojiPickerPopover } from '../components/EmojiPickerPopover.js';
 import { ModernAudioCard } from '../components/ModernAudioCard.js';
+import {
+  InteractiveMessageAddon,
+  InteractiveReplyBadge,
+  ModernDocumentCard,
+  ModernLocationCard,
+  ModernStickerCard,
+  ModernVideoCard,
+} from '../components/ModernMessageCards.js';
 import { StickerPickerPopover } from '../components/StickerPickerPopover.js';
 
 interface PendingAttachment {
@@ -1255,11 +1263,14 @@ export function MessagesPage() {
   function isAutoFallbackBody(msg: MessageItem): boolean {
     const b = msg.body.trim();
     if (!b) return true;
+    if (msg.messageType === 'LOCATION') return true;
     return (
       b === '📷 Imagen' ||
       b === '🎬 Video' ||
       b === '🎤 Nota de voz' ||
       b === '🧩 Sticker' ||
+      b === '✨ Sticker' ||
+      b === '📍 Ubicación' ||
       b.startsWith('📄 ')
     );
   }
@@ -2149,23 +2160,30 @@ export function MessagesPage() {
                               isAgent ? 'flex-row-reverse' : 'flex-row'
                             }`}
                           >
-                            {/* Standalone Media / Sticker / Document (OUTSIDE bubble) */}
-                            {msg.messageType && msg.messageType !== 'TEXT' && msg.mediaUrl ? (
+                            {/* Standalone Media / Sticker / Document / Location (OUTSIDE bubble) */}
+                            {msg.messageType && msg.messageType !== 'TEXT' && (msg.mediaUrl || msg.messageType === 'LOCATION' || msg.messageType === 'DOCUMENT' || msg.messageType === 'VIDEO' || msg.messageType === 'AUDIO' || msg.messageType === 'STICKER') ? (
                               <div
                                 onContextMenu={(e) => openMsgContextMenu(e, msg)}
                                 className={`flex flex-col gap-1.5 cursor-context-menu ${
                                   isAgent ? 'items-end' : 'items-start'
                                 }`}
                               >
-                                {msg.messageType === 'STICKER' && (
-                                  <img
-                                    src={msg.mediaUrl}
-                                    alt={msg.mediaName ?? 'Sticker'}
-                                    className="w-36 h-36 object-contain drop-shadow-md select-none"
+                                {msg.messageType === 'LOCATION' && (
+                                  <ModernLocationCard
+                                    location={msg.metadata?.location ?? null}
+                                    fallbackBody={msg.body}
+                                    onCopy={(txt) => {
+                                      void navigator.clipboard?.writeText(txt);
+                                      showToast({ variant: 'success', title: 'Coordenadas copiadas' });
+                                    }}
                                   />
                                 )}
 
-                                {msg.messageType === 'IMAGE' && (
+                                {msg.messageType === 'STICKER' && (
+                                  <ModernStickerCard url={msg.mediaUrl} name={msg.mediaName} />
+                                )}
+
+                                {msg.messageType === 'IMAGE' && msg.mediaUrl && (
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -2186,52 +2204,28 @@ export function MessagesPage() {
                                 )}
 
                                 {msg.messageType === 'VIDEO' && (
-                                  <div
-                                    className="rounded-3xl overflow-hidden max-w-[300px] border shadow-sm bg-black"
-                                    style={{ borderColor: 'var(--border-subtle)' }}
-                                  >
-                                    <video
-                                      src={msg.mediaUrl}
-                                      controls
-                                      className="w-full max-h-64 block"
-                                    />
-                                  </div>
+                                  <ModernVideoCard
+                                    url={msg.mediaUrl}
+                                    name={msg.mediaName}
+                                    size={msg.mediaSize}
+                                  />
                                 )}
 
                                 {msg.messageType === 'AUDIO' && (
-                                  <ModernAudioCard src={msg.mediaUrl} isAgent={isAgent} />
+                                  <ModernAudioCard
+                                    src={msg.mediaUrl}
+                                    name={msg.mediaName}
+                                    isAgent={isAgent}
+                                  />
                                 )}
 
                                 {msg.messageType === 'DOCUMENT' && (
-                                  <a
-                                    href={msg.mediaUrl}
-                                    download={msg.mediaName ?? 'documento'}
-                                    className="w-[260px] sm:w-[290px] flex items-center gap-3 p-3 rounded-3xl border shadow-sm transition-all hover:border-[var(--brand-accent)]"
-                                    style={{
-                                      backgroundColor: 'var(--bg-surface)',
-                                      borderColor: 'var(--border-subtle)',
-                                      color: 'var(--text-primary)',
-                                    }}
-                                  >
-                                    <span
-                                      className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0"
-                                      style={{
-                                        backgroundColor: 'var(--md3-accent-container)',
-                                        color: 'var(--brand-accent)',
-                                      }}
-                                    >
-                                      <FileText className="w-5 h-5" />
-                                    </span>
-                                    <div className="min-w-0 flex-1">
-                                      <div className="text-xs font-semibold truncate">
-                                        {msg.mediaName ?? 'Documento'}
-                                      </div>
-                                      <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
-                                        {formatBytes(msg.mediaSize) || 'Archivo adjunto'}
-                                      </div>
-                                    </div>
-                                    <Download className="w-4 h-4 shrink-0 opacity-70" />
-                                  </a>
+                                  <ModernDocumentCard
+                                    url={msg.mediaUrl}
+                                    name={msg.mediaName}
+                                    mime={msg.mediaMime}
+                                    size={msg.mediaSize}
+                                  />
                                 )}
 
                                 {/* Optional caption bubble ONLY if user typed real text */}
@@ -2309,6 +2303,11 @@ export function MessagesPage() {
                                   </div>
                                 )}
 
+                                <InteractiveReplyBadge
+                                  reply={msg.metadata?.interactiveReply}
+                                  isAgent={isAgent}
+                                />
+
                                 <div className="whitespace-pre-wrap break-words">{msg.body}</div>
 
                                 <div
@@ -2344,6 +2343,12 @@ export function MessagesPage() {
                               <MoreVertical className="w-3.5 h-3.5" />
                             </button>
                           </div>
+
+                          {/* Interactive Buttons / List / CTA / Template Addon */}
+                          <InteractiveMessageAddon
+                            interactive={msg.metadata?.interactive}
+                            isAgent={isAgent}
+                          />
 
                           {/* Reaction Chips */}
                           {reactionEntries.length > 0 && (
