@@ -60,11 +60,7 @@ export const customerLoginSchema = z.object({
     .min(6, 'Ingresa un DNI válido')
     .max(20, 'El DNI es demasiado largo')
     .regex(/^[a-zA-Z0-9-]+$/, 'El DNI solo debe contener números o letras'),
-  verificationCode: z
-    .string()
-    .trim()
-    .min(4, 'Ingresa tu código de cliente o los últimos 4 dígitos de tu teléfono')
-    .max(40, 'Código de verificación demasiado largo'),
+  verificationCode: z.string().trim().max(40, 'Código de verificación demasiado largo').optional().default(''),
   rememberMe: z.boolean().optional().default(true),
 });
 

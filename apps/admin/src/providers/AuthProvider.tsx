@@ -38,8 +38,8 @@ interface AuthContextValue {
   ) => Promise<{ ok: boolean; message?: string; user?: AuthUser }>;
   loginAsCustomer: (
     dni: string,
-    verificationCode: string,
-    rememberMe: boolean,
+    verificationCode?: string,
+    rememberMe?: boolean,
   ) => Promise<{ ok: boolean; message?: string; user?: AuthUser }>;
   logout: () => Promise<void>;
   switchTenant: (tenantId: string) => Promise<void>;
@@ -133,7 +133,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const loginAsCustomer = useCallback(
-    async (dni: string, verificationCode: string, rememberMe: boolean) => {
+    async (dni: string, verificationCode = '', rememberMe = true) => {
       const res = await apiFetch<{ accessToken: string; user: AuthUser }>(
         '/admin/api/v1/auth/login-customer',
         {

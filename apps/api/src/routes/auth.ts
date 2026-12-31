@@ -330,7 +330,7 @@ authRouter.post('/login-customer', async (req, res) => {
 
   const { dni, verificationCode, rememberMe } = parsed.data;
   const normalizedDni = dni.trim();
-  const normalizedCode = verificationCode.trim().toLowerCase();
+  const normalizedCode = (verificationCode ?? '').trim().toLowerCase();
 
   try {
     const customer = await prisma.customer.findFirst({
@@ -352,22 +352,24 @@ authRouter.post('/login-customer', async (req, res) => {
         res,
         401,
         'INVALID_CUSTOMER_CREDENTIALS',
-        'DNI o código de verificación incorrecto.',
+        'No se encontró un cliente activo con ese DNI.',
       );
     }
 
-    const phoneDigits = (customer.phone ?? '').replace(/\D/g, '');
-    const last4Phone = phoneDigits.length >= 4 ? phoneDigits.slice(-4) : '';
-    const matchesCode = Boolean(customer.code && customer.code.trim().toLowerCase() === normalizedCode);
-    const matchesPhoneLast4 = Boolean(last4Phone && normalizedCode.replace(/\D/g, '') === last4Phone);
+    if (normalizedCode) {
+      const phoneDigits = (customer.phone ?? '').replace(/\D/g, '');
+      const last4Phone = phoneDigits.length >= 4 ? phoneDigits.slice(-4) : '';
+      const matchesCode = Boolean(customer.code && customer.code.trim().toLowerCase() === normalizedCode);
+      const matchesPhoneLast4 = Boolean(last4Phone && normalizedCode.replace(/\D/g, '') === last4Phone);
 
-    if (!matchesCode && !matchesPhoneLast4) {
-      return sendError(
-        res,
-        401,
-        'INVALID_CUSTOMER_CREDENTIALS',
-        'DNI o código de verificación incorrecto. Usa tu código de cliente o los últimos 4 dígitos de tu teléfono.',
-      );
+      if (!matchesCode && !matchesPhoneLast4) {
+        return sendError(
+          res,
+          401,
+          'INVALID_CUSTOMER_CREDENTIALS',
+          'DNI o código de verificación incorrecto.',
+        );
+      }
     }
 
     const rawRefresh = generateRefreshToken();

@@ -65,9 +65,8 @@ export function LoginPage() {
   const [pin, setPin] = useState('');
   const [showPin, setShowPin] = useState(false);
 
-  // Customer: DNI + verification code (customer code or last 4 digits of phone)
+  // Customer: DNI
   const [dni, setDni] = useState('');
-  const [verificationCode, setVerificationCode] = useState('');
 
   const [rememberMe, setRememberMe] = useState(true);
   const [fieldErrors, setFieldErrors] = useState<{
@@ -75,7 +74,6 @@ export function LoginPage() {
     password?: string;
     pin?: string;
     dni?: string;
-    verificationCode?: string;
   }>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -154,26 +152,21 @@ export function LoginPage() {
       return;
     }
 
-    // Customer tab: DNI + verificationCode login
-    const parsed = customerLoginSchema.safeParse({ dni, verificationCode, rememberMe });
+    // Customer tab: DNI-only login
+    const parsed = customerLoginSchema.safeParse({ dni, verificationCode: '', rememberMe });
     if (!parsed.success) {
       const errors = parsed.error.flatten().fieldErrors;
       setFieldErrors({
         dni: errors.dni?.[0],
-        verificationCode: errors.verificationCode?.[0],
       });
       return;
     }
 
     setIsSubmitting(true);
     try {
-      const result = await loginAsCustomer(
-        parsed.data.dni,
-        parsed.data.verificationCode,
-        parsed.data.rememberMe,
-      );
+      const result = await loginAsCustomer(parsed.data.dni, '', parsed.data.rememberMe);
       if (!result.ok) {
-        setFormError(result.message ?? 'DNI o código de verificación incorrecto.');
+        setFormError(result.message ?? 'No se encontró un cliente activo con ese DNI.');
         return;
       }
       showToast({
@@ -215,7 +208,7 @@ export function LoginPage() {
 
       <main className="relative z-10 w-full max-w-[420px] animate-md3-dialog">
         <div
-          className="rounded-[2rem] border p-6 sm:p-8 space-y-6"
+          className="rounded-[2rem] border p-6 sm:p-8 flex flex-col gap-6 min-h-[472px]"
           style={{
             borderColor: 'color-mix(in srgb, var(--border-subtle) 85%, transparent)',
             backgroundColor: 'color-mix(in srgb, var(--bg-surface) 94%, transparent)',
@@ -267,7 +260,7 @@ export function LoginPage() {
             })}
           </div>
 
-          <form onSubmit={handleSubmit} noValidate className="space-y-4">
+          <form onSubmit={handleSubmit} noValidate className="flex-1 flex flex-col gap-4">
             {formError && (
               <div
                 role="alert"
@@ -441,13 +434,19 @@ export function LoginPage() {
                     <div className="relative">
                       <input
                         id="pin"
-                        type={showPin ? 'text' : 'password'}
+                        type="text"
                         autoFocus
                         inputMode="numeric"
                         pattern="[0-9]*"
                         maxLength={8}
-                        autoComplete="one-time-code"
-                        name="fastline_numeric_pin"
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="off"
+                        spellCheck={false}
+                        data-lpignore="true"
+                        data-1p-ignore="true"
+                        data-form-type="other"
+                        name="numeric_pin_code"
                         placeholder="••••••"
                         value={pin}
                         onKeyDown={(e) => {
@@ -459,6 +458,12 @@ export function LoginPage() {
                           ) {
                             e.preventDefault();
                           }
+                        }}
+                        onPaste={(e) => {
+                          const text = e.clipboardData.getData('text');
+                          const digits = text.replace(/\D/g, '').slice(0, 8);
+                          e.preventDefault();
+                          setPin(digits);
                         }}
                         onChange={(e) => {
                           const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 8);
@@ -474,6 +479,7 @@ export function LoginPage() {
                                 ? 'color-mix(in srgb, #059669 45%, transparent)'
                                 : 'transparent',
                             color: 'var(--text-primary)',
+                            WebkitTextSecurity: showPin ? 'none' : 'disc',
                           } as CSSProperties
                         }
                       />
@@ -486,32 +492,6 @@ export function LoginPage() {
                       >
                         {showPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
-                    </div>
-
-                    {/* Visual PIN progress dots */}
-                    <div className="flex items-center justify-center gap-2 py-1" aria-hidden="true">
-                      {Array.from({ length: 8 }).map((_, idx) => {
-                        const filled = idx < pin.length;
-                        const optional = idx >= 6;
-                        return (
-                          <span
-                            key={idx}
-                            className={`rounded-full transition-all duration-150 ${
-                              filled ? 'w-2.5 h-2.5 scale-110' : 'w-2 h-2'
-                            }`}
-                            style={{
-                              backgroundColor: filled
-                                ? pinReady
-                                  ? '#059669'
-                                  : 'var(--brand-primary)'
-                                : optional
-                                  ? 'transparent'
-                                  : 'var(--border-strong)',
-                              border: optional && !filled ? '1px dashed var(--border-strong)' : 'none',
-                            }}
-                          />
-                        );
-                      })}
                     </div>
 
                     <p className="text-[11px] text-center" style={{ color: 'var(--text-muted)' }}>
@@ -562,31 +542,6 @@ export function LoginPage() {
                     }}
                   />
                 </div>
-                <div className="space-y-1.5 pt-1">
-                  <label htmlFor="customer-verify" className="block text-xs font-semibold">
-                    Código de cliente o últimos 4 dígitos del teléfono
-                  </label>
-                  <input
-                    id="customer-verify"
-                    type="text"
-                    maxLength={40}
-                    autoComplete="off"
-                    placeholder="Ej. CLI-0001 o últimos 4 dígitos"
-                    value={verificationCode}
-                    onChange={(e) => setVerificationCode(e.target.value)}
-                    className="w-full h-12 px-4 text-base sm:text-sm font-mono tracking-wider rounded-2xl border outline-none transition-all focus:border-[var(--brand-primary)] focus:ring-4 focus:ring-[color-mix(in_srgb,var(--brand-primary)_14%,transparent)]"
-                    style={{
-                      backgroundColor: 'var(--bg-subtle)',
-                      borderColor: fieldErrors.verificationCode ? 'var(--brand-danger)' : 'transparent',
-                      color: 'var(--text-primary)',
-                    }}
-                  />
-                  {fieldErrors.verificationCode && (
-                    <p className="text-xs" style={{ color: 'var(--brand-danger)' }}>
-                      {fieldErrors.verificationCode}
-                    </p>
-                  )}
-                </div>
                 <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
                   Consulta tu contrato, recibos con IGV y actas con tu documento registrado.
                 </p>
@@ -598,7 +553,7 @@ export function LoginPage() {
               </div>
             )}
 
-            <label className="flex items-center gap-2.5 text-xs cursor-pointer select-none pt-1">
+            <label className="flex items-center gap-2.5 text-xs cursor-pointer select-none pt-1 mt-auto">
               <input
                 type="checkbox"
                 checked={rememberMe}
