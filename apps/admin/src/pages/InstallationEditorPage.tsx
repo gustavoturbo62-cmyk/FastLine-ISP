@@ -671,15 +671,21 @@ export function InstallationEditorPage() {
         onSubmit={(e) => void handleSubmit(e)}
         className="w-full max-w-4xl mx-auto space-y-5"
       >
-        {/* Minimal inline title row with MD3 correlative badge */}
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight truncate">
+        {/* Sticky MD3 header row with correlative badge */}
+        <div
+          className="sticky top-0 z-20 -mx-4 sm:-mx-6 px-4 sm:px-6 pt-3 pb-3 border-b flex items-center justify-between gap-3 backdrop-blur-xl"
+          style={{
+            borderColor: 'var(--border-subtle)',
+            backgroundColor: 'color-mix(in srgb, var(--bg-canvas) 88%, transparent)',
+          }}
+        >
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-lg sm:text-xl font-bold tracking-tight truncate">
                 {isEditing ? 'Editar acta de instalación' : 'Nueva acta de instalación'}
               </h1>
               <span
-                className="px-3 py-1 rounded-full text-[11px] font-bold font-mono tabular-nums"
+                className="px-2.5 py-0.5 rounded-full text-[11px] font-bold font-mono tabular-nums shrink-0"
                 style={{
                   backgroundColor: 'var(--md3-accent-container)',
                   color: 'var(--brand-accent)',
@@ -688,7 +694,7 @@ export function InstallationEditorPage() {
                 {recordCode || form.code || 'Correlativo automático'}
               </span>
             </div>
-            <p className="text-xs sm:text-sm mt-0.5" style={{ color: 'var(--text-muted)' }}>
+            <p className="text-[11px] sm:text-xs mt-0.5 truncate" style={{ color: 'var(--text-muted)' }}>
               Completa los datos del cliente, ubicación, OLT, equipos, materiales y firmas de conformidad.
             </p>
           </div>
@@ -697,13 +703,14 @@ export function InstallationEditorPage() {
             onClick={() => navigate(backPath)}
             title="Volver a actas"
             aria-label="Volver a actas"
-            className="h-9 px-3 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer hover:border-[var(--border-strong)] transition-colors shrink-0"
+            className="h-10 px-3.5 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:border-[var(--border-strong)] transition-all active:scale-95 shrink-0"
             style={{
               borderColor: 'var(--border-subtle)',
               backgroundColor: 'var(--bg-surface)',
+              boxShadow: 'var(--md3-elevation-1)',
             }}
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
+            <ArrowLeft className="w-4 h-4" />
             <span className="hidden sm:inline">Volver</span>
           </button>
         </div>

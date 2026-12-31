@@ -2,13 +2,18 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
-  ArrowDown,
   ArrowLeft,
-  ArrowUp,
   Backpack,
+  Banknote,
+  Building2,
+  CalendarDays,
   Check,
   ChevronRight,
   ClipboardCheck,
+  Clock,
+  ExternalLink,
+  Eye,
+  EyeOff,
   FileSignature,
   Home,
   Loader2,
@@ -17,6 +22,7 @@ import {
   MapPin,
   MessageCircle,
   Moon,
+  Navigation,
   Package,
   Phone,
   Plus,
@@ -26,15 +32,18 @@ import {
   SlidersHorizontal,
   Sun,
   User,
+  Wifi,
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api.js';
+import { isNativeApp, openNativeSettings, triggerNativeHaptic } from '../lib/nativeBridge.js';
 import { useAuth } from '../providers/AuthProvider.js';
 import { useConfirm } from '../providers/ConfirmModalProvider.js';
 import { useToast } from '../providers/GlobalToastProvider.js';
 import { useSystemConfig } from '../providers/SystemConfigProvider.js';
 import { SignaturePad } from '../components/SignaturePad.js';
-import { BackpackPage } from './BackpackPage.js';
+import { ContractDocumentView } from '../components/ContractDocumentView.js';
+import { TechnicianBackpackView } from '../components/TechnicianBackpackView.js';
 
 type TechTab = 'home' | 'installations' | 'backpack' | 'profile';
 type StatusFilter = 'ALL' | 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED';
@@ -48,13 +57,20 @@ interface InstallationItem {
   address: string | null;
   city: string | null;
   zone: string | null;
+  coordinates?: string | null;
   routerModel: string | null;
   shareToken: string | null;
   technicianId: string | null;
   customerSignature?: string | null;
+  technicianSignature?: string | null;
+  signedByName?: string | null;
+  signedByDocument?: string | null;
   customer?: {
     id?: string;
+    code?: string | null;
     fullName: string;
+    documentType?: string | null;
+    documentNumber?: string | null;
     phone: string | null;
     email?: string | null;
     address?: string | null;
@@ -70,6 +86,26 @@ interface InstallationItem {
     uploadMbps?: number | null;
   } | null;
 }
+
+interface HrMeProfile {
+  position: string;
+  area: string;
+  baseSalary: number;
+  monthlyBonus: number;
+  bonusReason: string;
+  workModality: string;
+  entryTime: string;
+  exitTime: string;
+  shiftLabel: string;
+  workDays: string[];
+  specialDays: Array<{ day: string; shift: string; entryTime: string }>;
+  contractType: string;
+  hireDate: string;
+  accountStatus: 'ACTIVE' | 'VACATION' | 'LICENSE' | 'INACTIVE';
+  vacationDays: number;
+}
+
+const WEEK_DAYS = ['LUN', 'MAR', 'MIE', 'JUE', 'VIE', 'SAB', 'DOM'] as const;
 
 const STATUS_META: Record<string, { label: string; color: string; bg: string; step: number }> = {
   DRAFT: { label: 'Borrador', color: 'var(--text-muted)', bg: 'var(--bg-subtle)', step: 0 },
@@ -149,6 +185,14 @@ export function TechnicianAppPage() {
   const [signatureDraft, setSignatureDraft] = useState('');
   const [savingSignature, setSavingSignature] = useState(false);
 
+  // Map / Location WebView floating modal
+  const [locationItem, setLocationItem] = useState<InstallationItem | null>(null);
+
+  // Technician HR profile (salary & schedule)
+  const [hrProfile, setHrProfile] = useState<HrMeProfile | null>(null);
+  const [hrLoading, setHrLoading] = useState(false);
+  const [showSalary, setShowSalary] = useState(false);
+
   const loadInstallations = useCallback(async () => {
     setLoading(true);
     const res = await apiFetch<InstallationItem[]>('/admin/api/v1/installations?limit=50');
@@ -158,9 +202,19 @@ export function TechnicianAppPage() {
     }
   }, []);
 
+  const loadHrProfile = useCallback(async () => {
+    setHrLoading(true);
+    const res = await apiFetch<{ tenantName: string; profile: HrMeProfile }>('/admin/api/v1/hr/me');
+    setHrLoading(false);
+    if (res.ok && res.data?.profile) {
+      setHrProfile(res.data.profile);
+    }
+  }, []);
+
   useEffect(() => {
     void loadInstallations();
-  }, [loadInstallations]);
+    void loadHrProfile();
+  }, [loadInstallations, loadHrProfile]);
 
   const myItems = useMemo(() => {
     if (!user) return items;
@@ -343,61 +397,58 @@ export function TechnicianAppPage() {
       className="min-h-dvh flex flex-col overflow-x-hidden md3-responsive md3-field-app"
       style={{ backgroundColor: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
     >
-      {/* Header */}
+      {/* Header (Material Design 3 Small Top App Bar) */}
       {selectedItem ? (
-        <header className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-5 pb-3 flex items-center justify-between gap-3">
+        <header className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-4 pb-3 flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => setSelectedId(null)}
             aria-label="Volver"
-            className="w-10 h-10 rounded-full flex items-center justify-center border cursor-pointer transition-all active:scale-95 shrink-0"
+            className="w-11 h-11 rounded-full flex items-center justify-center cursor-pointer transition-all active:scale-95 shrink-0"
             style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderColor: 'var(--border-subtle)',
-              boxShadow: 'var(--md3-elevation-1)',
+              backgroundColor: 'var(--md3-surface-high)',
+              color: 'var(--text-primary)',
             }}
           >
-            <ArrowLeft className="w-4 h-4" />
+            <ArrowLeft className="w-5 h-5" />
           </button>
 
-          <span className="text-sm font-semibold tracking-tight">Detalles</span>
+          <span className="text-[17px] font-semibold tracking-tight">Detalles</span>
 
           <button
             type="button"
             onClick={toggleTheme}
             aria-label={isDark ? 'Modo claro' : 'Modo oscuro'}
-            className="w-10 h-10 rounded-full flex items-center justify-center border cursor-pointer transition-all active:scale-95 shrink-0"
+            className="w-11 h-11 rounded-full flex items-center justify-center cursor-pointer transition-all active:scale-95 shrink-0"
             style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderColor: 'var(--border-subtle)',
-              boxShadow: 'var(--md3-elevation-1)',
+              backgroundColor: 'var(--md3-surface-high)',
+              color: 'var(--text-primary)',
             }}
           >
-            {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            {isDark ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
           </button>
         </header>
       ) : (
-        <header className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-5 pb-3 flex items-center justify-between gap-3">
+        <header className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-4 pb-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div
-              className="w-11 h-11 rounded-full flex items-center justify-center text-xs font-bold shrink-0 border"
+              className="w-12 h-12 rounded-full flex items-center justify-center text-sm font-bold shrink-0 tracking-tight"
               style={{
-                backgroundColor: 'var(--bg-surface)',
-                borderColor: 'var(--border-subtle)',
-                boxShadow: 'var(--md3-elevation-1)',
+                backgroundColor: 'var(--md3-primary-container)',
+                color: 'var(--md3-on-primary-container)',
               }}
             >
               {getInitials(user?.fullName)}
             </div>
             <div className="min-w-0">
-              <div className="text-sm font-semibold tracking-tight truncate">
+              <div className="text-[17px] font-semibold tracking-tight truncate leading-tight">
                 Hola, {firstName}
               </div>
               <div
-                className="flex items-center gap-1 text-[11px] truncate"
+                className="flex items-center gap-1 text-xs truncate mt-0.5"
                 style={{ color: 'var(--text-muted)' }}
               >
-                <MapPin className="w-3 h-3 shrink-0" />
+                <MapPin className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">{company.tradeName} · Técnico</span>
               </div>
             </div>
@@ -408,34 +459,32 @@ export function TechnicianAppPage() {
               type="button"
               onClick={() => void loadInstallations()}
               aria-label="Actualizar actas"
-              className="w-10 h-10 rounded-full flex items-center justify-center border cursor-pointer transition-all active:scale-95"
+              className="w-11 h-11 rounded-full flex items-center justify-center cursor-pointer transition-all active:scale-95"
               style={{
-                backgroundColor: 'var(--bg-surface)',
-                borderColor: 'var(--border-subtle)',
-                boxShadow: 'var(--md3-elevation-1)',
+                backgroundColor: 'var(--md3-surface-high)',
+                color: 'var(--text-primary)',
               }}
             >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-[18px] h-[18px] ${loading ? 'animate-spin' : ''}`} />
             </button>
             <button
               type="button"
               onClick={toggleTheme}
               aria-label={isDark ? 'Modo claro' : 'Modo oscuro'}
-              className="w-10 h-10 rounded-full flex items-center justify-center border cursor-pointer transition-all active:scale-95"
+              className="w-11 h-11 rounded-full flex items-center justify-center cursor-pointer transition-all active:scale-95"
               style={{
-                backgroundColor: 'var(--bg-surface)',
-                borderColor: 'var(--border-subtle)',
-                boxShadow: 'var(--md3-elevation-1)',
+                backgroundColor: 'var(--md3-surface-high)',
+                color: 'var(--text-primary)',
               }}
             >
-              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              {isDark ? <Sun className="w-[18px] h-[18px]" /> : <Moon className="w-[18px] h-[18px]" />}
             </button>
           </div>
         </header>
       )}
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-2xl mx-auto px-4 sm:px-6 pt-2 pb-32 space-y-4">
+      <main className="flex-1 w-full max-w-2xl mx-auto px-4 sm:px-6 pt-2 pb-32 space-y-5">
         {selectedItem ? (
           <InstallationDetailView
             item={selectedItem}
@@ -447,18 +496,18 @@ export function TechnicianAppPage() {
               setContractItem(selectedItem);
               setSignatureDraft(selectedItem.customerSignature || '');
             }}
+            onOpenLocation={() => setLocationItem(selectedItem)}
           />
         ) : activeTab === 'home' ? (
           <>
-            {/* Bento KPI Widgets Row */}
+            {/* MD3 KPI Bento Row */}
             <section className="grid grid-cols-2 gap-3.5">
-              {/* Surface card with vertical mini progress bars */}
+              {/* Surface Container Low card with labeled vertical progress capsules */}
               <div
-                className="rounded-[1.75rem] border p-4 sm:p-5 flex flex-col justify-between gap-4"
+                className="rounded-[28px] border p-4 sm:p-5 flex flex-col justify-between gap-4 min-w-0"
                 style={{
-                  backgroundColor: 'var(--bg-surface)',
-                  borderColor: 'var(--border-subtle)',
-                  boxShadow: 'var(--md3-elevation-1)',
+                  backgroundColor: 'var(--md3-surface-low)',
+                  borderColor: 'var(--md3-outline-variant)',
                 }}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -466,14 +515,17 @@ export function TechnicianAppPage() {
                     Resumen
                   </span>
                   <span
-                    className="text-lg font-bold tabular-nums leading-none"
-                    style={{ color: 'var(--text-primary)' }}
+                    className="px-2.5 py-0.5 rounded-full text-xs font-bold tabular-nums leading-5"
+                    style={{
+                      backgroundColor: 'var(--md3-secondary-container)',
+                      color: 'var(--md3-on-secondary-container)',
+                    }}
                   >
                     {stats.pct}%
                   </span>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 items-end h-12">
+                <div className="grid grid-cols-3 gap-2 items-end">
                   {[
                     {
                       label: 'Pend.',
@@ -492,91 +544,100 @@ export function TechnicianAppPage() {
                     },
                   ].map((b) => {
                     const h =
-                      stats.total > 0 ? Math.max(18, Math.round((b.count / stats.total) * 100)) : 18;
+                      stats.total > 0 ? Math.max(18, Math.round((b.count / stats.total) * 100)) : 14;
                     return (
-                      <div key={b.label} className="flex flex-col items-center gap-1 h-full justify-end">
+                      <div key={b.label} className="flex flex-col items-center gap-1.5 min-w-0">
                         <div
-                          className="w-full rounded-full overflow-hidden flex items-end"
-                          style={{ height: '32px', backgroundColor: 'var(--bg-subtle)' }}
+                          className="w-7 rounded-full overflow-hidden flex items-end"
+                          style={{ height: '44px', backgroundColor: 'var(--md3-surface-high)' }}
                         >
                           <div
                             className="w-full rounded-full transition-all duration-300"
                             style={{ height: `${h}%`, backgroundColor: b.color }}
                           />
                         </div>
-                        <span className="text-[10px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                          {b.count}
-                        </span>
+                        <div className="flex flex-col items-center leading-tight">
+                          <span
+                            className="text-xs font-bold tabular-nums"
+                            style={{ color: 'var(--text-primary)' }}
+                          >
+                            {b.count}
+                          </span>
+                          <span
+                            className="text-[10px] truncate"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            {b.label}
+                          </span>
+                        </div>
                       </div>
                     );
                   })}
                 </div>
               </div>
 
-              {/* Brand primary card with SVG progress ring */}
+              {/* MD3 Primary Container hero card with progress ring */}
               <div
-                className="rounded-[1.75rem] p-4 sm:p-5 flex flex-col justify-between gap-3"
+                className="rounded-[28px] p-4 sm:p-5 flex flex-col justify-between gap-3 min-w-0"
                 style={{
-                  backgroundColor: 'var(--brand-primary)',
-                  color: 'var(--brand-primary-foreground)',
-                  boxShadow: 'var(--md3-elevation-1)',
+                  backgroundColor: 'var(--md3-primary-container)',
+                  color: 'var(--md3-on-primary-container)',
                 }}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div
-                      className="text-xs"
-                      style={{
-                        color: 'color-mix(in srgb, var(--brand-primary-foreground) 72%, transparent)',
-                      }}
-                    >
-                      Pendientes
-                    </div>
-                    <div className="text-2xl font-bold tabular-nums mt-0.5 leading-none">
+                    <div className="text-xs font-medium opacity-80">Pendientes</div>
+                    <div className="text-3xl font-bold tabular-nums mt-1 leading-none tracking-tight">
                       {stats.scheduled + stats.inProgress}
                     </div>
                   </div>
-                  <svg width="52" height="52" viewBox="0 0 56 56" className="shrink-0 -rotate-90">
-                    <circle
-                      cx="28"
-                      cy="28"
-                      r={ringRadius}
-                      fill="none"
-                      stroke="color-mix(in srgb, var(--brand-primary-foreground) 22%, transparent)"
-                      strokeWidth="5"
-                    />
-                    <circle
-                      cx="28"
-                      cy="28"
-                      r={ringRadius}
-                      fill="none"
-                      stroke="var(--brand-primary-foreground)"
-                      strokeWidth="5"
-                      strokeLinecap="round"
-                      strokeDasharray={ringCircumference}
-                      strokeDashoffset={ringOffset}
-                    />
-                  </svg>
+                  <div className="relative shrink-0 w-[52px] h-[52px] flex items-center justify-center">
+                    <svg width="52" height="52" viewBox="0 0 56 56" className="-rotate-90">
+                      <circle
+                        cx="28"
+                        cy="28"
+                        r={ringRadius}
+                        fill="none"
+                        stroke="color-mix(in srgb, var(--md3-on-primary-container) 18%, transparent)"
+                        strokeWidth="5.5"
+                      />
+                      <circle
+                        cx="28"
+                        cy="28"
+                        r={ringRadius}
+                        fill="none"
+                        stroke="var(--md3-on-primary-container)"
+                        strokeWidth="5.5"
+                        strokeLinecap="round"
+                        strokeDasharray={ringCircumference}
+                        strokeDashoffset={ringOffset}
+                      />
+                    </svg>
+                    <span className="absolute text-[10px] font-bold tabular-nums">
+                      {stats.pct}%
+                    </span>
+                  </div>
                 </div>
+
                 <div
-                  className="text-[11px] truncate"
+                  className="inline-flex items-center gap-1.5 self-start px-2.5 py-1 rounded-full text-[11px] font-semibold max-w-full"
                   style={{
-                    color: 'color-mix(in srgb, var(--brand-primary-foreground) 72%, transparent)',
+                    backgroundColor: 'color-mix(in srgb, var(--md3-on-primary-container) 12%, transparent)',
                   }}
                 >
-                  {stats.inProgress} en progreso ahora
+                  <Clock className="w-3 h-3 shrink-0" />
+                  <span className="truncate">{stats.inProgress} en progreso</span>
                 </div>
               </div>
             </section>
 
-            {/* Modern Client Card with nested Ver acta & Contrato cards */}
-            {activeTracking && (
+            {/* Active Installation Card OR MD3 Empty State */}
+            {activeTracking ? (
               <section
-                className="rounded-[1.75rem] border p-4 sm:p-5 space-y-4"
+                className="rounded-[28px] border p-5 space-y-4"
                 style={{
-                  backgroundColor: 'var(--bg-surface)',
-                  borderColor: 'var(--border-subtle)',
-                  boxShadow: 'var(--md3-elevation-1)',
+                  backgroundColor: 'var(--md3-surface-low)',
+                  borderColor: 'var(--md3-outline-variant)',
                 }}
               >
                 <div
@@ -587,28 +648,31 @@ export function TechnicianAppPage() {
                     <span
                       className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0"
                       style={{
-                        backgroundColor: 'var(--md3-accent-container)',
-                        color: 'var(--brand-accent)',
+                        backgroundColor: 'var(--md3-secondary-container)',
+                        color: 'var(--md3-on-secondary-container)',
                       }}
                     >
                       <User className="w-5 h-5" />
                     </span>
                     <div className="min-w-0">
-                      <div className="text-sm font-semibold truncate">
+                      <div className="text-[15px] font-semibold truncate">
                         {activeTracking.customer?.fullName || 'Cliente'}
                       </div>
                       <div
-                        className="text-xs font-medium truncate mt-0.5"
+                        className="text-xs font-medium truncate mt-0.5 flex items-center gap-1"
                         style={{ color: 'var(--text-muted)' }}
                       >
-                        {activeTracking.service?.name || 'Plan Internet Fijo'}
+                        <Wifi className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">
+                          {activeTracking.service?.name || 'Plan Internet Fijo'}
+                        </span>
                       </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <span
-                      className="px-2.5 py-1 rounded-full text-[10px] font-semibold"
+                      className="px-3 py-1 rounded-full text-[11px] font-semibold"
                       style={{
                         backgroundColor: (STATUS_META[activeTracking.status] ?? STATUS_META.DRAFT).bg,
                         color: (STATUS_META[activeTracking.status] ?? STATUS_META.DRAFT).color,
@@ -616,36 +680,37 @@ export function TechnicianAppPage() {
                     >
                       {(STATUS_META[activeTracking.status] ?? STATUS_META.DRAFT).label}
                     </span>
-                    <ChevronRight className="w-4 h-4 opacity-40" />
+                    <ChevronRight className="w-4 h-4 opacity-45" />
                   </div>
                 </div>
 
-                {/* Action Cards nested inside Client Card */}
-                <div
-                  className="grid grid-cols-2 gap-3 pt-4 border-t"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                >
+                <ProgressTrack
+                  steps={['Programada', 'En progreso', 'Completada']}
+                  step={(STATUS_META[activeTracking.status] ?? STATUS_META.DRAFT).step}
+                />
+
+                {/* Tonal Action Cards nested inside Active Installation Card */}
+                <div className="grid grid-cols-2 gap-3 pt-1">
                   <button
                     type="button"
                     onClick={() => navigate(`/installations/${activeTracking.id}/edit`)}
-                    className="rounded-2xl border p-3.5 text-left flex items-center gap-3 cursor-pointer transition-all hover:border-[var(--border-strong)] active:scale-[0.98]"
+                    className="rounded-2xl p-3.5 text-left flex items-center gap-3 cursor-pointer transition-all active:scale-[0.98]"
                     style={{
-                      backgroundColor: 'var(--bg-canvas)',
-                      borderColor: 'var(--border-subtle)',
+                      backgroundColor: 'var(--md3-surface-high)',
                     }}
                   >
                     <span
-                      className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                      className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
                       style={{
-                        backgroundColor: 'var(--md3-accent-container)',
-                        color: 'var(--brand-accent)',
+                        backgroundColor: 'var(--md3-secondary-container)',
+                        color: 'var(--md3-on-secondary-container)',
                       }}
                     >
                       <ClipboardCheck className="w-4 h-4" />
                     </span>
                     <div className="min-w-0">
                       <div className="text-xs font-semibold truncate">Ver acta</div>
-                      <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+                      <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
                         Abrir y editar
                       </div>
                     </div>
@@ -657,46 +722,164 @@ export function TechnicianAppPage() {
                       setContractItem(activeTracking);
                       setSignatureDraft(activeTracking.customerSignature || '');
                     }}
-                    className="rounded-2xl border p-3.5 text-left flex items-center gap-3 cursor-pointer transition-all hover:border-[var(--border-strong)] active:scale-[0.98]"
+                    className="rounded-2xl p-3.5 text-left flex items-center gap-3 cursor-pointer transition-all active:scale-[0.98]"
                     style={{
-                      backgroundColor: 'var(--bg-canvas)',
-                      borderColor: 'var(--border-subtle)',
+                      backgroundColor: 'var(--md3-surface-high)',
                     }}
                   >
                     <span
-                      className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                      className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
                       style={{
                         backgroundColor: activeTracking.customerSignature
-                          ? 'color-mix(in srgb, #059669 14%, transparent)'
-                          : 'var(--md3-accent-container)',
-                        color: activeTracking.customerSignature ? '#059669' : 'var(--brand-accent)',
+                          ? 'color-mix(in srgb, #059669 16%, transparent)'
+                          : 'var(--md3-secondary-container)',
+                        color: activeTracking.customerSignature
+                          ? '#059669'
+                          : 'var(--md3-on-secondary-container)',
                       }}
                     >
                       <FileSignature className="w-4 h-4" />
                     </span>
                     <div className="min-w-0">
                       <div className="text-xs font-semibold truncate">Contrato</div>
-                      <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
-                        {activeTracking.customerSignature ? 'Firmado' : 'Revisar y firmar'}
+                      <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
+                        {activeTracking.customerSignature ? 'Firmado' : 'Firmar'}
                       </div>
                     </div>
                   </button>
                 </div>
               </section>
+            ) : (
+              <section
+                className="rounded-[28px] border p-6 sm:p-7 flex flex-col items-center text-center gap-3.5"
+                style={{
+                  backgroundColor: 'var(--md3-surface-low)',
+                  borderColor: 'var(--md3-outline-variant)',
+                }}
+              >
+                <div
+                  className="w-14 h-14 rounded-[20px] flex items-center justify-center"
+                  style={{
+                    backgroundColor: 'var(--md3-primary-container)',
+                    color: 'var(--md3-on-primary-container)',
+                  }}
+                >
+                  <ClipboardCheck className="w-6 h-6" />
+                </div>
+                <div className="space-y-1 max-w-xs">
+                  <div className="text-base font-semibold tracking-tight">
+                    Sin actas pendientes
+                  </div>
+                  <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                    Cuando tengas instalaciones asignadas aparecerán aquí con acceso rápido a firma y seguimiento.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => navigate('/installations/new')}
+                    className="h-11 px-5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all active:scale-95"
+                    style={{
+                      backgroundColor: 'var(--brand-primary)',
+                      color: 'var(--brand-primary-foreground)',
+                    }}
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Nueva acta</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('installations')}
+                    className="h-11 px-5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all active:scale-95"
+                    style={{
+                      backgroundColor: 'var(--md3-secondary-container)',
+                      color: 'var(--md3-on-secondary-container)',
+                    }}
+                  >
+                    <span>Ver actas</span>
+                  </button>
+                </div>
+              </section>
             )}
+
+            {/* MD3 Quick Actions Grid (4-column app style) */}
+            <section className="space-y-3">
+              <div className="px-1 flex items-center justify-between">
+                <h2 className="text-sm font-semibold tracking-tight">Accesos rápidos</h2>
+              </div>
+
+              <div className="grid grid-cols-4 gap-2">
+                {[
+                  {
+                    title: 'Nueva acta',
+                    icon: Plus,
+                    toneBg: 'var(--md3-primary-container)',
+                    toneFg: 'var(--md3-on-primary-container)',
+                    onClick: () => navigate('/installations/new'),
+                  },
+                  {
+                    title: 'Actas',
+                    icon: ClipboardCheck,
+                    toneBg: 'var(--md3-secondary-container)',
+                    toneFg: 'var(--md3-on-secondary-container)',
+                    onClick: () => setActiveTab('installations'),
+                  },
+                  {
+                    title: 'Mochila',
+                    icon: Backpack,
+                    toneBg: 'color-mix(in srgb, #d97706 14%, transparent)',
+                    toneFg: '#d97706',
+                    onClick: () => setActiveTab('backpack'),
+                  },
+                  {
+                    title: 'Perfil',
+                    icon: User,
+                    toneBg: 'color-mix(in srgb, #059669 14%, transparent)',
+                    toneFg: '#059669',
+                    onClick: () => setActiveTab('profile'),
+                  },
+                ].map((action) => {
+                  const Icon = action.icon;
+                  return (
+                    <button
+                      key={action.title}
+                      type="button"
+                      onClick={action.onClick}
+                      className="flex flex-col items-center gap-2 py-2 px-1 rounded-2xl cursor-pointer transition-all active:scale-95 min-w-0"
+                    >
+                      <span
+                        className="w-14 h-14 rounded-[20px] flex items-center justify-center shrink-0 border"
+                        style={{
+                          backgroundColor: action.toneBg,
+                          borderColor: 'var(--md3-outline-variant)',
+                          color: action.toneFg,
+                          boxShadow: 'var(--md3-elevation-1)',
+                        }}
+                      >
+                        <Icon className="w-6 h-6" />
+                      </span>
+                      <span
+                        className="text-[11px] font-medium truncate max-w-full leading-tight"
+                        style={{ color: 'var(--text-primary)' }}
+                      >
+                        {action.title}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
           </>
         ) : activeTab === 'installations' ? (
           <section className="space-y-4">
-            {/* Pill Search Bar */}
+            {/* MD3 Search Bar */}
             <div
-              className="h-12 pl-4 pr-1.5 rounded-full border flex items-center gap-2.5"
+              className="h-[52px] pl-4 pr-1.5 rounded-full flex items-center gap-2.5"
               style={{
-                backgroundColor: 'var(--bg-surface)',
-                borderColor: 'var(--border-subtle)',
-                boxShadow: 'var(--md3-elevation-1)',
+                backgroundColor: 'var(--md3-surface-high)',
               }}
             >
-              <Search className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+              <Search className="w-5 h-5 shrink-0" style={{ color: 'var(--text-muted)' }} />
               <input
                 type="text"
                 value={search}
@@ -704,62 +887,93 @@ export function TechnicianAppPage() {
                 placeholder="Buscar por código, cliente o zona..."
                 className="flex-1 min-w-0 bg-transparent text-sm outline-none"
               />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  aria-label="Limpiar búsqueda"
+                  className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setShowFilters((v) => !v)}
-                aria-label="Filtrar actas"
-                className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-transform active:scale-95"
+                aria-label="Alternar filtros"
+                className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-transform active:scale-95"
                 style={{
-                  backgroundColor: 'var(--brand-primary)',
-                  color: 'var(--brand-primary-foreground)',
+                  backgroundColor:
+                    filter !== 'ALL' || showFilters
+                      ? 'var(--md3-primary-container)'
+                      : 'var(--md3-surface-low)',
+                  color:
+                    filter !== 'ALL' || showFilters
+                      ? 'var(--md3-on-primary-container)'
+                      : 'var(--text-primary)',
                 }}
               >
                 <SlidersHorizontal className="w-4 h-4" />
               </button>
             </div>
 
-            {showFilters && (
-              <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none py-0.5">
-                {(
-                  [
-                    { id: 'ALL', label: 'Todas' },
-                    { id: 'SCHEDULED', label: 'Programadas' },
-                    { id: 'IN_PROGRESS', label: 'En progreso' },
-                    { id: 'COMPLETED', label: 'Completadas' },
-                  ] as const
-                ).map((chip) => {
-                  const active = filter === chip.id;
-                  return (
-                    <button
-                      key={chip.id}
-                      type="button"
-                      onClick={() => setFilter(chip.id)}
-                      className="h-9 px-4 rounded-full text-xs font-semibold whitespace-nowrap border transition-all cursor-pointer active:scale-95"
-                      style={{
-                        backgroundColor: active ? 'var(--brand-primary)' : 'var(--bg-surface)',
-                        borderColor: active ? 'transparent' : 'var(--border-subtle)',
-                        color: active ? 'var(--brand-primary-foreground)' : 'var(--text-muted)',
-                      }}
-                    >
-                      {chip.label}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+            {/* MD3 Filter Chips */}
+            <div className="flex items-center gap-2 overflow-x-auto scrollbar-none py-0.5">
+              {(
+                [
+                  { id: 'ALL', label: 'Todas' },
+                  { id: 'SCHEDULED', label: 'Programadas' },
+                  { id: 'IN_PROGRESS', label: 'En progreso' },
+                  { id: 'COMPLETED', label: 'Completadas' },
+                ] as const
+              ).map((chip) => {
+                const active = filter === chip.id;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => setFilter(chip.id)}
+                    className="h-9 px-4 rounded-xl text-xs font-semibold whitespace-nowrap border inline-flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 shrink-0"
+                    style={{
+                      backgroundColor: active
+                        ? 'var(--md3-secondary-container)'
+                        : 'var(--md3-surface-low)',
+                      borderColor: active ? 'transparent' : 'var(--md3-outline-variant)',
+                      color: active ? 'var(--md3-on-secondary-container)' : 'var(--text-muted)',
+                    }}
+                  >
+                    {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+                    <span>{chip.label}</span>
+                  </button>
+                );
+              })}
+            </div>
 
             <div className="flex items-center justify-between px-1">
-              <h2 className="text-sm font-semibold">Mis actas ({filteredItems.length})</h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-[15px] font-semibold tracking-tight">Mis actas</h2>
+                <span
+                  className="px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums"
+                  style={{
+                    backgroundColor: 'var(--md3-surface-high)',
+                    color: 'var(--text-muted)',
+                  }}
+                >
+                  {filteredItems.length}
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => navigate('/installations/new')}
-                className="h-9 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all active:scale-95"
+                className="h-10 px-4 rounded-2xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all active:scale-95"
                 style={{
-                  backgroundColor: 'var(--brand-primary)',
-                  color: 'var(--brand-primary-foreground)',
+                  backgroundColor: 'var(--md3-primary-container)',
+                  color: 'var(--md3-on-primary-container)',
+                  boxShadow: 'var(--md3-elevation-1)',
                 }}
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-4 h-4" />
                 <span>Nueva acta</span>
               </button>
             </div>
@@ -770,14 +984,44 @@ export function TechnicianAppPage() {
               </div>
             ) : filteredItems.length === 0 ? (
               <div
-                className="rounded-[1.75rem] border p-8 text-center text-xs"
+                className="rounded-[28px] border p-8 flex flex-col items-center text-center gap-3"
                 style={{
-                  borderColor: 'var(--border-subtle)',
-                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--md3-outline-variant)',
+                  backgroundColor: 'var(--md3-surface-low)',
                   color: 'var(--text-muted)',
                 }}
               >
-                Sin actas que coincidan con tu búsqueda.
+                <div
+                  className="w-12 h-12 rounded-2xl flex items-center justify-center"
+                  style={{
+                    backgroundColor: 'var(--md3-surface-high)',
+                    color: 'var(--text-muted)',
+                  }}
+                >
+                  <ClipboardCheck className="w-5 h-5" />
+                </div>
+                <div className="space-y-1">
+                  <div className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                    Sin actas que coincidan
+                  </div>
+                  <p className="text-xs">Prueba otro filtro o registra una nueva instalación.</p>
+                </div>
+                {(search || filter !== 'ALL') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearch('');
+                      setFilter('ALL');
+                    }}
+                    className="h-9 px-4 rounded-full text-xs font-semibold cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--md3-secondary-container)',
+                      color: 'var(--md3-on-secondary-container)',
+                    }}
+                  >
+                    Limpiar filtros
+                  </button>
+                )}
               </div>
             ) : (
               <div className="space-y-3">
@@ -791,88 +1035,253 @@ export function TechnicianAppPage() {
               </div>
             )}
           </section>
+        ) : activeTab === 'backpack' ? (
+          <section className="space-y-4">
+            <TechnicianBackpackView />
+          </section>
         ) : (
           <section className="space-y-4">
+            {/* MD3 Redesigned Profile Hero Card */}
             <div
-              className="rounded-[1.75rem] p-6 flex flex-col items-center text-center gap-3"
+              className="rounded-[28px] p-5 flex items-center gap-4"
               style={{
-                backgroundColor: 'var(--brand-primary)',
-                color: 'var(--brand-primary-foreground)',
-                boxShadow: 'var(--md3-elevation-2)',
+                backgroundColor: 'var(--md3-primary-container)',
+                color: 'var(--md3-on-primary-container)',
               }}
             >
               <div
-                className="w-16 h-16 rounded-full flex items-center justify-center text-lg font-bold"
+                className="w-16 h-16 rounded-[22px] flex items-center justify-center text-xl font-bold tracking-tight shrink-0"
                 style={{
-                  backgroundColor:
-                    'color-mix(in srgb, var(--brand-primary-foreground) 16%, transparent)',
+                  backgroundColor: 'color-mix(in srgb, var(--md3-on-primary-container) 14%, transparent)',
                 }}
               >
                 {getInitials(user?.fullName)}
               </div>
-              <div>
-                <div className="text-lg font-semibold">{user?.fullName}</div>
-                <div
-                  className="text-xs font-mono mt-0.5"
-                  style={{
-                    color: 'color-mix(in srgb, var(--brand-primary-foreground) 72%, transparent)',
-                  }}
-                >
-                  {user?.email}
+              <div className="min-w-0 flex-1">
+                <div className="text-base font-bold tracking-tight truncate">{user?.fullName}</div>
+                <div className="text-xs font-mono opacity-80 truncate mt-0.5">{user?.email}</div>
+                <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                  <span
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold"
+                    style={{
+                      backgroundColor: 'var(--bg-surface)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    <Lock className="w-3 h-3" />
+                    <span>{hrProfile?.position || user?.role.name || 'Técnico'}</span>
+                  </span>
+                  <span
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold"
+                    style={{
+                      backgroundColor: 'color-mix(in srgb, var(--md3-on-primary-container) 12%, transparent)',
+                    }}
+                  >
+                    <Building2 className="w-3 h-3" />
+                    <span>{user?.activeTenant?.name ?? company.tradeName}</span>
+                  </span>
                 </div>
               </div>
-              <span
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold"
-                style={{
-                  backgroundColor: 'var(--brand-primary-foreground)',
-                  color: 'var(--brand-primary)',
-                }}
-              >
-                <Lock className="w-3 h-3" />
-                <span>{user?.role.name ?? 'Técnico'} · Fijo</span>
-              </span>
             </div>
 
+            {/* Salary & Compensation Card */}
             <div
-              className="rounded-[1.75rem] border overflow-hidden"
+              className="rounded-[28px] border p-5 space-y-3.5"
               style={{
-                borderColor: 'var(--border-subtle)',
-                backgroundColor: 'var(--bg-surface)',
-                boxShadow: 'var(--md3-elevation-1)',
+                borderColor: 'var(--md3-outline-variant)',
+                backgroundColor: 'var(--md3-surface-low)',
               }}
             >
-              <div
-                className="p-4 flex items-center justify-between gap-3 border-b"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              >
-                <div className="text-sm font-medium">Empresa activa</div>
-                <div className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
-                  {user?.activeTenant?.name ?? company.tradeName}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className="w-9 h-9 rounded-2xl flex items-center justify-center shrink-0"
+                    style={{
+                      backgroundColor: 'color-mix(in srgb, #059669 14%, transparent)',
+                      color: '#059669',
+                    }}
+                  >
+                    <Banknote className="w-4 h-4" />
+                  </span>
+                  <div>
+                    <div className="text-sm font-semibold leading-tight">Salario</div>
+                    <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      {hrProfile?.contractType || 'Contrato laboral'}
+                    </div>
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setShowSalary((v) => !v)}
+                  aria-label={showSalary ? 'Ocultar salario' : 'Mostrar salario'}
+                  className="w-9 h-9 rounded-full flex items-center justify-center cursor-pointer transition-colors"
+                  style={{ backgroundColor: 'var(--md3-surface-high)', color: 'var(--text-primary)' }}
+                >
+                  {showSalary ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
 
+              {hrLoading ? (
+                <div className="py-3 flex justify-center">
+                  <Loader2 className="w-4 h-4 animate-spin opacity-60" />
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <div
+                    className="rounded-2xl p-3.5"
+                    style={{ backgroundColor: 'var(--md3-surface-container)' }}
+                  >
+                    <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      Sueldo base
+                    </div>
+                    <div className="text-lg font-bold tabular-nums mt-0.5 leading-tight">
+                      {showSalary
+                        ? `S/ ${(Number(hrProfile?.baseSalary ?? 0)).toLocaleString('es-PE', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}`
+                        : 'S/ •••••'}
+                    </div>
+                  </div>
+
+                  <div
+                    className="rounded-2xl p-3.5"
+                    style={{ backgroundColor: 'var(--md3-surface-container)' }}
+                  >
+                    <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      Bono mensual
+                    </div>
+                    <div className="text-lg font-bold tabular-nums mt-0.5 leading-tight">
+                      {showSalary
+                        ? `S/ ${(Number(hrProfile?.monthlyBonus ?? 0)).toLocaleString('es-PE', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}`
+                        : 'S/ •••••'}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {hrProfile?.bonusReason && showSalary && Number(hrProfile.monthlyBonus) > 0 && (
+                <div className="text-[11px] px-1" style={{ color: 'var(--text-muted)' }}>
+                  Motivo de bono: <span className="font-medium">{hrProfile.bonusReason}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Work Schedule Card */}
+            <div
+              className="rounded-[28px] border p-5 space-y-3.5"
+              style={{
+                borderColor: 'var(--md3-outline-variant)',
+                backgroundColor: 'var(--md3-surface-low)',
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className="w-9 h-9 rounded-2xl flex items-center justify-center shrink-0"
+                    style={{
+                      backgroundColor: 'var(--md3-secondary-container)',
+                      color: 'var(--md3-on-secondary-container)',
+                    }}
+                  >
+                    <CalendarDays className="w-4 h-4" />
+                  </span>
+                  <div>
+                    <div className="text-sm font-semibold leading-tight">Horario laboral</div>
+                    <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      {hrProfile?.workModality || 'Presencial / Campo'}
+                    </div>
+                  </div>
+                </div>
+                {hrProfile?.vacationDays != null && (
+                  <span
+                    className="px-2.5 py-1 rounded-full text-[11px] font-semibold tabular-nums"
+                    style={{
+                      backgroundColor: 'var(--md3-surface-high)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    {hrProfile.vacationDays} días vac.
+                  </span>
+                )}
+              </div>
+
+              <div
+                className="rounded-2xl p-3.5 flex items-center justify-between gap-3"
+                style={{ backgroundColor: 'var(--md3-surface-container)' }}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <Clock className="w-4 h-4 shrink-0" style={{ color: 'var(--brand-accent)' }} />
+                  <span className="text-sm font-bold tabular-nums">
+                    {hrProfile?.entryTime || '08:00'} – {hrProfile?.exitTime || '17:00'}
+                  </span>
+                </div>
+                <span className="text-xs font-medium truncate" style={{ color: 'var(--text-muted)' }}>
+                  {hrProfile?.shiftLabel || 'Turno regular'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-7 gap-1.5">
+                {WEEK_DAYS.map((day) => {
+                  const active = (hrProfile?.workDays ?? ['LUN', 'MAR', 'MIE', 'JUE', 'VIE', 'SAB']).includes(day);
+                  return (
+                    <div
+                      key={day}
+                      className="h-9 rounded-xl flex items-center justify-center text-[10px] font-bold"
+                      style={{
+                        backgroundColor: active
+                          ? 'var(--md3-secondary-container)'
+                          : 'var(--md3-surface-high)',
+                        color: active ? 'var(--md3-on-secondary-container)' : 'var(--text-muted)',
+                        opacity: active ? 1 : 0.55,
+                      }}
+                    >
+                      {day}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {hrProfile?.hireDate && (
+                <div
+                  className="text-[11px] flex items-center justify-between pt-1 border-t"
+                  style={{ borderColor: 'var(--md3-outline-variant)', color: 'var(--text-muted)' }}
+                >
+                  <span>Fecha de ingreso</span>
+                  <span className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>
+                    {hrProfile.hireDate}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {isNativeApp() && (
               <button
                 type="button"
-                onClick={toggleTheme}
-                className="w-full p-4 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-[var(--bg-subtle)] transition-colors"
+                onClick={() => {
+                  triggerNativeHaptic('light');
+                  openNativeSettings();
+                }}
+                className="w-full h-12 rounded-full border text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.98]"
+                style={{
+                  borderColor: 'var(--md3-outline-variant)',
+                  backgroundColor: 'var(--md3-surface-low)',
+                  color: 'var(--text-primary)',
+                }}
               >
-                <div className="text-sm font-medium">Apariencia</div>
-                <div
-                  className="inline-flex items-center gap-1.5 text-xs font-medium"
-                  style={{ color: 'var(--text-muted)' }}
-                >
-                  {isDark ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
-                  <span>{isDark ? 'Oscuro' : 'Claro'}</span>
-                </div>
+                <SlidersHorizontal className="w-4 h-4" />
+                <span>App nativa · Notificaciones y SSE</span>
               </button>
-            </div>
+            )}
 
             <button
               type="button"
               onClick={() => void handleLogout()}
-              className="w-full h-12 rounded-full border text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.98]"
+              className="w-full h-12 rounded-full text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.98]"
               style={{
-                borderColor: 'color-mix(in srgb, var(--brand-danger) 35%, transparent)',
                 backgroundColor: 'var(--md3-danger-container)',
                 color: 'var(--brand-danger)',
               }}
@@ -882,55 +1291,89 @@ export function TechnicianAppPage() {
             </button>
           </section>
         )}
-
-        {activeTab === 'backpack' && (
-          <section className="space-y-4">
-            <BackpackPage />
-          </section>
-        )}
       </main>
 
-      {/* Floating Pill Bottom Nav */}
-      {!selectedItem && (
-        <nav
-          aria-label="Navegación de técnico"
-          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 p-1.5 rounded-full border backdrop-blur-xl flex items-center gap-1"
-          style={{
-            borderColor: 'var(--border-subtle)',
-            backgroundColor: 'color-mix(in srgb, var(--bg-surface) 92%, transparent)',
-            boxShadow: 'var(--md3-elevation-3)',
-            marginBottom: 'env(safe-area-inset-bottom)',
-          }}
-        >
-          {(
-            [
-              { id: 'home', label: 'Inicio', icon: Home },
-              { id: 'installations', label: 'Actas', icon: ClipboardCheck },
-              { id: 'backpack', label: 'Mochila', icon: Backpack },
-              { id: 'profile', label: 'Perfil', icon: User },
-            ] as const
-          ).map((tab) => {
-            const active = activeTab === tab.id;
-            const Icon = tab.icon;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                aria-label={tab.label}
-                title={tab.label}
-                className="w-12 h-11 rounded-full inline-flex items-center justify-center transition-all duration-200 cursor-pointer active:scale-95"
-                style={{
-                  backgroundColor: active ? 'var(--brand-primary)' : 'transparent',
-                  color: active ? 'var(--brand-primary-foreground)' : 'var(--text-muted)',
-                }}
-              >
-                <Icon className="w-5 h-5 shrink-0" />
-              </button>
-            );
-          })}
-        </nav>
-      )}
+      {/* Material Design 3 Floating Navigation Bar (portaled to body per UI rules) */}
+      {!selectedItem &&
+        createPortal(
+          <nav
+            aria-label="Navegación de técnico"
+            className="md3-field-app border grid grid-cols-4 gap-1 px-2 py-2"
+            style={{
+              position: 'fixed',
+              bottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 40,
+              width: 'min(calc(100% - 1.5rem), 24rem)',
+              borderRadius: '2rem',
+              borderColor: 'var(--md3-outline-variant)',
+              backgroundColor: 'color-mix(in srgb, var(--md3-surface-container) 94%, transparent)',
+              backdropFilter: 'blur(22px) saturate(165%)',
+              WebkitBackdropFilter: 'blur(22px) saturate(165%)',
+              boxShadow: 'var(--md3-elevation-3)',
+            }}
+          >
+            {(
+              [
+                { id: 'home', label: 'Inicio', icon: Home, badge: 0 },
+                {
+                  id: 'installations',
+                  label: 'Actas',
+                  icon: ClipboardCheck,
+                  badge: stats.scheduled + stats.inProgress,
+                },
+                { id: 'backpack', label: 'Mochila', icon: Backpack, badge: 0 },
+                { id: 'profile', label: 'Perfil', icon: User, badge: 0 },
+              ] as const
+            ).map((tab) => {
+              const active = activeTab === tab.id;
+              const Icon = tab.icon;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  aria-label={tab.label}
+                  aria-current={active ? 'page' : undefined}
+                  className="md3-nav-item flex flex-col items-center justify-center gap-1 py-1 rounded-2xl transition-all duration-200 cursor-pointer active:scale-95 min-w-0"
+                >
+                  <span
+                    className="relative w-14 h-8 rounded-full flex items-center justify-center transition-all duration-200"
+                    style={{
+                      backgroundColor: active ? 'var(--md3-secondary-container)' : 'transparent',
+                      color: active ? 'var(--md3-on-secondary-container)' : 'var(--text-muted)',
+                    }}
+                  >
+                    <Icon className={`w-5 h-5 shrink-0 ${active ? 'stroke-[2.25]' : ''}`} />
+                    {tab.badge > 0 && (
+                      <span
+                        className="absolute top-0 right-1.5 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-bold flex items-center justify-center tabular-nums"
+                        style={{
+                          backgroundColor: 'var(--brand-primary)',
+                          color: 'var(--brand-primary-foreground)',
+                        }}
+                      >
+                        {tab.badge > 99 ? '99+' : tab.badge}
+                      </span>
+                    )}
+                  </span>
+                  <span
+                    className={`text-[11px] leading-none truncate max-w-full ${
+                      active ? 'font-semibold' : 'font-medium'
+                    }`}
+                    style={{
+                      color: active ? 'var(--text-primary)' : 'var(--text-muted)',
+                    }}
+                  >
+                    {tab.label}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>,
+          document.body,
+        )}
 
       {/* Floating Bottom-Up Contract Sign Modal */}
       {contractItem &&
@@ -942,7 +1385,7 @@ export function TechnicianAppPage() {
             onClick={() => !savingSignature && setContractItem(null)}
           >
             <div
-              className="w-full max-w-lg max-h-[90dvh] rounded-[1.75rem] border overflow-hidden flex flex-col animate-md3-sheet-up"
+              className="w-full max-w-2xl max-h-[92dvh] rounded-[28px] border overflow-hidden flex flex-col animate-md3-sheet-up"
               style={{
                 backgroundColor: 'var(--bg-surface)',
                 borderColor: 'var(--border-subtle)',
@@ -961,103 +1404,70 @@ export function TechnicianAppPage() {
                 className="px-5 py-3 border-b flex items-center justify-between gap-3 shrink-0"
                 style={{ borderColor: 'var(--border-subtle)' }}
               >
-                <div>
+                <div className="min-w-0">
                   <h3 className="text-sm font-semibold">Contrato de servicio</h3>
-                  <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  <p className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
                     {contractItem.customer?.fullName}
+                    {contractItem.customerSignature ? ' · Firmado en acta' : ''}
                   </p>
                 </div>
                 <button
                   type="button"
                   disabled={savingSignature}
                   onClick={() => setContractItem(null)}
-                  className="w-8 h-8 rounded-full border flex items-center justify-center cursor-pointer"
+                  className="w-8 h-8 rounded-full border flex items-center justify-center cursor-pointer shrink-0"
                   style={{ borderColor: 'var(--border-subtle)' }}
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="overflow-y-auto p-5 space-y-4">
-                <div className="rounded-2xl border border-zinc-200 bg-white text-zinc-900 p-4 space-y-3 text-xs">
-                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-200">
-                    {company.logoLightUrl || company.logoDarkUrl ? (
-                      <img
-                        src={(company.logoLightUrl || company.logoDarkUrl)!}
-                        alt={company.tradeName}
-                        className="h-7 max-w-[130px] object-contain"
-                      />
-                    ) : (
-                      <span className="font-bold text-sm">{company.tradeName}</span>
-                    )}
-                    <span className="text-[10px] font-mono text-zinc-500">v1.0</span>
-                  </div>
-
-                  <div className="space-y-1">
-                    <div>
-                      <span className="text-zinc-500">Cliente:</span>{' '}
-                      <strong>{contractItem.customer?.fullName || '—'}</strong>
-                    </div>
-                    <div>
-                      <span className="text-zinc-500">Plan:</span>{' '}
-                      <strong>{contractItem.service?.name || 'Internet Fijo FTTH'}</strong>
-                    </div>
-                    <div>
-                      <span className="text-zinc-500">Dirección:</span>{' '}
-                      <strong>
-                        {[contractItem.address, contractItem.zone, contractItem.city]
-                          .filter(Boolean)
-                          .join(' · ') || '—'}
-                      </strong>
-                    </div>
-                  </div>
-
-                  <div className="overflow-hidden rounded-xl border border-zinc-200">
-                    <table className="w-full text-[10px]">
-                      <thead>
-                        <tr style={{ backgroundColor: 'var(--brand-primary)', color: 'var(--brand-primary-foreground)' }}>
-                          <th className="py-1.5 px-2 text-left" colSpan={2}>
-                            <span className="inline-flex items-center gap-0.5">
-                              <ArrowDown className="w-3 h-3" /> Bajada Mbps
-                            </span>
-                          </th>
-                          <th className="py-1.5 px-2 text-left border-l border-white/20" colSpan={2}>
-                            <span className="inline-flex items-center gap-0.5">
-                              <ArrowUp className="w-3 h-3" /> Subida Mbps
-                            </span>
-                          </th>
-                        </tr>
-                        <tr className="bg-zinc-100 text-zinc-600 border-b border-zinc-200">
-                          <th className="py-1 px-2 text-left font-medium">Máx</th>
-                          <th className="py-1 px-2 text-left font-medium">Mín 70%</th>
-                          <th className="py-1 px-2 text-left font-medium border-l border-zinc-200">Máx</th>
-                          <th className="py-1 px-2 text-left font-medium">Mín 70%</th>
-                        </tr>
-                      </thead>
-                      <tbody className="font-mono font-bold">
-                        <tr>
-                          <td className="py-1.5 px-2">{contractItem.service?.downloadMbps ?? '—'}</td>
-                          <td className="py-1.5 px-2">
-                            {contractItem.service?.downloadMbps != null
-                              ? Math.round(contractItem.service.downloadMbps * 0.7)
-                              : '—'}
-                          </td>
-                          <td className="py-1.5 px-2 border-l border-zinc-200">
-                            {contractItem.service?.uploadMbps ?? '—'}
-                          </td>
-                          <td className="py-1.5 px-2">
-                            {contractItem.service?.uploadMbps != null
-                              ? Math.round(contractItem.service.uploadMbps * 0.7)
-                              : '—'}
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
+              <div className="overflow-y-auto p-4 sm:p-5 space-y-4">
+                <div className="rounded-2xl border border-zinc-200 bg-white overflow-x-auto">
+                  <ContractDocumentView
+                    compact
+                    branding={{
+                      tradeName: company.tradeName,
+                      legalName: company.legalName || company.tradeName,
+                      supportEmail: company.supportEmail,
+                      logoLightUrl: company.logoLightUrl || company.logoDarkUrl,
+                    }}
+                    customer={{
+                      code: contractItem.customer?.code,
+                      fullName: contractItem.customer?.fullName || 'Cliente',
+                      documentType: contractItem.customer?.documentType,
+                      documentNumber: contractItem.customer?.documentNumber,
+                      email: contractItem.customer?.email,
+                      phone: contractItem.customer?.phone,
+                      address: contractItem.address || contractItem.customer?.address,
+                      city: contractItem.city || contractItem.customer?.city,
+                      zone: contractItem.zone || contractItem.customer?.zone,
+                    }}
+                    service={
+                      contractItem.service
+                        ? {
+                            name: contractItem.service.name,
+                            priceCents: contractItem.service.priceCents ?? 0,
+                            currency: contractItem.service.currency,
+                            downloadMbps: contractItem.service.downloadMbps,
+                            uploadMbps: contractItem.service.uploadMbps,
+                          }
+                        : null
+                    }
+                    meta={{
+                      versionLabel: 'v1.0',
+                      signedAt: contractItem.installedAt,
+                      customerSignature: signatureDraft || contractItem.customerSignature || null,
+                    }}
+                  />
                 </div>
 
                 <SignaturePad
-                  label="Firma del abonado"
+                  label={
+                    contractItem.customerSignature
+                      ? 'Firma del abonado (registrada en el acta)'
+                      : 'Firma del abonado'
+                  }
                   value={signatureDraft}
                   onChange={setSignatureDraft}
                   disabled={savingSignature}
@@ -1093,6 +1503,124 @@ export function TechnicianAppPage() {
               </div>
             </div>
           </div>,
+          document.body,
+        )}
+
+      {/* Floating Bottom-Up Map WebView Modal */}
+      {locationItem &&
+        createPortal(
+          (() => {
+            const coords = locationItem.coordinates?.trim() || '';
+            const fallbackAddress = [
+              locationItem.address || locationItem.customer?.address,
+              locationItem.zone || locationItem.customer?.zone,
+              locationItem.city || locationItem.customer?.city,
+            ]
+              .filter(Boolean)
+              .join(', ');
+            const query = coords || fallbackAddress;
+            const embedUrl = query
+              ? `https://maps.google.com/maps?q=${encodeURIComponent(query)}&z=16&output=embed`
+              : '';
+            const externalUrl = query
+              ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`
+              : '';
+            return (
+              <div
+                className="md3-field-app fixed inset-0 z-[1000] flex items-end justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))] sm:pb-6 bg-black/55 backdrop-blur-sm animate-md3-backdrop"
+                role="dialog"
+                aria-modal="true"
+                onClick={() => setLocationItem(null)}
+              >
+                <div
+                  className="w-full max-w-lg h-[82dvh] max-h-[680px] rounded-[28px] border overflow-hidden flex flex-col animate-md3-sheet-up"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--md3-outline-variant)',
+                    boxShadow: 'var(--md3-elevation-3)',
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="flex justify-center pt-3 pb-1 shrink-0" aria-hidden="true">
+                    <span
+                      className="w-10 h-1 rounded-full opacity-25"
+                      style={{ backgroundColor: 'var(--text-primary)' }}
+                    />
+                  </div>
+
+                  <div
+                    className="px-5 py-3 border-b flex items-center justify-between gap-3 shrink-0"
+                    style={{ borderColor: 'var(--md3-outline-variant)' }}
+                  >
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-semibold">Ubicación fijada</h3>
+                      <p className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
+                        {locationItem.customer?.fullName}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setLocationItem(null)}
+                      className="w-8 h-8 rounded-full flex items-center justify-center cursor-pointer shrink-0"
+                      style={{ backgroundColor: 'var(--md3-surface-high)' }}
+                      aria-label="Cerrar"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="flex-1 min-h-0 relative bg-zinc-100 dark:bg-zinc-900">
+                    {embedUrl ? (
+                      <iframe
+                        title="Ubicación de instalación"
+                        src={embedUrl}
+                        className="w-full h-full border-0"
+                        loading="lazy"
+                        referrerPolicy="no-referrer-when-downgrade"
+                      />
+                    ) : (
+                      <div
+                        className="w-full h-full flex flex-col items-center justify-center p-6 text-center gap-2 text-xs"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        <MapPin className="w-6 h-6 opacity-60" />
+                        <span>Esta acta no tiene coordenadas ni dirección registrada.</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div
+                    className="px-5 py-3.5 border-t flex items-center justify-between gap-3 shrink-0"
+                    style={{ borderColor: 'var(--md3-outline-variant)' }}
+                  >
+                    <div className="min-w-0 text-[11px]">
+                      <div className="font-mono font-semibold truncate">
+                        {coords || 'Sin coordenadas GPS'}
+                      </div>
+                      <div className="truncate" style={{ color: 'var(--text-muted)' }}>
+                        {fallbackAddress || '—'}
+                      </div>
+                    </div>
+                    {externalUrl && (
+                      <a
+                        href={externalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="h-10 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
+                        style={{
+                          backgroundColor: 'var(--md3-secondary-container)',
+                          color: 'var(--md3-on-secondary-container)',
+                        }}
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Abrir mapa</span>
+                      </a>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })(),
           document.body,
         )}
 
@@ -1199,6 +1727,7 @@ function InstallationDetailView({
   onOpenWhatsApp,
   onEditFull,
   onOpenContract,
+  onOpenLocation,
 }: {
   item: InstallationItem;
   updatingStatus: boolean;
@@ -1206,10 +1735,14 @@ function InstallationDetailView({
   onOpenWhatsApp: () => void;
   onEditFull: () => void;
   onOpenContract: () => void;
+  onOpenLocation: () => void;
 }) {
   const meta = STATUS_META[item.status] ?? STATUS_META.DRAFT;
   const steps = ['Programada', 'En progreso', 'Completada'];
   const phone = item.customer?.phone?.trim() || '';
+  const hasLocation = Boolean(
+    item.coordinates?.trim() || item.address?.trim() || item.customer?.address?.trim(),
+  );
   const priceLabel = formatPrice(item.service?.priceCents, item.service?.currency);
 
   return (
@@ -1320,59 +1853,74 @@ function InstallationDetailView({
         </div>
       </section>
 
-      {/* Direct Contact Actions: WhatsApp (Octuvia) & Call */}
-      <section className="grid grid-cols-2 gap-3">
-        <button
-          type="button"
-          disabled={!phone}
-          onClick={onOpenWhatsApp}
-          className="h-12 px-4 rounded-full text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.98] disabled:opacity-50"
-          style={{
-            backgroundColor: 'var(--brand-primary)',
-            color: 'var(--brand-primary-foreground)',
-            boxShadow: 'var(--md3-elevation-1)',
-          }}
-        >
-          <MessageCircle className="w-4 h-4 shrink-0" />
-          <span className="truncate">WhatsApp</span>
-        </button>
-
-        {phone ? (
-          <a
-            href={`tel:${phone.replace(/\s+/g, '')}`}
-            className="h-12 px-4 rounded-full border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
+      {/* Direct Contact Actions: WhatsApp (Octuvia), Call & Ver ubicación */}
+      <section className="space-y-2.5">
+        <div className="grid grid-cols-2 gap-3">
+          <button
+            type="button"
+            disabled={!phone}
+            onClick={onOpenWhatsApp}
+            className="h-12 px-4 rounded-full text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.98] disabled:opacity-50"
             style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderColor: 'var(--border-subtle)',
+              backgroundColor: 'var(--brand-primary)',
+              color: 'var(--brand-primary-foreground)',
               boxShadow: 'var(--md3-elevation-1)',
             }}
           >
-            <Phone className="w-4 h-4 shrink-0" />
-            <span className="truncate">Llamar</span>
-          </a>
-        ) : (
-          <button
-            type="button"
-            disabled
-            className="h-12 px-4 rounded-full border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 opacity-50"
-            style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderColor: 'var(--border-subtle)',
-            }}
-          >
-            <Phone className="w-4 h-4 shrink-0" />
-            <span>Sin número</span>
+            <MessageCircle className="w-4 h-4 shrink-0" />
+            <span className="truncate">WhatsApp</span>
           </button>
-        )}
+
+          {phone ? (
+            <a
+              href={`tel:${phone.replace(/\s+/g, '')}`}
+              className="h-12 px-4 rounded-full border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                borderColor: 'var(--border-subtle)',
+                boxShadow: 'var(--md3-elevation-1)',
+              }}
+            >
+              <Phone className="w-4 h-4 shrink-0" />
+              <span className="truncate">Llamar</span>
+            </a>
+          ) : (
+            <button
+              type="button"
+              disabled
+              className="h-12 px-4 rounded-full border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 opacity-50"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                borderColor: 'var(--border-subtle)',
+              }}
+            >
+              <Phone className="w-4 h-4 shrink-0" />
+              <span>Sin número</span>
+            </button>
+          )}
+        </div>
+
+        <button
+          type="button"
+          disabled={!hasLocation}
+          onClick={onOpenLocation}
+          className="w-full h-12 px-4 rounded-full text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.98] disabled:opacity-50"
+          style={{
+            backgroundColor: 'var(--md3-secondary-container)',
+            color: 'var(--md3-on-secondary-container)',
+          }}
+        >
+          <Navigation className="w-4 h-4 shrink-0" />
+          <span>Ver ubicación</span>
+        </button>
       </section>
 
-      {/* Change Status Card */}
+      {/* Change Status Card (MD3 Connected Segmented Button) */}
       <section
-        className="rounded-[1.75rem] border p-5 space-y-3"
+        className="rounded-[28px] border p-5 space-y-3"
         style={{
-          backgroundColor: 'var(--bg-surface)',
-          borderColor: 'var(--border-subtle)',
-          boxShadow: 'var(--md3-elevation-1)',
+          backgroundColor: 'var(--md3-surface-low)',
+          borderColor: 'var(--md3-outline-variant)',
         }}
       >
         <div className="flex items-center justify-between gap-2">
@@ -1382,7 +1930,13 @@ function InstallationDetailView({
           {updatingStatus && <Loader2 className="w-3.5 h-3.5 animate-spin opacity-60" />}
         </div>
 
-        <div className="grid grid-cols-3 gap-2">
+        <div
+          className="grid grid-cols-3 rounded-full border overflow-hidden divide-x"
+          style={{
+            borderColor: 'var(--md3-outline-variant)',
+            backgroundColor: 'var(--md3-surface-container)',
+          }}
+        >
           {(
             [
               { status: 'SCHEDULED', label: 'Programada' },
@@ -1399,14 +1953,15 @@ function InstallationDetailView({
                 type="button"
                 disabled={updatingStatus || active}
                 onClick={() => onChangeStatus(opt.status)}
-                className="h-10 px-2 rounded-full text-[11px] font-semibold border transition-all cursor-pointer active:scale-95 disabled:opacity-90 truncate"
+                className="h-11 px-2 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-all cursor-pointer active:scale-95 disabled:opacity-95 truncate"
                 style={{
-                  backgroundColor: active ? 'var(--brand-primary)' : 'var(--bg-canvas)',
-                  borderColor: active ? 'transparent' : 'var(--border-subtle)',
-                  color: active ? 'var(--brand-primary-foreground)' : 'var(--text-primary)',
+                  borderColor: 'var(--md3-outline-variant)',
+                  backgroundColor: active ? 'var(--md3-secondary-container)' : 'transparent',
+                  color: active ? 'var(--md3-on-secondary-container)' : 'var(--text-muted)',
                 }}
               >
-                {opt.label}
+                {active && <Check className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />}
+                <span className="truncate">{opt.label}</span>
               </button>
             );
           })}
@@ -1578,49 +2133,48 @@ function ActivityCard({ item, onSelect }: { item: InstallationItem; onSelect: ()
   return (
     <div
       onClick={onSelect}
-      className="rounded-[1.5rem] border p-4 space-y-3 cursor-pointer transition-all hover:border-[var(--border-strong)] active:scale-[0.99]"
+      className="rounded-3xl border p-4 flex items-center justify-between gap-3 cursor-pointer transition-all hover:border-[var(--border-strong)] active:scale-[0.99]"
       style={{
-        backgroundColor: 'var(--bg-surface)',
-        borderColor: 'var(--border-subtle)',
-        boxShadow: 'var(--md3-elevation-1)',
+        backgroundColor: 'var(--md3-surface-low)',
+        borderColor: 'var(--md3-outline-variant)',
       }}
     >
-      <div className="grid grid-cols-2 gap-3 text-xs">
-        <div className="min-w-0">
-          <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-            Acta
+      <div className="flex items-center gap-3 min-w-0 flex-1">
+        <span
+          className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
+          style={{ backgroundColor: meta.bg, color: meta.color }}
+        >
+          <ClipboardCheck className="w-5 h-5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-sm font-semibold truncate">
+              {item.customer?.fullName || 'Cliente'}
+            </span>
           </div>
-          <div className="font-semibold font-mono truncate mt-0.5">
-            {item.code || 'Sin código'}
-          </div>
-        </div>
-        <div className="min-w-0 text-right">
-          <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-            Cliente
-          </div>
-          <div className="font-semibold truncate mt-0.5">
-            {item.customer?.fullName || 'Cliente'}
-          </div>
-        </div>
-        <div className="min-w-0">
-          <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-            Estado
-          </div>
-          <span
-            className="mt-1 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold"
-            style={{ backgroundColor: meta.bg, color: meta.color }}
+          <div
+            className="text-xs truncate mt-0.5 flex items-center gap-1.5"
+            style={{ color: 'var(--text-muted)' }}
           >
-            {meta.label}
-          </span>
-        </div>
-        <div className="min-w-0 text-right">
-          <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-            Fecha
-          </div>
-          <div className="font-medium tabular-nums mt-0.5">
-            {new Date(item.installedAt).toLocaleDateString('es-PE')}
+            <span className="font-mono font-medium shrink-0">
+              {item.code || 'Sin código'}
+            </span>
+            <span>·</span>
+            <span className="truncate tabular-nums">
+              {new Date(item.installedAt).toLocaleDateString('es-PE')}
+            </span>
           </div>
         </div>
+      </div>
+
+      <div className="flex items-center gap-1.5 shrink-0">
+        <span
+          className="px-2.5 py-1 rounded-full text-[11px] font-semibold"
+          style={{ backgroundColor: meta.bg, color: meta.color }}
+        >
+          {meta.label}
+        </span>
+        <ChevronRight className="w-4 h-4 opacity-40" />
       </div>
     </div>
   );

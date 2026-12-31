@@ -1,5 +1,5 @@
-import { lazy, Suspense } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { lazy, Suspense, useEffect } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { SystemConfigProvider } from './providers/SystemConfigProvider.js';
 import { AuthProvider, useAuth } from './providers/AuthProvider.js';
@@ -8,6 +8,7 @@ import { ConfirmModalProvider } from './providers/ConfirmModalProvider.js';
 import { AdminShell } from './components/AdminShell.js';
 import { AttendanceGate } from './components/AttendanceGate.js';
 import { Md3ControlOverlay } from './components/Md3ControlOverlay.js';
+import { isNativeApp, notifyNativeRoute, syncNativeTheme } from './lib/nativeBridge.js';
 
 const LoginPage = lazy(() => import('./pages/LoginPage.js').then((m) => ({ default: m.LoginPage })));
 const CustomerPortalPage = lazy(() =>
@@ -239,9 +240,35 @@ function AppRoutes() {
   );
 }
 
+function NativeBridgeSync() {
+  const location = useLocation();
+
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    notifyNativeRoute(`/admin${location.pathname}${location.search}`);
+  }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    const sync = () => {
+      syncNativeTheme(document.documentElement.classList.contains('dark'));
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class'],
+    });
+    return () => observer.disconnect();
+  }, []);
+
+  return null;
+}
+
 export function App() {
   return (
     <BrowserRouter basename="/admin">
+      <NativeBridgeSync />
       <SystemConfigProvider>
         <GlobalToastProvider>
           <ConfirmModalProvider>

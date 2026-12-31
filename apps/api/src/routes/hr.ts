@@ -222,6 +222,56 @@ async function assertHrUserInTenant(req: Express.Request, userId: string): Promi
   return Boolean(membership);
 }
 
+hrRouter.get('/hr/me', async (req, res) => {
+  const auth = req.auth!;
+  const tenantId = auth.tenantId;
+  const [user, store, tenant] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: auth.sub },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        role: { select: { id: true, slug: true, name: true } },
+      },
+    }),
+    loadHrStore(tenantId),
+    tenantId
+      ? prisma.tenant.findUnique({ where: { id: tenantId }, select: { id: true, name: true } })
+      : null,
+  ]);
+  if (!user) return sendError(res, 404, 'NOT_FOUND', 'Usuario no encontrado.');
+
+  const existing = store.profiles[user.id];
+  const profile = existing
+    ? { ...existing, fullName: user.fullName }
+    : {
+        ...makeDefaultProfile(user.id, user.fullName),
+        position: user.role.name || 'Colaborador',
+      };
+
+  return sendOk(res, {
+    tenantName: tenant?.name ?? 'FASTLINE',
+    profile: {
+      position: profile.position,
+      area: profile.area,
+      baseSalary: profile.baseSalary,
+      monthlyBonus: profile.monthlyBonus,
+      bonusReason: profile.bonusReason,
+      workModality: profile.workModality,
+      entryTime: profile.entryTime,
+      exitTime: profile.exitTime,
+      shiftLabel: profile.shiftLabel,
+      workDays: profile.workDays,
+      specialDays: profile.specialDays ?? [],
+      contractType: profile.contractType,
+      hireDate: profile.hireDate,
+      accountStatus: profile.accountStatus,
+      vacationDays: profile.vacationDays,
+    },
+  });
+});
+
 hrRouter.get('/hr/staff', requirePermission('users.manage'), async (req, res) => {
   const tenantId = req.auth!.tenantId;
   const period = typeof req.query.period === 'string' && /^\d{4}-\d{2}$/.test(req.query.period)

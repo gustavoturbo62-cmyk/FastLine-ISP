@@ -1,9 +1,11 @@
 import type { ApiResponse } from '@fastline/shared';
+import { notifyNativeAuth } from './nativeBridge.js';
 
 let memoryAccessToken: string | null = null;
 
 export function setAccessToken(token: string | null) {
   memoryAccessToken = token;
+  notifyNativeAuth(token, Boolean(token));
 }
 
 export function getAccessToken(): string | null {

@@ -813,36 +813,54 @@ select.ui-select {
    ===================================================================== */
 .md3-field-app {
   -webkit-tap-highlight-color: transparent;
+  --md3-surface-low: color-mix(in srgb, var(--bg-surface) 94%, var(--bg-subtle));
+  --md3-surface-container: color-mix(in srgb, var(--bg-subtle) 65%, var(--bg-surface));
+  --md3-surface-high: color-mix(in srgb, var(--bg-subtle) 92%, var(--text-primary) 4%);
+  --md3-primary-container: color-mix(in srgb, var(--brand-primary) 11%, var(--bg-surface));
+  --md3-on-primary-container: var(--brand-primary);
+  --md3-secondary-container: var(--md3-accent-container);
+  --md3-on-secondary-container: var(--brand-accent);
+  --md3-outline-variant: color-mix(in srgb, var(--border-subtle) 85%, transparent);
+}
+
+.dark .md3-field-app {
+  --md3-surface-low: color-mix(in srgb, var(--bg-surface) 88%, var(--bg-subtle));
+  --md3-surface-container: color-mix(in srgb, var(--bg-subtle) 85%, var(--bg-surface));
+  --md3-surface-high: color-mix(in srgb, var(--bg-subtle) 92%, #ffffff 7%);
+  --md3-primary-container: color-mix(in srgb, var(--brand-accent) 20%, var(--bg-surface));
+  --md3-on-primary-container: color-mix(in srgb, var(--brand-accent) 30%, #ffffff);
+  --md3-secondary-container: color-mix(in srgb, var(--brand-accent) 20%, transparent);
+  --md3-on-secondary-container: color-mix(in srgb, var(--brand-accent) 35%, #ffffff);
+  --md3-outline-variant: color-mix(in srgb, var(--border-strong) 55%, transparent);
 }
 
 .md3-field-app header {
   position: sticky;
   top: 0;
   z-index: 20;
-  backdrop-filter: blur(16px) saturate(140%);
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
-  background-color: color-mix(in srgb, var(--bg-canvas) 82%, transparent);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  background-color: color-mix(in srgb, var(--bg-canvas) 84%, transparent);
 }
 
-.md3-field-app main :is(.rounded-2xl, .rounded-3xl).border {
+.md3-field-app main :is(.rounded-2xl, .rounded-3xl, .rounded-\[28px\], .rounded-\[1\.75rem\]).border {
   box-shadow: var(--md3-elevation-1);
 }
 
-.dark .md3-field-app main :is(.rounded-2xl, .rounded-3xl).border {
+.dark .md3-field-app main :is(.rounded-2xl, .rounded-3xl, .rounded-\[28px\], .rounded-\[1\.75rem\]).border {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.045),
     var(--md3-elevation-2);
 }
 
-.md3-field-app button:not(.h-7):not(.h-8):not(.w-7):not(.w-8) {
+.md3-field-app button:not(.h-7):not(.h-8):not(.w-7):not(.w-8):not(.md3-nav-item) {
   min-height: 2.75rem;
 }
 
 .md3-field-app nav {
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
   box-shadow: var(--md3-elevation-3);
-  padding-bottom: max(0.35rem, env(safe-area-inset-bottom, 0px));
 }
 
 .md3-field-app button:active {
