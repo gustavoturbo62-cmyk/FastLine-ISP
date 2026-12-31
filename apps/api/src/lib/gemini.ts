@@ -86,23 +86,32 @@ async function callGeminiOnce(params: {
     generationConfig.thinkingConfig = { thinkingBudget: 0 };
   }
 
-  const resp = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      system_instruction: {
-        parts: [{ text: params.systemPrompt }],
-      },
-      contents: [
-        {
-          role: 'user',
-          parts: [{ text: params.userPrompt }],
+  let resp: Response;
+  try {
+    resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        system_instruction: {
+          parts: [{ text: params.systemPrompt }],
         },
-      ],
-      generationConfig,
-    }),
-    signal: AbortSignal.timeout(15_000),
-  });
+        contents: [
+          {
+            role: 'user',
+            parts: [{ text: params.userPrompt }],
+          },
+        ],
+        generationConfig,
+      }),
+      signal: AbortSignal.timeout(25_000),
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      status: 408,
+      error: err instanceof Error ? err.message : 'Timeout conectando con Gemini API.',
+    };
+  }
 
   const json = (await resp.json().catch(() => null)) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;

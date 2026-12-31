@@ -1,4 +1,8 @@
+import dns from 'node:dns';
 import { createApp } from './app.js';
+
+// Prefer IPv4 on cPanel/shared hosts where IPv6 egress to Google/Octuvia can hang until timeout
+dns.setDefaultResultOrder('ipv4first');
 import { env } from './config/env.js';
 import { logger } from './lib/logger.js';
 import { prisma } from './lib/prisma.js';
