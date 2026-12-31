@@ -37,6 +37,7 @@ import {
   type BillingCycle,
   type CustomerItem,
   type CustomerLookupResult,
+  type CustomerNetworkDiagnostics,
   type CustomerStatus,
   type CustomerSummaryStats,
   type CustomerType,
@@ -57,6 +58,10 @@ import { GlobalInputField } from '../components/GlobalInputField.js';
 import { GlobalOffCanvas } from '../components/GlobalOffCanvas.js';
 import { GlobalTabs, type GlobalTabItem } from '../components/GlobalTabs.js';
 import { CustomerDocumentsSection } from '../components/CustomerDocumentsSection.js';
+import {
+  ConnectionStatusDots,
+  CustomerExpandedNetworkCard,
+} from '../components/CustomerConnectionWidget.js';
 import { CustomerOnboardingModal } from '../components/CustomerOnboardingModal.js';
 import { Md3Switch } from '../components/Md3Switch.js';
 
@@ -232,6 +237,7 @@ export function CustomersPage() {
   const [facturaloEnabled, setFacturaloEnabled] = useState<boolean | null>(null);
 
   const [selected, setSelected] = useState<CustomerItem | null>(null);
+  const [diagCache, setDiagCache] = useState<Record<string, CustomerNetworkDiagnostics>>({});
   const [netDevices, setNetDevices] = useState<{
     mikrotik: Array<{ id: string; name: string }>;
     smartolt: Array<{ id: string; name: string }>;
@@ -612,6 +618,17 @@ export function CustomersPage() {
         ),
       },
       {
+        key: 'connection',
+        label: 'Conexión',
+        csvValue: (row) => {
+          const d = diagCache[row.id];
+          return d ? d.verdict.title : row.status;
+        },
+        render: (row) => (
+          <ConnectionStatusDots customer={row} diagnostic={diagCache[row.id]} />
+        ),
+      },
+      {
         key: 'network',
         label: 'Red / PPPoE / ONU',
         csvValue: (row) => [row.pppoeUsername, row.onuSerial].filter(Boolean).join(' / '),
@@ -850,7 +867,7 @@ export function CustomersPage() {
         ),
       },
     ],
-    [canDelete, canUpdate],
+    [canDelete, canUpdate, diagCache],
   );
 
   const modalFormId = 'customer-modal-form';
@@ -963,22 +980,13 @@ export function CustomersPage() {
             const mapsQuery = [row.address, row.zone, row.city].filter(Boolean).join(', ');
             return (
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                <div
-                  className="rounded-2xl border p-3 space-y-1.5"
-                  style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
-                >
-                  <div className="text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                    Conexión de Red
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span style={{ color: 'var(--text-muted)' }}>PPPoE:</span>
-                    <span className="font-mono font-semibold">{row.pppoeUsername || 'Sin vincular'}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span style={{ color: 'var(--text-muted)' }}>ONU SN:</span>
-                    <span className="font-mono font-semibold">{row.onuSerial || 'Sin vincular'}</span>
-                  </div>
-                </div>
+                <CustomerExpandedNetworkCard
+                  customer={row}
+                  cachedDiag={diagCache[row.id]}
+                  onDiagnosticLoaded={(cid, diag) =>
+                    setDiagCache((prev) => ({ ...prev, [cid]: diag }))
+                  }
+                />
 
                 <div
                   className="rounded-2xl border p-3 space-y-1.5"
