@@ -1,12 +1,13 @@
 import { prisma } from './prisma.js';
 import { decryptSecret } from './crypto.js';
 
-export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 const FALLBACK_GEMINI_MODELS = [
-  'gemini-2.5-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
   'gemini-2.5-flash-lite',
+  'gemini-2.5-flash',
   'gemini-2.0-flash',
-  'gemini-2.0-flash-lite',
 ];
 
 async function discoverAvailableFlashModels(apiKey: string): Promise<string[]> {
@@ -103,7 +104,7 @@ async function callGeminiOnce(params: {
         ],
         generationConfig,
       }),
-      signal: AbortSignal.timeout(25_000),
+      signal: AbortSignal.timeout(12_000),
     });
   } catch (err) {
     return {

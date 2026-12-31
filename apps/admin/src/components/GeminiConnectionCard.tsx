@@ -26,15 +26,17 @@ interface ConnRow {
 
 const GEMINI_SLUG = 'gemini-ai';
 const GEMINI_MODELS = [
-  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Rápido y recomendado)' },
+  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite (Recomendado - Rápido y estable)' },
+  { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash' },
+  { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite' },
+  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
   { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (Máxima calidad)' },
-  { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
 ] as const;
 
 export function GeminiConnectionCard() {
   const { showToast } = useToast();
   const [connId, setConnId] = useState<string | null>(null);
-  const [model, setModel] = useState<string>('gemini-2.5-flash');
+  const [model, setModel] = useState<string>('gemini-3.5-flash-lite');
   const [apiKey, setApiKey] = useState('');
   const [hasToken, setHasToken] = useState(false);
   const [isEnabled, setIsEnabled] = useState(true);
