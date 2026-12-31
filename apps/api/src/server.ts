@@ -11,6 +11,11 @@ const server = app.listen(env.PORT, () => {
     { port: env.PORT, env: env.NODE_ENV, hostingMode: env.HOSTING_MODE },
     `FASTLINE API listening on http://localhost:${env.PORT}/admin/api`,
   );
+  // Safe, idempotent schema check for zero-downtime cPanel/VPS updates
+  prisma
+    .$executeRawUnsafe('ALTER TABLE "Message" ADD COLUMN IF NOT EXISTS "metadata" JSONB;')
+    .then(() => logger.info('Schema check OK: Message.metadata'))
+    .catch((err) => logger.warn({ err }, 'Schema check skipped: Message.metadata'));
   startAutoBillingScheduler();
 });
 

@@ -249,39 +249,43 @@ async function emitBotReply(params: {
         }
       : undefined;
 
-  const msg = await prisma.message.create({
-    data: {
-      conversationId: params.conversationId,
-      senderType: 'AGENT',
-      senderUserId: null,
-      senderName: params.botName,
-      body: savedBody || `[Plantilla: ${params.template?.id}]`,
-      ...(metadata ? { metadata: metadata as object } : {}),
-      isRead: true,
-    },
-  });
+  try {
+    const msg = await prisma.message.create({
+      data: {
+        conversationId: params.conversationId,
+        senderType: 'AGENT',
+        senderUserId: null,
+        senderName: params.botName,
+        body: savedBody || `[Plantilla: ${params.template?.id}]`,
+        ...(metadata ? { metadata: metadata as object } : {}),
+        isRead: true,
+      },
+    });
 
-  const updatedConv = await prisma.conversation.update({
-    where: { id: params.conversationId },
-    data: {
-      lastMessage: msg.body,
-      lastMessageAt: msg.createdAt,
-    },
-    include: {
-      customer: { select: { id: true, code: true, fullName: true, phone: true, email: true } },
-    },
-  });
+    const updatedConv = await prisma.conversation.update({
+      where: { id: params.conversationId },
+      data: {
+        lastMessage: msg.body,
+        lastMessageAt: msg.createdAt,
+      },
+      include: {
+        customer: { select: { id: true, code: true, fullName: true, phone: true, email: true } },
+      },
+    });
 
-  broadcastRealtimeEvent({
-    type: 'message.created',
-    tenantId: params.tenantId,
-    payload: { ...msg, reactions: {}, metadata: metadata ?? null },
-  });
-  broadcastRealtimeEvent({
-    type: 'conversation.updated',
-    tenantId: params.tenantId,
-    payload: updatedConv,
-  });
+    broadcastRealtimeEvent({
+      type: 'message.created',
+      tenantId: params.tenantId,
+      payload: { ...msg, reactions: {}, metadata: metadata ?? null },
+    });
+    broadcastRealtimeEvent({
+      type: 'conversation.updated',
+      tenantId: params.tenantId,
+      payload: updatedConv,
+    });
+  } catch (err) {
+    console.error('[botEngine] Failed to persist bot reply in DB (still dispatching via Octuvia):', err);
+  }
 
   if (params.contactPhone || params.octuviaConversationId) {
     await sendOctuviaMessage({
