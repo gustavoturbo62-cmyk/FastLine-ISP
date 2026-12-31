@@ -114,8 +114,12 @@ export function CustomerOnboardingModal({
   const [acta, setActa] = useState({
     code: '',
     zone: '',
+    address: '',
+    city: '',
+    coordinates: '',
     status: 'SCHEDULED' as InstallationStatus,
     technicianId: '',
+    technicianName: '',
     installedAt: new Date().toISOString().slice(0, 10),
     routerModel: '',
     routerSerial: '',
@@ -257,8 +261,12 @@ export function CustomerOnboardingModal({
     setActa({
       code: '',
       zone: '',
+      address: '',
+      city: '',
+      coordinates: '',
       status: 'SCHEDULED',
       technicianId: '',
+      technicianName: '',
       installedAt: new Date().toISOString().slice(0, 10),
       routerModel: '',
       routerSerial: '',
@@ -344,13 +352,13 @@ export function CustomerOnboardingModal({
             customerId: createdCustomer.id,
             serviceId: client.serviceId || null,
             technicianId: acta.technicianId || null,
-            technicianName: chosenTech?.fullName ?? null,
+            technicianName: acta.technicianName.trim() || chosenTech?.fullName || null,
             status: acta.status,
             installedAt: acta.installedAt,
-            address: client.address.trim() || null,
-            city: client.city.trim() || null,
+            address: acta.address.trim() || client.address.trim() || null,
+            city: acta.city.trim() || client.city.trim() || null,
             zone: acta.zone.trim() || client.zone.trim() || null,
-            coordinates: client.coordinates.trim() || null,
+            coordinates: acta.coordinates.trim() || client.coordinates.trim() || null,
             routerModel: acta.routerModel.trim() || null,
             routerSerial: acta.routerSerial.trim() || null,
             opticalPowerDbm: acta.opticalPowerDbm.trim() || null,
@@ -1087,165 +1095,240 @@ export function CustomerOnboardingModal({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              {/* MD3 Card: Datos generales */}
+              <div
+                className="rounded-[24px] border p-3.5 space-y-3"
+                style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--brand-accent)' }}>
+                  Datos generales
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                      Estado inicial
+                    </label>
+                    <select
+                      value={acta.status}
+                      onChange={(e) =>
+                        setActa((p) => ({ ...p, status: e.target.value as InstallationStatus }))
+                      }
+                      className="ui-select w-full h-10 px-3 text-xs rounded-full border outline-none"
+                      style={inputStyle}
+                    >
+                      <option value="SCHEDULED">Programada</option>
+                      <option value="DRAFT">Borrador</option>
+                      <option value="IN_PROGRESS">En progreso</option>
+                      <option value="INSTALLED">Instalada</option>
+                      <option value="COMPLETED">Completada</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                      Fecha de instalación
+                    </label>
+                    <input
+                      type="date"
+                      value={acta.installedAt}
+                      onChange={(e) => setActa((p) => ({ ...p, installedAt: e.target.value }))}
+                      className={inputClass}
+                      style={inputStyle}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                      Técnico del sistema
+                    </label>
+                    <select
+                      value={acta.technicianId}
+                      onChange={(e) => {
+                        const techId = e.target.value;
+                        const tech = technicians.find((t) => t.id === techId);
+                        setActa((p) => ({
+                          ...p,
+                          technicianId: techId,
+                          technicianName: tech?.fullName ?? p.technicianName,
+                        }));
+                      }}
+                      className="ui-select w-full h-10 px-3 text-xs rounded-full border outline-none"
+                      style={inputStyle}
+                    >
+                      <option value="">Sin asignar (pendiente)</option>
+                      {technicians.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.fullName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                      Nombre del técnico (Impresión)
+                    </label>
+                    <input
+                      type="text"
+                      {...NO_AUTOFILL_INPUT_PROPS}
+                      value={acta.technicianName}
+                      onChange={(e) => setActa((p) => ({ ...p, technicianName: e.target.value }))}
+                      placeholder="Nombre en el acta"
+                      className={inputClass}
+                      style={inputStyle}
+                    />
+                  </div>
+                </div>
+
                 <div className="space-y-1">
                   <label className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                    Código de acta
+                    Código (opcional)
                   </label>
                   <input
                     type="text"
                     {...NO_AUTOFILL_INPUT_PROPS}
                     value={acta.code}
                     onChange={(e) => setActa((p) => ({ ...p, code: e.target.value }))}
-                    placeholder="Autogenerado"
-                    className={`${inputClass} font-mono`}
-                    style={inputStyle}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                    Zona / Sector
-                  </label>
-                  <input
-                    type="text"
-                    {...NO_AUTOFILL_INPUT_PROPS}
-                    value={acta.zone || client.zone}
-                    onChange={(e) => setActa((p) => ({ ...p, zone: e.target.value }))}
-                    placeholder="Ej. Sector A / NAP-01"
-                    className={inputClass}
-                    style={inputStyle}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="space-y-1">
-                  <label className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                    Estado inicial
-                  </label>
-                  <select
-                    value={acta.status}
-                    onChange={(e) =>
-                      setActa((p) => ({ ...p, status: e.target.value as InstallationStatus }))
-                    }
-                    className="ui-select w-full h-10 px-3 text-xs rounded-full border outline-none"
-                    style={inputStyle}
-                  >
-                    <option value="SCHEDULED">Programada</option>
-                    <option value="DRAFT">Borrador</option>
-                    <option value="IN_PROGRESS">En progreso</option>
-                    <option value="INSTALLED">Instalada</option>
-                    <option value="COMPLETED">Completada</option>
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                    Fecha
-                  </label>
-                  <input
-                    type="date"
-                    value={acta.installedAt}
-                    onChange={(e) => setActa((p) => ({ ...p, installedAt: e.target.value }))}
-                    className={inputClass}
-                    style={inputStyle}
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                  Técnico asignado
-                </label>
-                <select
-                  value={acta.technicianId}
-                  onChange={(e) => setActa((p) => ({ ...p, technicianId: e.target.value }))}
-                  className="ui-select w-full h-10 px-3 text-xs rounded-full border outline-none"
-                  style={inputStyle}
-                >
-                  <option value="">Sin asignar (pendiente)</option>
-                  {technicians.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.fullName}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="space-y-1">
-                  <label className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                    Modelo ONT / Router
-                  </label>
-                  <input
-                    type="text"
-                    {...NO_AUTOFILL_INPUT_PROPS}
-                    value={acta.routerModel}
-                    onChange={(e) => setActa((p) => ({ ...p, routerModel: e.target.value }))}
-                    placeholder="Ej. Huawei EG8145V5"
-                    className={inputClass}
-                    style={inputStyle}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                    Serie / MAC
-                  </label>
-                  <input
-                    type="text"
-                    {...NO_AUTOFILL_INPUT_PROPS}
-                    value={acta.routerSerial}
-                    onChange={(e) => setActa((p) => ({ ...p, routerSerial: e.target.value }))}
-                    placeholder="Opcional"
+                    placeholder="Auto: ACT-0001"
                     className={`${inputClass} font-mono`}
                     style={inputStyle}
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              {/* MD3 Card: Ubicación y datos técnicos */}
+              <div
+                className="rounded-[24px] border p-3.5 space-y-3"
+                style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--brand-accent)' }}>
+                  Ubicación y datos técnicos
+                </div>
+
                 <div className="space-y-1">
                   <label className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                    Potencia óptica (dBm)
+                    Dirección de instalación
                   </label>
                   <input
                     type="text"
                     {...NO_AUTOFILL_INPUT_PROPS}
-                    value={acta.opticalPowerDbm}
-                    onChange={(e) => setActa((p) => ({ ...p, opticalPowerDbm: e.target.value }))}
-                    placeholder="Ej. -19.5"
-                    className={`${inputClass} font-mono`}
+                    value={acta.address || client.address}
+                    onChange={(e) => setActa((p) => ({ ...p, address: e.target.value }))}
+                    placeholder="Calle, número, referencia..."
+                    className={inputClass}
                     style={inputStyle}
                   />
                 </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                      Ciudad
+                    </label>
+                    <input
+                      type="text"
+                      {...NO_AUTOFILL_INPUT_PROPS}
+                      value={acta.city || client.city}
+                      onChange={(e) => setActa((p) => ({ ...p, city: e.target.value }))}
+                      placeholder="Ej. Carabayllo"
+                      className={inputClass}
+                      style={inputStyle}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                      Zona / Sector
+                    </label>
+                    <input
+                      type="text"
+                      {...NO_AUTOFILL_INPUT_PROPS}
+                      value={acta.zone || client.zone}
+                      onChange={(e) => setActa((p) => ({ ...p, zone: e.target.value }))}
+                      placeholder="Ej. Sector A / NAP-01"
+                      className={inputClass}
+                      style={inputStyle}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                      Coordenadas GPS
+                    </label>
+                    <input
+                      type="text"
+                      {...NO_AUTOFILL_INPUT_PROPS}
+                      value={acta.coordinates || client.coordinates}
+                      onChange={(e) => setActa((p) => ({ ...p, coordinates: e.target.value }))}
+                      placeholder="-12.0464, -77.0428"
+                      className={`${inputClass} font-mono`}
+                      style={inputStyle}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                      Modelo ONU / ONT / Router
+                    </label>
+                    <input
+                      type="text"
+                      {...NO_AUTOFILL_INPUT_PROPS}
+                      value={acta.routerModel}
+                      onChange={(e) => setActa((p) => ({ ...p, routerModel: e.target.value }))}
+                      placeholder="Ej. Huawei EG8145V5"
+                      className={inputClass}
+                      style={inputStyle}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                      Serie / MAC / PON
+                    </label>
+                    <input
+                      type="text"
+                      {...NO_AUTOFILL_INPUT_PROPS}
+                      value={acta.routerSerial}
+                      onChange={(e) => setActa((p) => ({ ...p, routerSerial: e.target.value }))}
+                      placeholder="Ej. HWTC1234ABCD"
+                      className={`${inputClass} font-mono`}
+                      style={inputStyle}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                      Potencia óptica (dBm)
+                    </label>
+                    <input
+                      type="text"
+                      {...NO_AUTOFILL_INPUT_PROPS}
+                      value={acta.opticalPowerDbm}
+                      onChange={(e) => setActa((p) => ({ ...p, opticalPowerDbm: e.target.value }))}
+                      placeholder="Ej. -18.5 dBm"
+                      className={`${inputClass} font-mono`}
+                      style={inputStyle}
+                    />
+                  </div>
+                </div>
+
                 <div className="space-y-1">
                   <label className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                    VLAN / PPPoE
+                    VLAN / Usuario PPPoE / IP
                   </label>
                   <input
                     type="text"
                     {...NO_AUTOFILL_INPUT_PROPS}
                     value={acta.vlanOrPppoe}
                     onChange={(e) => setActa((p) => ({ ...p, vlanOrPppoe: e.target.value }))}
-                    placeholder="Opcional"
+                    placeholder="Ej. VLAN 210 / user123"
                     className={`${inputClass} font-mono`}
                     style={inputStyle}
                   />
                 </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                  Observaciones de instalación
-                </label>
-                <textarea
-                  rows={2}
-                  value={acta.observations}
-                  onChange={(e) => setActa((p) => ({ ...p, observations: e.target.value }))}
-                  placeholder="Referencias de llegada, horario acordado..."
-                  className="w-full p-3 text-xs rounded-2xl border outline-none resize-none focus:border-[var(--brand-accent)]"
-                  style={inputStyle}
-                />
               </div>
 
               {/* Checklist técnico completo */}
@@ -1521,6 +1604,24 @@ export function CustomerOnboardingModal({
                   label="Firma del técnico"
                   value={acta.technicianSignature ?? ''}
                   onChange={(sig) => setActa((p) => ({ ...p, technicianSignature: sig || null }))}
+                />
+              </div>
+
+              {/* MD3 Card: Observaciones */}
+              <div
+                className="rounded-[24px] border p-3.5 space-y-2"
+                style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--brand-accent)' }}>
+                  Observaciones
+                </div>
+                <textarea
+                  rows={2}
+                  value={acta.observations}
+                  onChange={(e) => setActa((p) => ({ ...p, observations: e.target.value }))}
+                  placeholder="Notas adicionales de la instalación..."
+                  className="w-full p-3 text-xs rounded-2xl border outline-none resize-none focus:border-[var(--brand-accent)]"
+                  style={inputStyle}
                 />
               </div>
             </div>
