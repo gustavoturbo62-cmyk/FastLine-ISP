@@ -140,13 +140,23 @@ export async function getCustomerNetworkFieldsMap(
   return out;
 }
 
-export async function attachCustomerNetworkFields<T extends { id: string }>(
+export function extractOnuSerialFromNotes(notes?: string | null): string | null {
+  if (!notes) return null;
+  const match = notes.match(/Importado desde SmartOLT\s*\(\s*([A-Z0-9_-]{6,32})/i);
+  return match?.[1]?.trim() || null;
+}
+
+export async function attachCustomerNetworkFields<T extends { id: string; notes?: string | null }>(
   customers: T[],
 ): Promise<Array<T & CustomerNetworkFields>> {
   if (customers.length === 0) return [];
   const map = await getCustomerNetworkFieldsMap(customers.map((c) => c.id));
-  return customers.map((c) => ({
-    ...c,
-    ...(map.get(c.id) ?? EMPTY_NET),
-  }));
+  return customers.map((c) => {
+    const net = map.get(c.id) ?? EMPTY_NET;
+    return {
+      ...c,
+      ...net,
+      onuSerial: net.onuSerial ?? extractOnuSerialFromNotes(c.notes),
+    };
+  });
 }

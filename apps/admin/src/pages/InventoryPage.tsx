@@ -1719,7 +1719,7 @@ export function InventoryPage() {
                 <ScanLine className="w-3.5 h-3.5" style={{ color: 'var(--brand-accent)' }} />
                 <span>Escáner rápido (código de barras, serial o SKU)</span>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-col sm:flex-row gap-2 min-w-0">
                 <input
                   type="text"
                   value={scannerInput}
@@ -1730,14 +1730,14 @@ export function InventoryPage() {
                       handleQuickScan();
                     }
                   }}
-                  placeholder="Escanea y presiona Enter..."
-                  className="flex-1 h-9 px-3 rounded-xl border text-xs font-mono outline-none"
+                  placeholder="Código, serial o SKU..."
+                  className="w-full sm:flex-1 min-w-0 h-10 sm:h-9 px-3 rounded-xl border text-[16px] sm:text-xs font-mono outline-none"
                   style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
                 />
                 <button
                   type="button"
                   onClick={handleQuickScan}
-                  className="h-9 px-4 rounded-xl border text-xs font-semibold cursor-pointer"
+                  className="h-10 sm:h-9 px-4 rounded-xl border text-xs font-semibold cursor-pointer shrink-0"
                   style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
                 >
                   Buscar

@@ -729,16 +729,18 @@ export function GlobalDataTable<T extends { id: string }>({
           </div>
         ) : (
           paged.map((row) => {
-            const primaryCol = columns[0];
-            const restCols = columns.slice(1);
+            const primaryCol = visibleColumns[0];
+            const restCols = visibleColumns.slice(1);
             const actionsCol = restCols.find((c) => c.key === 'actions' || c.key === 'acciones');
             const detailCols = restCols.filter((c) => c !== actionsCol);
             const statusCol = detailCols.find((c) =>
               /status|estado/i.test(`${c.key} ${c.label}`),
             );
             const collapsibleCols = detailCols.filter((c) => c !== statusCol);
-            const hasCollapsible = collapsibleCols.length > 0 || Boolean(actionsCol);
+            const hasCollapsible =
+              collapsibleCols.length > 0 || Boolean(actionsCol) || Boolean(renderExpandedRow);
             const isOpen = Boolean(expandedIds[row.id]);
+            const isSelected = Boolean(selectedIds[row.id]);
             const previewMetaCol = !statusCol ? collapsibleCols[0] : undefined;
             const bodyCols = previewMetaCol ? collapsibleCols.slice(1) : collapsibleCols;
 
@@ -752,17 +754,41 @@ export function GlobalDataTable<T extends { id: string }>({
                 key={row.id}
                 className="rounded-2xl border transition-all overflow-hidden"
                 style={{
-                  backgroundColor: 'var(--bg-canvas)',
-                  borderColor: isOpen ? 'var(--border-strong)' : 'var(--border-subtle)',
+                  backgroundColor: isSelected
+                    ? 'color-mix(in srgb, var(--brand-accent) 8%, var(--bg-canvas))'
+                    : 'var(--bg-canvas)',
+                  borderColor: isSelected
+                    ? 'var(--brand-accent)'
+                    : isOpen
+                      ? 'var(--border-strong)'
+                      : 'var(--border-subtle)',
                   boxShadow: isOpen ? 'var(--md3-elevation-1)' : 'none',
                 }}
               >
-                <button
-                  type="button"
-                  onClick={() => hasCollapsible && toggleRowExpand(row.id)}
-                  aria-expanded={isOpen}
-                  className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-[var(--bg-subtle)] transition-colors"
-                >
+                <div className="flex items-center">
+                  {selectable && (
+                    <div className="pl-3 py-3 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => toggleSelectRow(row.id)}
+                        aria-label="Seleccionar fila"
+                        className="w-5 h-5 rounded-md border flex items-center justify-center cursor-pointer transition-colors"
+                        style={{
+                          borderColor: isSelected ? 'var(--brand-accent)' : 'var(--border-strong)',
+                          backgroundColor: isSelected ? 'var(--brand-accent)' : 'transparent',
+                          color: '#FFFFFF',
+                        }}
+                      >
+                        {isSelected && <Check className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => hasCollapsible && toggleRowExpand(row.id)}
+                    aria-expanded={isOpen}
+                    className="flex-1 min-w-0 px-3.5 py-3 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-[var(--bg-subtle)] transition-colors"
+                  >
                   <div className="min-w-0 flex-1 space-y-1">
                     {primaryCol && (
                       <>
@@ -814,9 +840,10 @@ export function GlobalDataTable<T extends { id: string }>({
                       )}
                     </span>
                   )}
-                </button>
+                  </button>
+                </div>
 
-                {isOpen && (bodyCols.length > 0 || actionsCol) && (
+                {isOpen && (bodyCols.length > 0 || actionsCol || renderExpandedRow) && (
                   <div
                     className="border-t"
                     style={{
@@ -839,6 +866,18 @@ export function GlobalDataTable<T extends { id: string }>({
                             </div>
                           </div>
                         ))}
+                      </div>
+                    )}
+
+                    {renderExpandedRow && (
+                      <div
+                        className="px-3.5 pb-3 pt-1 border-t"
+                        style={{
+                          borderColor: 'var(--border-subtle)',
+                          backgroundColor: 'var(--bg-canvas)',
+                        }}
+                      >
+                        {renderExpandedRow(row)}
                       </div>
                     )}
 

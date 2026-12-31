@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
-import { getCustomerNetworkFields } from '../lib/customerNetwork.js';
+import { extractOnuSerialFromNotes, getCustomerNetworkFields } from '../lib/customerNetwork.js';
 import { decryptSecret } from '../lib/crypto.js';
 import { verifyAccessToken } from '../lib/jwt.js';
 import { requireAuth, requireAnyPermission } from '../middlewares/auth.js';
@@ -694,6 +694,7 @@ networkRouter.get(
         fullName: true,
         documentNumber: true,
         status: true,
+        notes: true,
         installations: {
           orderBy: { installedAt: 'desc' },
           take: 1,
@@ -709,7 +710,11 @@ networkRouter.get(
     const net = await getCustomerNetworkFields(customer.id);
     const latestInst = customer.installations[0] ?? null;
     const pppoeUsername = net.pppoeUsername || latestInst?.vlanOrPppoe?.trim() || null;
-    const onuSerial = net.onuSerial || latestInst?.routerSerial?.trim() || null;
+    const onuSerial =
+      net.onuSerial ||
+      latestInst?.routerSerial?.trim() ||
+      extractOnuSerialFromNotes(customer.notes) ||
+      null;
     const source: 'customer' | 'installation' | 'none' =
       net.pppoeUsername || net.onuSerial
         ? 'customer'
