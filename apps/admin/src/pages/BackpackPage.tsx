@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
+  ArrowDownLeft,
   ArrowLeftRight,
-  Backpack,
-  DollarSign,
+  Box,
+  Layers,
   Package,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search,
   Send,
-  Users,
+  ShieldCheck,
 } from 'lucide-react';
 import { apiFetch, getAccessToken, isSseSupported } from '../lib/api.js';
 import { useAuth } from '../providers/AuthProvider.js';
@@ -59,9 +61,42 @@ interface BackpackUserSummary {
   items: BackpackEntry[];
 }
 
-function formatMoney(v: number) {
-  return `S/ ${v.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+function formatMoney(v: number | null | undefined) {
+  const num = Number(v);
+  const safe = Number.isFinite(num) ? num : 0;
+  return `S/ ${safe.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
+
+function getInitials(name: string) {
+  const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'US';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
+
+const TYPE_META = {
+  SIMPLE: {
+    label: 'Simple',
+    subtitle: 'Routers, ONUs, switches y equipos unitarios',
+    color: 'var(--brand-accent)',
+    bg: 'var(--md3-accent-container)',
+    icon: Box,
+  },
+  BULK: {
+    label: 'A Granel',
+    subtitle: 'Cables, conectores, precintos y consumibles por metro o unidad',
+    color: '#7c3aed',
+    bg: 'color-mix(in srgb, #7c3aed 12%, transparent)',
+    icon: Layers,
+  },
+  EPP: {
+    label: 'EPP / Seg.',
+    subtitle: 'Equipos de protección personal y seguridad con control de vida útil',
+    color: '#d97706',
+    bg: 'color-mix(in srgb, #d97706 14%, transparent)',
+    icon: ShieldCheck,
+  },
+} as const;
 
 export function BackpackPage() {
   const { user } = useAuth();
@@ -71,8 +106,11 @@ export function BackpackPage() {
   const [canViewAll, setCanViewAll] = useState(false);
   const [canAssign, setCanAssign] = useState(false);
   const [selectedUserId, setSelectedUserId] = useState<string>('');
+  const [userSearch, setUserSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState<'ALL' | 'SIMPLE' | 'BULK' | 'EPP'>('ALL');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
   // Action modal (return / unassign / transfer / request more)
   const [actionModal, setActionModal] = useState<{
@@ -191,6 +229,17 @@ export function BackpackPage() {
     };
   }, [loadBackpacks]);
 
+  const filteredUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return backpacks;
+    return backpacks.filter(
+      (b) =>
+        b.name.toLowerCase().includes(q) ||
+        b.role.toLowerCase().includes(q) ||
+        b.email.toLowerCase().includes(q),
+    );
+  }, [backpacks, userSearch]);
+
   const activeBackpack = useMemo(
     () => backpacks.find((b) => b.userId === selectedUserId) || backpacks[0] || null,
     [backpacks, selectedUserId],
@@ -199,15 +248,37 @@ export function BackpackPage() {
   const filteredItems = useMemo(() => {
     if (!activeBackpack) return [];
     const q = search.trim().toLowerCase();
-    if (!q) return activeBackpack.items;
-    return activeBackpack.items.filter(
-      (i) =>
+    return activeBackpack.items.filter((i) => {
+      if (typeFilter !== 'ALL' && i.productType !== typeFilter) return false;
+      if (!q) return true;
+      return (
         i.name.toLowerCase().includes(q) ||
         i.code.toLowerCase().includes(q) ||
         i.serialMac.toLowerCase().includes(q) ||
-        i.category.toLowerCase().includes(q),
-    );
-  }, [activeBackpack, search]);
+        i.category.toLowerCase().includes(q)
+      );
+    });
+  }, [activeBackpack, search, typeFilter]);
+
+  const groupedSections = useMemo(() => {
+    const order: Array<'SIMPLE' | 'BULK' | 'EPP'> = ['SIMPLE', 'BULK', 'EPP'];
+    return order
+      .map((type) => ({
+        type,
+        meta: TYPE_META[type],
+        items: filteredItems.filter((i) => i.productType === type),
+      }))
+      .filter((section) => section.items.length > 0);
+  }, [filteredItems]);
+
+  async function handleManualRefresh() {
+    setRefreshing(true);
+    try {
+      await loadBackpacks(true);
+    } finally {
+      setRefreshing(false);
+    }
+  }
 
   function openAction(
     mode: 'return_request' | 'unassign' | 'transfer' | 'request_more',
@@ -282,171 +353,464 @@ export function BackpackPage() {
   }
 
   return (
-    <div className="space-y-5 min-w-0">
-      {/* Filter Row */}
-      <div className="flex flex-col sm:flex-row gap-3">
-        {canViewAll && backpacks.length > 1 && (
-          <select
-            value={selectedUserId}
-            onChange={(e) => setSelectedUserId(e.target.value)}
-            className="ui-select h-10 px-3 rounded-xl border text-sm sm:w-72"
-            style={{
-              borderColor: 'var(--border-subtle)',
-              backgroundColor: 'var(--bg-surface)',
-              color: 'var(--text-primary)',
-            }}
-          >
-            {backpacks.map((b) => (
-              <option key={b.userId} value={b.userId}>
-                {b.name} — {b.totalItems} ítem(s)
-              </option>
-            ))}
-          </select>
-        )}
-        <div className="flex-1 min-w-0">
-          <GlobalInputField
-            label=""
-            value={search}
-            onChange={setSearch}
-            placeholder="Buscar material, SKU o serie en mochila..."
-            leadingIcon={<Search className="w-4 h-4" />}
-          />
-        </div>
-      </div>
-
-      {/* Items Grid */}
-      {loading ? (
-        <div className="text-sm py-10 text-center" style={{ color: 'var(--text-muted)' }}>
-          Cargando mochilas...
-        </div>
-      ) : !activeBackpack || filteredItems.length === 0 ? (
-        <div
-          className="rounded-3xl border p-10 text-center text-sm"
+    <div
+      className={`min-w-0 grid gap-5 items-start ${
+        canViewAll ? 'grid-cols-1 lg:grid-cols-[296px_minmax(0,1fr)]' : 'grid-cols-1'
+      }`}
+    >
+      {/* ==================== LEFT: USER LIST SIDEBAR (MD3) ==================== */}
+      {canViewAll && (
+        <aside
+          className="rounded-[28px] border overflow-hidden lg:sticky lg:top-4 flex flex-col"
           style={{
             borderColor: 'var(--border-subtle)',
             backgroundColor: 'var(--bg-surface)',
-            color: 'var(--text-muted)',
+            boxShadow: 'var(--shadow-sm)',
           }}
         >
-          No hay materiales asignados en esta mochila.
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-          {filteredItems.map((item) => (
-            <div
-              key={item.key}
-              className="rounded-2xl border p-4 flex flex-col justify-between gap-3"
-              style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+          {/* Search + Refresh Header */}
+          <div
+            className="p-3.5 border-b flex items-center gap-2"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <div className="relative flex-1 min-w-0">
+              <Search
+                className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                style={{ color: 'var(--text-muted)' }}
+              />
+              <input
+                type="text"
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+                placeholder="Buscar usuario o rol..."
+                className="w-full h-10 pl-9 pr-3 rounded-full border text-xs outline-none transition-colors focus:border-[var(--brand-primary)]"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  backgroundColor: 'var(--bg-canvas)',
+                  color: 'var(--text-primary)',
+                }}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleManualRefresh()}
+              disabled={refreshing}
+              title="Actualizar mochilas"
+              aria-label="Actualizar mochilas"
+              className="relative w-10 h-10 rounded-full border inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors hover:bg-[var(--bg-subtle)] disabled:opacity-60"
+              style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
             >
-              <div className="flex items-start gap-3 min-w-0">
-                {item.photo ? (
-                  <img
-                    src={item.photo}
-                    alt=""
-                    className="w-12 h-12 rounded-xl object-cover border shrink-0"
-                    style={{ borderColor: 'var(--border-subtle)' }}
-                  />
-                ) : (
-                  <div
-                    className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0"
-                    style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
-                  >
-                    <Package className="w-5 h-5" />
-                  </div>
-                )}
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold truncate">{item.name}</div>
-                  <div className="text-[11px] font-mono truncate" style={{ color: 'var(--text-muted)' }}>
-                    {item.code}
-                    {item.serialMac ? ` · SN: ${item.serialMac}` : ''}
-                    {item.variantName ? ` · Talla: ${item.variantName}` : ''}
-                  </div>
-                  <div className="mt-1.5 flex items-center gap-2">
-                    <span
-                      className="px-2.5 py-0.5 rounded-full text-xs font-bold tabular-nums"
-                      style={{ backgroundColor: 'var(--md3-accent-container)', color: 'var(--brand-accent)' }}
-                    >
-                      {item.quantity} {item.unit}
-                    </span>
-                    <span className="text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                      {formatMoney(item.totalValue)}
-                    </span>
-                  </div>
-                </div>
+              <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+              <span
+                aria-hidden="true"
+                className="w-2.5 h-2.5 rounded-full absolute -top-0.5 -right-0.5 ring-2"
+                style={{
+                  backgroundColor: '#10b981',
+                  boxShadow: '0 0 0 2px var(--bg-surface)',
+                }}
+              />
+            </button>
+          </div>
+
+          {/* Scrollable Users List */}
+          <div className="p-2 space-y-1 max-h-[calc(100dvh-210px)] overflow-y-auto">
+            {loading ? (
+              <div className="py-10 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+                Cargando usuarios...
               </div>
-
-              {item.alerts.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {item.alerts.map((a, idx) => (
-                    <span
-                      key={idx}
-                      className="px-2 py-0.5 rounded-full text-[11px] font-semibold"
-                      style={{
-                        backgroundColor:
-                          a.severity === 'danger'
-                            ? 'var(--md3-danger-container)'
-                            : 'color-mix(in srgb, #d97706 14%, transparent)',
-                        color: a.severity === 'danger' ? 'var(--brand-danger)' : '#d97706',
-                      }}
-                    >
-                      {a.label}
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-                {activeBackpack.userId === user?.id && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => openAction('request_more', activeBackpack, item)}
-                      className="h-8 px-3 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                      style={{ borderColor: 'var(--border-subtle)' }}
-                    >
-                      <Plus className="w-3 h-3" />
-                      Pedir más
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openAction('return_request', activeBackpack, item)}
-                      className="h-8 px-3 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                      style={{ borderColor: 'var(--border-subtle)' }}
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      Devolver
-                    </button>
-                  </>
-                )}
-                {canAssign && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => openAction('unassign', activeBackpack, item)}
-                      className="h-8 px-3 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                      style={{ borderColor: 'var(--border-subtle)' }}
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      Retirar a almacén
-                    </button>
-                    {backpacks.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => openAction('transfer', activeBackpack, item)}
-                        className="h-8 px-3 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+            ) : filteredUsers.length === 0 ? (
+              <div className="py-8 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+                No se encontraron usuarios.
+              </div>
+            ) : (
+              filteredUsers.map((b) => {
+                const isSelected = activeBackpack?.userId === b.userId;
+                return (
+                  <button
+                    key={b.userId}
+                    type="button"
+                    onClick={() => {
+                      setSelectedUserId(b.userId);
+                      setTypeFilter('ALL');
+                    }}
+                    className="w-full p-2.5 rounded-2xl flex items-center gap-3 text-left cursor-pointer transition-all"
+                    style={{
+                      backgroundColor: isSelected ? 'var(--md3-accent-container)' : 'transparent',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    {b.avatarUrl ? (
+                      <img
+                        src={b.avatarUrl}
+                        alt=""
+                        className="w-10 h-10 rounded-full object-cover shrink-0 border"
                         style={{ borderColor: 'var(--border-subtle)' }}
+                      />
+                    ) : (
+                      <span
+                        className="w-10 h-10 rounded-full inline-flex items-center justify-center text-xs font-bold shrink-0"
+                        style={{
+                          backgroundColor: isSelected ? 'var(--brand-primary)' : 'var(--bg-subtle)',
+                          color: isSelected ? 'var(--brand-primary-foreground)' : 'var(--text-primary)',
+                        }}
                       >
-                        <ArrowLeftRight className="w-3 h-3" />
-                        Transferir
-                      </button>
+                        {getInitials(b.name)}
+                      </span>
                     )}
-                  </>
-                )}
+
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold truncate">{b.name}</div>
+                      <div
+                        className="text-[10px] font-medium uppercase tracking-wide truncate mt-0.5 flex items-center gap-1"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        <span className="truncate">{b.role}</span>
+                        <span>·</span>
+                        <span className="tabular-nums shrink-0">{b.totalItems} ítem(s)</span>
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0 space-y-0.5">
+                      <div
+                        className="text-xs font-bold tabular-nums"
+                        style={{ color: isSelected ? 'var(--brand-accent)' : 'var(--text-primary)' }}
+                      >
+                        {formatMoney(b.totalValue)}
+                      </div>
+                      {b.alertsCount > 0 && (
+                        <span
+                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-bold tabular-nums"
+                          style={{
+                            backgroundColor:
+                              b.dangerAlertsCount > 0
+                                ? 'var(--md3-danger-container)'
+                                : 'color-mix(in srgb, #d97706 14%, transparent)',
+                            color: b.dangerAlertsCount > 0 ? 'var(--brand-danger)' : '#d97706',
+                          }}
+                        >
+                          <AlertTriangle className="w-2.5 h-2.5" />
+                          {b.alertsCount}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </aside>
+      )}
+
+      {/* ==================== RIGHT: KPIs + FILTERS + GROUPED ITEMS (MD3) ==================== */}
+      <div className="min-w-0 space-y-4">
+        {/* KPI Strip */}
+        <section className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
+          {[
+            { label: 'Total ítems', value: String(activeBackpack?.totalItems ?? 0), color: 'var(--text-primary)' },
+            { label: 'Simple', value: String(activeBackpack?.countsByType?.SIMPLE ?? 0), color: 'var(--brand-accent)' },
+            { label: 'A Granel', value: String(activeBackpack?.countsByType?.BULK ?? 0), color: '#7c3aed' },
+            { label: 'EPP / Seg.', value: String(activeBackpack?.countsByType?.EPP ?? 0), color: '#d97706' },
+            { label: 'Valor custodia', value: formatMoney(activeBackpack?.totalValue ?? 0), color: 'var(--text-primary)' },
+            {
+              label: 'Alertas EPP',
+              value: String(activeBackpack?.alertsCount ?? 0),
+              color: (activeBackpack?.alertsCount ?? 0) > 0 ? 'var(--brand-danger)' : 'var(--text-primary)',
+            },
+          ].map((kpi) => (
+            <div
+              key={kpi.label}
+              className="rounded-3xl border px-4 py-3.5 transition-shadow"
+              style={{
+                borderColor: 'var(--border-subtle)',
+                backgroundColor: 'var(--bg-surface)',
+                boxShadow: 'var(--shadow-xs)',
+              }}
+            >
+              <div className="text-[11px] font-semibold truncate" style={{ color: kpi.label === 'Total ítems' || kpi.label === 'Valor custodia' || kpi.label === 'Alertas EPP' ? 'var(--text-muted)' : kpi.color }}>
+                {kpi.label}
+              </div>
+              <div
+                className="text-xl font-extrabold tabular-nums tracking-tight mt-1 truncate"
+                style={{ color: kpi.color }}
+              >
+                {kpi.value}
               </div>
             </div>
           ))}
+        </section>
+
+        {/* Filter Chips + Item Search */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                { id: 'ALL', label: `Todos (${activeBackpack?.totalItems ?? 0})` },
+                { id: 'SIMPLE', label: `Simple (${activeBackpack?.countsByType?.SIMPLE ?? 0})` },
+                { id: 'BULK', label: `A Granel (${activeBackpack?.countsByType?.BULK ?? 0})` },
+                { id: 'EPP', label: `EPP / Seg. (${activeBackpack?.countsByType?.EPP ?? 0})` },
+              ] as const
+            ).map((chip) => {
+              const active = typeFilter === chip.id;
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => setTypeFilter(chip.id)}
+                  className="h-9 px-4 rounded-full text-xs font-semibold border cursor-pointer transition-all active:scale-[0.98]"
+                  style={
+                    active
+                      ? {
+                          backgroundColor: 'var(--brand-primary)',
+                          borderColor: 'var(--brand-primary)',
+                          color: 'var(--brand-primary-foreground)',
+                        }
+                      : {
+                          backgroundColor: 'var(--bg-surface)',
+                          borderColor: 'var(--border-subtle)',
+                          color: 'var(--text-primary)',
+                        }
+                  }
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="relative md:w-72 shrink-0">
+            <Search
+              className="w-3.5 h-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              style={{ color: 'var(--text-muted)' }}
+            />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar material, SKU o serie..."
+              className="w-full h-9 pl-9 pr-3 rounded-full border text-xs outline-none transition-colors focus:border-[var(--brand-primary)]"
+              style={{
+                borderColor: 'var(--border-subtle)',
+                backgroundColor: 'var(--bg-surface)',
+                color: 'var(--text-primary)',
+              }}
+            />
+          </div>
         </div>
-      )}
+
+        {/* Grouped Items Content */}
+        {loading ? (
+          <div
+            className="rounded-[28px] border py-16 text-center text-sm"
+            style={{
+              borderColor: 'var(--border-subtle)',
+              backgroundColor: 'var(--bg-surface)',
+              color: 'var(--text-muted)',
+            }}
+          >
+            Cargando mochilas...
+          </div>
+        ) : !activeBackpack || groupedSections.length === 0 ? (
+          <div
+            className="rounded-[28px] border p-12 flex flex-col items-center justify-center text-center gap-2.5"
+            style={{
+              borderColor: 'var(--border-subtle)',
+              backgroundColor: 'var(--bg-surface)',
+              color: 'var(--text-muted)',
+            }}
+          >
+            <span
+              className="w-12 h-12 rounded-2xl inline-flex items-center justify-center"
+              style={{ backgroundColor: 'var(--bg-subtle)' }}
+            >
+              <Package className="w-5 h-5" />
+            </span>
+            <div className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+              {search || typeFilter !== 'ALL'
+                ? 'Sin resultados con este filtro'
+                : 'No hay materiales asignados en esta mochila'}
+            </div>
+            <p className="text-xs max-w-sm">
+              {search || typeFilter !== 'ALL'
+                ? 'Prueba limpiar la búsqueda o cambiar la categoría.'
+                : 'Asigna equipos, materiales o EPP desde Inventario → Asignar / Desasignar.'}
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {groupedSections.map((section) => {
+              const SectionIcon = section.meta.icon;
+              return (
+                <section
+                  key={section.type}
+                  className="rounded-[28px] border overflow-hidden"
+                  style={{
+                    borderColor: 'var(--border-subtle)',
+                    backgroundColor: 'var(--bg-surface)',
+                    boxShadow: 'var(--shadow-sm)',
+                  }}
+                >
+                  {/* Section Header */}
+                  <div
+                    className="px-5 py-3.5 border-b flex items-center gap-3"
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      backgroundColor: 'var(--bg-subtle)',
+                    }}
+                  >
+                    <span
+                      className="w-10 h-10 rounded-2xl inline-flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: section.meta.bg, color: section.meta.color }}
+                    >
+                      <SectionIcon className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <h2 className="text-sm font-bold leading-tight">
+                        {section.meta.label}{' '}
+                        <span style={{ color: 'var(--text-muted)' }}>({section.items.length})</span>
+                      </h2>
+                      <p className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
+                        {section.meta.subtitle}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Section Rows */}
+                  <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
+                    {section.items.map((item) => (
+                      <div
+                        key={item.key}
+                        className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors hover:bg-[color-mix(in_srgb,var(--bg-subtle)_50%,transparent)]"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      >
+                        <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                          {item.photo ? (
+                            <img
+                              src={item.photo}
+                              alt=""
+                              className="w-12 h-12 rounded-2xl object-cover border shrink-0"
+                              style={{ borderColor: 'var(--border-subtle)' }}
+                            />
+                          ) : (
+                            <div
+                              className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0"
+                              style={{ backgroundColor: section.meta.bg, color: section.meta.color }}
+                            >
+                              <Package className="w-5 h-5" />
+                            </div>
+                          )}
+
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-bold truncate">{item.name}</div>
+                            <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                              <span
+                                className="text-[10px] font-mono px-1.5 py-0.5 rounded-md"
+                                style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+                              >
+                                {item.code}
+                              </span>
+                              {item.serialMac && (
+                                <span
+                                  className="text-[10px] font-mono px-1.5 py-0.5 rounded-md"
+                                  style={{ backgroundColor: 'var(--md3-accent-container)', color: 'var(--brand-accent)' }}
+                                >
+                                  SN: {item.serialMac}
+                                </span>
+                              )}
+                              {item.variantName && (
+                                <span
+                                  className="text-[10px] px-1.5 py-0.5 rounded-md"
+                                  style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+                                >
+                                  Talla: {item.variantName}
+                                </span>
+                              )}
+                              {item.alerts.map((a, idx) => (
+                                <span
+                                  key={idx}
+                                  className="px-2 py-0.5 rounded-full text-[10px] font-semibold"
+                                  style={{
+                                    backgroundColor:
+                                      a.severity === 'danger'
+                                        ? 'var(--md3-danger-container)'
+                                        : 'color-mix(in srgb, #d97706 14%, transparent)',
+                                    color: a.severity === 'danger' ? 'var(--brand-danger)' : '#d97706',
+                                  }}
+                                >
+                                  {a.label}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3 shrink-0">
+                          <div className="text-left sm:text-right min-w-[92px]">
+                            <div className="text-sm font-extrabold tabular-nums">
+                              {item.quantity} {item.unit}
+                            </div>
+                            <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                              {formatMoney(item.totalValue)}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {activeBackpack.userId === user?.id && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openAction('request_more', activeBackpack, item)}
+                                  className="h-9 px-3.5 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors hover:bg-[var(--bg-subtle)]"
+                                  style={{ borderColor: 'var(--border-subtle)' }}
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                  Pedir más
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openAction('return_request', activeBackpack, item)}
+                                  className="h-9 px-3.5 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors hover:bg-[var(--bg-subtle)]"
+                                  style={{ borderColor: 'var(--border-subtle)' }}
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                  Devolver
+                                </button>
+                              </>
+                            )}
+                            {canAssign && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openAction('unassign', activeBackpack, item)}
+                                  className="h-9 px-3.5 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors hover:bg-[var(--bg-subtle)]"
+                                  style={{ borderColor: 'var(--border-subtle)' }}
+                                >
+                                  <ArrowDownLeft className="w-3.5 h-3.5" />
+                                  Devolver
+                                </button>
+                                {backpacks.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openAction('transfer', activeBackpack, item)}
+                                    className="h-9 px-3.5 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors hover:bg-[var(--bg-subtle)]"
+                                    style={{ borderColor: 'var(--border-subtle)' }}
+                                  >
+                                    <ArrowLeftRight className="w-3.5 h-3.5" />
+                                    Transferir
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       {/* Action Modal */}
       <GlobalContentModal
