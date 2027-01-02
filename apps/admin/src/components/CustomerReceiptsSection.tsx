@@ -118,6 +118,7 @@ export function CustomerReceiptsSection({ customer }: { customer: CustomerItem }
       supportEmail: company.supportEmail ?? null,
       logoLightUrl: company.logoLightUrl ?? null,
       logoDarkUrl: company.logoDarkUrl ?? null,
+      faviconUrl: company.faviconUrl ?? null,
       accentColor: appearance.lightPrimaryColor || '#094F98',
     }),
     [company, appearance.lightPrimaryColor],

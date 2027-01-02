@@ -16,6 +16,7 @@ import {
 import { requireStaffAuth, requirePermission } from '../middlewares/auth.js';
 import { recordAudit } from '../lib/audit.js';
 import { deleteSmartOltSyncedCustomers } from '../lib/smartoltCleanup.js';
+import { resolveBrandingLogos } from '../lib/branding.js';
 import { sendError, sendOk } from '../lib/response.js';
 
 export const settingsRouter = Router();
@@ -97,11 +98,15 @@ settingsRouter.get('/company', requirePermission('settings.read'), async (req, r
 
   const { appearance: _ignoredAppearance, ...companyOverride } = (tenant.brandingOverride ??
     {}) as TenantBrandingOverride & { appearance?: unknown };
+  const logos = resolveBrandingLogos(tenant.brandingOverride, globalCompany);
   return sendOk(res, {
     ...(globalCompany ?? {}),
     ...companyOverride,
-    legalName: companyOverride.legalName ?? globalCompany?.legalName ?? tenant.name,
-    tradeName: companyOverride.tradeName ?? globalCompany?.tradeName ?? tenant.name,
+    logoLightUrl: logos.logoLightUrl,
+    logoDarkUrl: logos.logoDarkUrl,
+    faviconUrl: logos.faviconUrl,
+    legalName: companyOverride.legalName || globalCompany?.legalName || tenant.name,
+    tradeName: companyOverride.tradeName || globalCompany?.tradeName || tenant.name,
     tenantId: tenant.id,
     tenantName: tenant.name,
     tenantSlug: tenant.slug,

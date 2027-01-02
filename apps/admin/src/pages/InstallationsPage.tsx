@@ -133,6 +133,7 @@ export function InstallationsPage() {
       legalName: company.legalName || company.tradeName || 'FASTLINE',
       logoLightUrl: company.logoLightUrl ?? null,
       logoDarkUrl: company.logoDarkUrl ?? null,
+      faviconUrl: company.faviconUrl ?? null,
       supportEmail: company.supportEmail ?? null,
       phone: null,
       address: null,

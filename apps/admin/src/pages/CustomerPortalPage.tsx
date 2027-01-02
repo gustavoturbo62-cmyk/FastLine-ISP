@@ -746,7 +746,9 @@ export function CustomerPortalPage() {
                 legalName: branding.legalName,
                 supportEmail: branding.supportEmail,
                 website: typeof window !== 'undefined' ? window.location.host : 'fastline.pe',
-                logoLightUrl: branding.logoLightUrl || branding.logoDarkUrl,
+                logoLightUrl: branding.logoLightUrl,
+                logoDarkUrl: branding.logoDarkUrl,
+                faviconUrl: company.faviconUrl,
                 accentColor: branding.accentColor,
               }}
               customer={{

@@ -450,6 +450,7 @@ export interface PublicInstallationBranding {
   legalName: string;
   logoLightUrl: string | null;
   logoDarkUrl: string | null;
+  faviconUrl?: string | null;
   supportEmail: string | null;
   phone: string | null;
   address: string | null;

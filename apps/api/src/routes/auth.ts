@@ -612,12 +612,16 @@ authRouter.get('/customer/portal', requireAuth, async (req, res) => {
         globalCompany?.supportEmail ||
         null,
       logoLightUrl:
-        (companyOverride.logoLightUrl as string | null | undefined) ??
-        globalCompany?.logoLightUrl ??
+        (typeof companyOverride.logoLightUrl === 'string' && companyOverride.logoLightUrl.trim()) ||
+        globalCompany?.logoLightUrl ||
         null,
       logoDarkUrl:
-        (companyOverride.logoDarkUrl as string | null | undefined) ??
-        globalCompany?.logoDarkUrl ??
+        (typeof companyOverride.logoDarkUrl === 'string' && companyOverride.logoDarkUrl.trim()) ||
+        globalCompany?.logoDarkUrl ||
+        null,
+      faviconUrl:
+        (typeof companyOverride.faviconUrl === 'string' && companyOverride.faviconUrl.trim()) ||
+        globalCompany?.faviconUrl ||
         null,
     },
   });

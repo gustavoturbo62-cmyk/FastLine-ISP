@@ -125,6 +125,7 @@ export function CustomerDocumentsSection({ customer }: { customer: CustomerItem 
       legalName: company.legalName || company.tradeName || 'FASTLINE',
       logoLightUrl: company.logoLightUrl ?? null,
       logoDarkUrl: company.logoDarkUrl ?? null,
+      faviconUrl: company.faviconUrl ?? null,
       supportEmail: company.supportEmail ?? null,
       phone: null,
       address: null,
@@ -217,27 +218,46 @@ export function CustomerDocumentsSection({ customer }: { customer: CustomerItem 
     printElementById('customer-contract-doc', `Contrato - ${customer.fullName}`);
   }
 
+  function handlePrintUnsignedContract() {
+    printElementById('customer-contract-unsigned-doc', `Contrato sin firma - ${customer.fullName}`);
+  }
+
   const accent = tenantBranding.accentColor || '#0070F3';
-  const logoSrc = tenantBranding.logoLightUrl || tenantBranding.logoDarkUrl || null;
 
   return (
     <div className="space-y-2.5">
       <div
-        className="text-[11px] font-semibold uppercase tracking-wider flex items-center justify-between gap-2"
+        className="text-[11px] font-semibold uppercase tracking-wider flex flex-wrap items-center justify-between gap-2"
         style={{ color: 'var(--text-muted)' }}
       >
         <span>Acta y contrato de servicio</span>
-        {records.length > 0 && (
-          <span
-            className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handlePrintUnsignedContract}
+            className="h-7 px-2.5 rounded-full border text-[10.5px] font-semibold normal-case tracking-normal inline-flex items-center gap-1 cursor-pointer transition-colors"
             style={{
-              backgroundColor: 'color-mix(in srgb, #10b981 14%, transparent)',
-              color: '#059669',
+              borderColor: 'color-mix(in srgb, var(--brand-accent) 40%, transparent)',
+              backgroundColor: 'var(--md3-accent-container)',
+              color: 'var(--brand-accent)',
             }}
+            title="Descargar contrato prerellenado sin firma manteniendo el diseño"
           >
-            {records.length} {records.length === 1 ? 'finalizada' : 'finalizadas'}
-          </span>
-        )}
+            <Printer className="w-3 h-3" />
+            <span>Contrato sin firma</span>
+          </button>
+          {records.length > 0 && (
+            <span
+              className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+              style={{
+                backgroundColor: 'color-mix(in srgb, #10b981 14%, transparent)',
+                color: '#059669',
+              }}
+            >
+              {records.length} {records.length === 1 ? 'finalizada' : 'finalizadas'}
+            </span>
+          )}
+        </div>
       </div>
 
       {loading ? (
@@ -481,6 +501,20 @@ export function CustomerDocumentsSection({ customer }: { customer: CustomerItem 
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
+                    onClick={handlePrintUnsignedContract}
+                    className="h-8 px-3 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    style={{
+                      borderColor: 'color-mix(in srgb, var(--brand-accent) 40%, transparent)',
+                      backgroundColor: 'var(--md3-accent-container)',
+                      color: 'var(--brand-accent)',
+                    }}
+                    title="Descargar contrato prerellenado sin firmas manteniendo el diseño"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Sin firma (PDF)</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={handlePrintContract}
                     className="h-8 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                     style={{
@@ -514,7 +548,9 @@ export function CustomerDocumentsSection({ customer }: { customer: CustomerItem 
                     address: contractTemplate.city,
                     supportEmail: tenantBranding.supportEmail,
                     website: typeof window !== 'undefined' ? window.location.host : 'fastline.pe',
-                    logoLightUrl: logoSrc,
+                    logoLightUrl: tenantBranding.logoLightUrl,
+                    logoDarkUrl: tenantBranding.logoDarkUrl,
+                    faviconUrl: tenantBranding.faviconUrl,
                     accentColor: accent,
                   }}
                   customer={{
@@ -553,6 +589,54 @@ export function CustomerDocumentsSection({ customer }: { customer: CustomerItem 
           </div>,
           document.body,
         )}
+
+      {/* Hidden prefilled unsigned contract for instant PDF download keeping exact 2-column design */}
+      <div className="hidden" aria-hidden="true">
+        <ContractDocumentView
+          id="customer-contract-unsigned-doc"
+          branding={{
+            tradeName: tenantBranding.tradeName,
+            legalName: tenantBranding.legalName,
+            address: contractTemplate.city,
+            supportEmail: tenantBranding.supportEmail,
+            website: typeof window !== 'undefined' ? window.location.host : 'fastline.pe',
+            logoLightUrl: tenantBranding.logoLightUrl,
+            logoDarkUrl: tenantBranding.logoDarkUrl,
+            faviconUrl: tenantBranding.faviconUrl,
+            accentColor: accent,
+          }}
+          customer={{
+            code: customer.code,
+            fullName: customer.fullName,
+            documentType: customer.documentType,
+            documentNumber: customer.documentNumber,
+            email: customer.email,
+            phone: customer.phone,
+            address: viewContract?.address || customer.address,
+            city: viewContract?.city || customer.city,
+            zone: viewContract?.zone || customer.zone,
+          }}
+          service={
+            customer.service
+              ? {
+                  name: customer.service.name,
+                  priceCents: customer.service.priceCents,
+                  currency: customer.service.currency,
+                  downloadMbps: customer.service.downloadMbps,
+                  uploadMbps: customer.service.uploadMbps,
+                }
+              : null
+          }
+          meta={{
+            title: contractTemplate.title,
+            versionLabel: `Contrato tipo versión: 1.0 · ${contractTemplate.code}`,
+            installationFee: contractTemplate.installationFee,
+            signedAt: viewContract?.installedAt ?? new Date(),
+            customerSignature: null,
+            companySignature: null,
+          }}
+        />
+      </div>
 
       <CustomerReceiptsSection customer={customer} />
     </div>

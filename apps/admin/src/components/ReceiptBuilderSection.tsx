@@ -352,6 +352,7 @@ export function ReceiptBuilderSection({ services }: { services: ServiceItem[] })
               supportEmail: company.supportEmail,
               logoLightUrl: company.logoLightUrl,
               logoDarkUrl: company.logoDarkUrl,
+              faviconUrl: company.faviconUrl,
               accentColor: appearance.lightPrimaryColor || '#094F98',
             }}
             showPrintButton={false}

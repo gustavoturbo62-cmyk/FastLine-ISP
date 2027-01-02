@@ -16,6 +16,7 @@ import { saveMessageMetadata } from '../lib/messageMeta.js';
 import { resolveUploadPath, saveMediaDataUrl } from '../lib/storage.js';
 import { hashPassword } from '../lib/password.js';
 import { recordAudit } from '../lib/audit.js';
+import { extractTenantCompanyOverride, resolveBrandingLogos } from '../lib/branding.js';
 import { sendError, sendOk } from '../lib/response.js';
 
 export const publicRouter = Router();
@@ -1118,14 +1119,7 @@ publicRouter.get('/consulta', async (req, res) => {
           (typeof companyOverride.supportEmail === 'string' && companyOverride.supportEmail) ||
           globalCompany?.supportEmail ||
           null,
-        logoLightUrl:
-          (companyOverride.logoLightUrl as string | null | undefined) ??
-          globalCompany?.logoLightUrl ??
-          null,
-        logoDarkUrl:
-          (companyOverride.logoDarkUrl as string | null | undefined) ??
-          globalCompany?.logoDarkUrl ??
-          null,
+        ...resolveBrandingLogos(tenant?.brandingOverride, globalCompany),
         accentColor:
           (typeof appearanceOverride.lightPrimaryColor === 'string' &&
             appearanceOverride.lightPrimaryColor) ||
@@ -1219,14 +1213,7 @@ publicRouter.get('/receipts/:token', async (req, res) => {
           (typeof companyOverride.supportEmail === 'string' && companyOverride.supportEmail) ||
           globalCompany?.supportEmail ||
           null,
-        logoLightUrl:
-          (companyOverride.logoLightUrl as string | null | undefined) ??
-          globalCompany?.logoLightUrl ??
-          null,
-        logoDarkUrl:
-          (companyOverride.logoDarkUrl as string | null | undefined) ??
-          globalCompany?.logoDarkUrl ??
-          null,
+        ...resolveBrandingLogos(tenant?.brandingOverride, globalCompany),
         accentColor:
           (typeof appearanceOverride.lightPrimaryColor === 'string' &&
             appearanceOverride.lightPrimaryColor) ||
@@ -1307,35 +1294,29 @@ publicRouter.get('/installations/:token', async (req, res) => {
         ? (override.appearance as Record<string, unknown>)
         : {};
 
+    const companyOv = extractTenantCompanyOverride(record.tenant?.brandingOverride);
+    const logos = resolveBrandingLogos(record.tenant?.brandingOverride, globalCompany);
     const tradeName =
-      (typeof override.tradeName === 'string' && override.tradeName) ||
+      (typeof companyOv.tradeName === 'string' && companyOv.tradeName) ||
       record.tenant?.name ||
       globalCompany?.tradeName ||
       'FASTLINE';
     const legalName =
-      (typeof override.legalName === 'string' && override.legalName) ||
+      (typeof companyOv.legalName === 'string' && companyOv.legalName) ||
       record.tenant?.name ||
       globalCompany?.legalName ||
       tradeName;
-    const logoLightUrl =
-      typeof override.logoLightUrl === 'string' && override.logoLightUrl
-        ? override.logoLightUrl
-        : (globalCompany?.logoLightUrl ?? null);
-    const logoDarkUrl =
-      typeof override.logoDarkUrl === 'string' && override.logoDarkUrl
-        ? override.logoDarkUrl
-        : (globalCompany?.logoDarkUrl ?? null);
     const supportEmail =
-      typeof override.supportEmail === 'string' && override.supportEmail
-        ? override.supportEmail
+      typeof companyOv.supportEmail === 'string' && companyOv.supportEmail
+        ? companyOv.supportEmail
         : (globalCompany?.supportEmail ?? null);
     const phone =
-      typeof override.phone === 'string' && override.phone
-        ? override.phone
+      typeof companyOv.phone === 'string' && companyOv.phone
+        ? companyOv.phone
         : (globalCompany?.phone ?? null);
     const address =
-      typeof override.address === 'string' && override.address
-        ? override.address
+      typeof companyOv.address === 'string' && companyOv.address
+        ? companyOv.address
         : (globalCompany?.address ?? null);
     const accentColor =
       typeof appearanceOverride.lightAccentColor === 'string' && appearanceOverride.lightAccentColor
@@ -1354,6 +1335,7 @@ publicRouter.get('/installations/:token', async (req, res) => {
       record: {
         ...cleanRecord,
         materials: Array.isArray(cleanRecord.materials) ? cleanRecord.materials : [],
+        evidencePhotos: Array.isArray(cleanRecord.evidencePhotos) ? cleanRecord.evidencePhotos : [],
         checklist: {
           signalTested: Boolean(rawChecklist.signalTested),
           speedTested: Boolean(rawChecklist.speedTested),
@@ -1365,8 +1347,9 @@ publicRouter.get('/installations/:token', async (req, res) => {
       branding: {
         tradeName,
         legalName,
-        logoLightUrl,
-        logoDarkUrl,
+        logoLightUrl: logos.logoLightUrl,
+        logoDarkUrl: logos.logoDarkUrl,
+        faviconUrl: logos.faviconUrl,
         supportEmail,
         phone,
         address,

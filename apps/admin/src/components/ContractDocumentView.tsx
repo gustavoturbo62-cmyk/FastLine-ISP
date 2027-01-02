@@ -25,6 +25,7 @@ export interface ContractDocumentBranding {
   website?: string | null;
   logoLightUrl?: string | null;
   logoDarkUrl?: string | null;
+  faviconUrl?: string | null;
   accentColor?: string;
 }
 
@@ -176,7 +177,8 @@ export function ContractDocumentView({
   const hasInstallFee = Number.isFinite(installFeeNum) && installFeeNum > 0;
   const fullAddress = [customer.address, customer.zone, customer.city].filter(Boolean).join(' · ');
   const { date: signedDate, time: signedTime } = formatDateParts(meta?.signedAt);
-  const logoSrc = branding.logoLightUrl || branding.logoDarkUrl || null;
+  const logoSrc = branding.logoLightUrl || branding.logoDarkUrl || branding.faviconUrl || null;
+  const isDarkOnlyLogo = !branding.logoLightUrl && Boolean(branding.logoDarkUrl);
 
   return (
     <div id={id} className="space-y-6 text-zinc-900 select-text">
@@ -192,11 +194,19 @@ export function ContractDocumentView({
             {/* Header Logo + Título */}
             <div className="flex items-start gap-3 pb-2">
               {logoSrc ? (
-                <img
-                  src={logoSrc}
-                  alt={tradeName}
-                  className="h-9 max-w-[115px] w-auto object-contain shrink-0 mt-0.5"
-                />
+                <div
+                  className={
+                    isDarkOnlyLogo
+                      ? 'px-2.5 py-1.5 rounded-lg bg-zinc-900 inline-flex items-center justify-center shrink-0 mt-0.5'
+                      : 'inline-flex items-center shrink-0 mt-0.5'
+                  }
+                >
+                  <img
+                    src={logoSrc}
+                    alt={tradeName}
+                    className="h-9 max-w-[125px] w-auto object-contain shrink-0"
+                  />
+                </div>
               ) : (
                 <div
                   className="px-2.5 py-1.5 rounded-lg font-extrabold text-sm tracking-tight text-white shrink-0"

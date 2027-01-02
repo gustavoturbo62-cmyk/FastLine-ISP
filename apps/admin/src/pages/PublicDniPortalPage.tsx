@@ -268,7 +268,9 @@ export function PublicDniPortalPage({ mode }: { mode: PublicConsultaMode }) {
                 tradeName: data.branding.tradeName,
                 legalName: data.branding.legalName,
                 supportEmail: data.branding.supportEmail,
-                logoLightUrl: data.branding.logoLightUrl || data.branding.logoDarkUrl,
+                logoLightUrl: data.branding.logoLightUrl,
+                logoDarkUrl: data.branding.logoDarkUrl,
+                faviconUrl: data.branding.faviconUrl,
                 accentColor: accent,
               }}
               customer={{

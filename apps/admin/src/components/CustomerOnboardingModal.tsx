@@ -11,6 +11,7 @@ import {
   MapPin,
   Maximize2,
   Plus,
+  Printer,
   Search,
   Sparkles,
   Trash2,
@@ -27,6 +28,7 @@ import type {
   ServiceItem,
 } from '@fastline/shared';
 import { apiFetch } from '../lib/api.js';
+import { printElementById } from '../lib/printDocument.js';
 import { NO_AUTOFILL_INPUT_PROPS } from '../lib/noAutofill.js';
 import { useAuth } from '../providers/AuthProvider.js';
 import { useToast } from '../providers/GlobalToastProvider.js';
@@ -1642,6 +1644,25 @@ export function CustomerOnboardingModal({
               <div className="flex items-center gap-2.5">
                 <button
                   type="button"
+                  onClick={() =>
+                    printElementById(
+                      'onboarding-unsigned-contract',
+                      `Contrato sin firma - ${client.fullName || 'Cliente'}`,
+                    )
+                  }
+                  className="h-7 px-2.5 rounded-full border text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  style={{
+                    borderColor: 'color-mix(in srgb, var(--brand-accent) 40%, transparent)',
+                    backgroundColor: 'var(--md3-accent-container)',
+                    color: 'var(--brand-accent)',
+                  }}
+                  title="Descargar contrato prerellenado sin firmas manteniendo el diseño"
+                >
+                  <Printer className="w-3 h-3" />
+                  <span>Sin firma (PDF)</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setContractZoomOpen(true)}
                   className="h-7 px-2.5 rounded-full border text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                   style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
@@ -1670,7 +1691,9 @@ export function CustomerOnboardingModal({
                   address: client.city || 'Lima, Perú',
                   supportEmail: company.supportEmail,
                   website: typeof window !== 'undefined' ? window.location.host : 'fastline.pe',
-                  logoLightUrl: company.logoLightUrl || company.logoDarkUrl,
+                  logoLightUrl: company.logoLightUrl,
+                  logoDarkUrl: company.logoDarkUrl,
+                  faviconUrl: company.faviconUrl,
                   accentColor: accent,
                 }}
                 customer={{
@@ -1699,6 +1722,51 @@ export function CustomerOnboardingModal({
                   signedAt: acta.installedAt,
                   customerSignature: acta.customerSignature,
                   companySignature: acta.technicianSignature,
+                }}
+              />
+            </div>
+
+            {/* Hidden clean unsigned prefilled contract for PDF download keeping exact 2-column layout */}
+            <div className="hidden" aria-hidden="true">
+              <ContractDocumentView
+                id="onboarding-unsigned-contract"
+                branding={{
+                  tradeName,
+                  legalName,
+                  address: client.city || 'Lima, Perú',
+                  supportEmail: company.supportEmail,
+                  website: typeof window !== 'undefined' ? window.location.host : 'fastline.pe',
+                  logoLightUrl: company.logoLightUrl,
+                  logoDarkUrl: company.logoDarkUrl,
+                  faviconUrl: company.faviconUrl,
+                  accentColor: accent,
+                }}
+                customer={{
+                  fullName: client.fullName || '________________',
+                  documentType: client.documentType,
+                  documentNumber: client.documentNumber,
+                  legalRepName: client.legalRepName,
+                  legalRepDocument: client.legalRepDocument,
+                  email: client.email,
+                  phone: [client.phone, client.secondaryPhone].filter(Boolean).join(' / '),
+                  address: client.address,
+                  city: client.city,
+                }}
+                service={
+                  selectedService
+                    ? {
+                        name: selectedService.name,
+                        priceCents: selectedService.priceCents,
+                        currency: selectedService.currency,
+                        downloadMbps: selectedService.downloadMbps,
+                        uploadMbps: selectedService.uploadMbps,
+                      }
+                    : null
+                }
+                meta={{
+                  signedAt: acta.installedAt,
+                  customerSignature: null,
+                  companySignature: null,
                 }}
               />
             </div>
@@ -1797,15 +1865,52 @@ export function CustomerOnboardingModal({
               style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
             >
               <span className="text-sm font-bold">Vista previa completa del contrato (2 columnas)</span>
-              <button
-                type="button"
-                onClick={() => setContractZoomOpen(false)}
-                aria-label="Cerrar vista previa"
-                className="w-8 h-8 rounded-full border inline-flex items-center justify-center cursor-pointer"
-                style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    printElementById(
+                      'onboarding-unsigned-contract',
+                      `Contrato sin firma - ${client.fullName || 'Cliente'}`,
+                    )
+                  }
+                  className="h-8 px-3 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  style={{
+                    borderColor: 'color-mix(in srgb, var(--brand-accent) 40%, transparent)',
+                    backgroundColor: 'var(--md3-accent-container)',
+                    color: 'var(--brand-accent)',
+                  }}
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Sin firma (PDF)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    printElementById(
+                      'onboarding-zoom-contract',
+                      `Contrato - ${client.fullName || 'Cliente'}`,
+                    )
+                  }
+                  className="h-8 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--brand-primary)',
+                    color: 'var(--brand-primary-foreground)',
+                  }}
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Imprimir / PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setContractZoomOpen(false)}
+                  aria-label="Cerrar vista previa"
+                  className="w-8 h-8 rounded-full border inline-flex items-center justify-center cursor-pointer"
+                  style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
             <div className="flex-1 overflow-y-auto p-4 sm:p-6">
               <ContractDocumentView
@@ -1816,7 +1921,9 @@ export function CustomerOnboardingModal({
                   address: client.city || 'Lima, Perú',
                   supportEmail: company.supportEmail,
                   website: typeof window !== 'undefined' ? window.location.host : 'fastline.pe',
-                  logoLightUrl: company.logoLightUrl || company.logoDarkUrl,
+                  logoLightUrl: company.logoLightUrl,
+                  logoDarkUrl: company.logoDarkUrl,
+                  faviconUrl: company.faviconUrl,
                   accentColor: accent,
                 }}
                 customer={{

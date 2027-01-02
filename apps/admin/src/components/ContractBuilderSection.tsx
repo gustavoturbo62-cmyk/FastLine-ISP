@@ -706,7 +706,9 @@ export function ContractBuilderSection({ services }: { services: ServiceItem[] }
               address: template.city,
               supportEmail: company.supportEmail,
               website: typeof window !== 'undefined' ? window.location.host : 'fastline.pe',
-              logoLightUrl: logoSrc,
+              logoLightUrl: company.logoLightUrl,
+              logoDarkUrl: company.logoDarkUrl,
+              faviconUrl: company.faviconUrl,
               accentColor: template.accentStyle === 'minimal' ? '#18181b' : accent,
             }}
             customer={{

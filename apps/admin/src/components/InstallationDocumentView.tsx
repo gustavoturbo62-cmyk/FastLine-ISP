@@ -93,7 +93,8 @@ export function InstallationDocumentView({
 }: InstallationDocumentViewProps) {
   const accent = branding.accentColor || '#0070F3';
   const statusMeta = STATUS_CONFIG[record.status];
-  const logoSrc = branding.logoLightUrl || branding.logoDarkUrl || null;
+  const logoSrc = branding.logoLightUrl || branding.logoDarkUrl || branding.faviconUrl || null;
+  const isDarkOnlyLogo = !branding.logoLightUrl && Boolean(branding.logoDarkUrl);
   const completedChecks = CHECKLIST_LABELS.filter((c) => Boolean(record.checklist?.[c.key])).length;
 
   return (
@@ -111,11 +112,19 @@ export function InstallationDocumentView({
       >
         <div className="flex items-start gap-3.5 min-w-0">
           {logoSrc ? (
-            <img
-              src={logoSrc}
-              alt={branding.tradeName}
-              className={`${compact ? 'h-9 max-w-[140px]' : 'h-12 max-w-[180px]'} w-auto object-contain shrink-0`}
-            />
+            <div
+              className={
+                isDarkOnlyLogo
+                  ? 'px-2.5 py-1.5 rounded-xl bg-zinc-900 inline-flex items-center shrink-0'
+                  : 'inline-flex items-center shrink-0'
+              }
+            >
+              <img
+                src={logoSrc}
+                alt={branding.tradeName}
+                className={`${compact ? 'h-9 max-w-[140px]' : 'h-12 max-w-[180px]'} w-auto object-contain shrink-0`}
+              />
+            </div>
           ) : (
             <div
               className={`${compact ? 'w-10 h-10 text-sm' : 'w-12 h-12 text-base'} rounded-2xl flex items-center justify-center font-bold text-white shrink-0`}
