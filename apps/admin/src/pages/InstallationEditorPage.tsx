@@ -198,6 +198,46 @@ async function prepareEvidenceDataUrl(file: File): Promise<{ dataUrl: string; mi
   }
 }
 
+function Md3OutlinedField({
+  label,
+  required,
+  active,
+  rightAction,
+  children,
+}: {
+  label: string;
+  required?: boolean;
+  active?: boolean;
+  rightAction?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="relative pt-2 group">
+      <div className="absolute left-3 right-3 top-0 z-10 flex items-center justify-between gap-2 pointer-events-none">
+        <span
+          className="px-1.5 text-[11px] font-semibold tracking-wide rounded leading-4 transition-colors"
+          style={{
+            backgroundColor: 'var(--bg-surface)',
+            color: active ? 'var(--brand-accent)' : 'var(--text-muted)',
+          }}
+        >
+          {label}
+          {required && <span style={{ color: 'var(--brand-danger)' }}> *</span>}
+        </span>
+        {rightAction && (
+          <span
+            className="pointer-events-auto px-1.5 rounded leading-4"
+            style={{ backgroundColor: 'var(--bg-surface)' }}
+          >
+            {rightAction}
+          </span>
+        )}
+      </div>
+      {children}
+    </div>
+  );
+}
+
 function ActaCollapsibleCard({
   id,
   step,
@@ -1028,7 +1068,7 @@ export function InstallationEditorPage() {
     <div className="w-full pb-20 md:pb-6">
       <form
         onSubmit={(e) => void handleSubmit(e)}
-        className="w-full max-w-4xl mx-auto space-y-5"
+        className="acta-md3-form w-full max-w-4xl mx-auto space-y-5"
       >
         {/* Sticky MD3 header row with correlative badge */}
         <div
@@ -1156,29 +1196,28 @@ export function InstallationEditorPage() {
           onNext={() => advanceToSection('location')}
         >
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <div className="space-y-1">
-              <label className="text-xs font-medium block">Cliente *</label>
-              <button
-                type="button"
-                onClick={() => {
-                  setCustomerQuery('');
-                  setCustomerPickerOpen(true);
-                }}
-                className="w-full h-11 rounded-2xl border px-3.5 text-sm flex items-center justify-between gap-2 text-left cursor-pointer transition-all hover:border-[var(--border-strong)] active:scale-[0.99]"
-                style={{
-                  borderColor: form.customerId ? 'var(--brand-accent)' : 'var(--border-subtle)',
-                  backgroundColor: 'var(--bg-canvas)',
-                  color: selectedCustomer ? 'var(--text-primary)' : 'var(--text-muted)',
-                }}
-              >
-                <span className="truncate min-w-0 flex-1">
-                  {selectedCustomer
-                    ? `${selectedCustomer.fullName}${selectedCustomer.documentNumber ? ` (${selectedCustomer.documentNumber})` : ''}`
-                    : 'Buscar y seleccionar cliente...'}
-                </span>
-                <ChevronDown className="w-4 h-4 shrink-0 opacity-60" />
-              </button>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <Md3OutlinedField label="Cliente" required active={Boolean(form.customerId)}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomerQuery('');
+                    setCustomerPickerOpen(true);
+                  }}
+                  className="acta-md3-control w-full flex items-center justify-between gap-2 text-left cursor-pointer active:scale-[0.99]"
+                  style={{
+                    color: selectedCustomer ? 'var(--text-primary)' : 'var(--text-muted)',
+                  }}
+                >
+                  <span className="truncate min-w-0 flex-1">
+                    {selectedCustomer
+                      ? `${selectedCustomer.fullName}${selectedCustomer.documentNumber ? ` (${selectedCustomer.documentNumber})` : ''}`
+                      : 'Buscar y seleccionar cliente...'}
+                  </span>
+                  <ChevronDown className="w-4 h-4 shrink-0 opacity-60" />
+                </button>
+              </Md3OutlinedField>
               <input
                 type="text"
                 tabIndex={-1}
@@ -1190,17 +1229,11 @@ export function InstallationEditorPage() {
               />
             </div>
 
-            <div className="space-y-1">
-              <label className="text-xs font-medium block">Servicio / Plan</label>
+            <Md3OutlinedField label="Servicio / Plan" active={Boolean(form.serviceId)}>
               <select
                 value={form.serviceId}
                 onChange={(e) => setForm((p) => ({ ...p, serviceId: e.target.value }))}
-                className="w-full h-10 rounded-xl border px-3 text-sm outline-none"
-                style={{
-                  borderColor: 'var(--border-subtle)',
-                  backgroundColor: 'var(--bg-canvas)',
-                  color: 'var(--text-primary)',
-                }}
+                className="w-full outline-none"
               >
                 <option value="">Sin plan específico</option>
                 {services.map((s) => (
@@ -1209,40 +1242,36 @@ export function InstallationEditorPage() {
                   </option>
                 ))}
               </select>
-            </div>
+            </Md3OutlinedField>
 
-            <div className="space-y-1">
-              <label className="text-xs font-medium block">Estado</label>
+            <Md3OutlinedField label="Estado" active>
               <select
                 value={form.status}
                 onChange={(e) =>
                   setForm((p) => ({ ...p, status: e.target.value as InstallationStatus }))
                 }
-                className="w-full h-10 rounded-xl border px-3 text-sm outline-none"
-                style={{
-                  borderColor: 'var(--border-subtle)',
-                  backgroundColor: 'var(--bg-canvas)',
-                  color: 'var(--text-primary)',
-                }}
+                className="w-full outline-none"
               >
                 <option value="DRAFT">Borrador (pendiente de guardar / completar)</option>
                 <option value="SCHEDULED">Programado (prerellenado listo para instalación)</option>
                 <option value="INSTALLED">Instalado (firmado y completado)</option>
                 <option value="CANCELLED">Cancelada</option>
               </select>
-            </div>
+            </Md3OutlinedField>
 
             <GlobalInputField
+              styleOverride="FLOATING_LABEL"
               label="Fecha de instalación"
               type="date"
               value={form.installedAt}
               onChange={(v) => setForm((p) => ({ ...p, installedAt: v }))}
             />
 
-            <div className="space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                <label className="text-xs font-medium block">Técnico del sistema</label>
-                {user && form.technicianId !== user.id && (
+            <Md3OutlinedField
+              label="Técnico del sistema"
+              active={Boolean(form.technicianId)}
+              rightAction={
+                user && form.technicianId !== user.id ? (
                   <button
                     type="button"
                     onClick={handleAssignSelf}
@@ -1250,19 +1279,15 @@ export function InstallationEditorPage() {
                     style={{ color: 'var(--brand-accent)' }}
                   >
                     <UserCheck className="w-3 h-3" />
-                    <span>Asignarme a mí</span>
+                    <span>Asignarme</span>
                   </button>
-                )}
-              </div>
+                ) : undefined
+              }
+            >
               <select
                 value={form.technicianId}
                 onChange={(e) => handleTechnicianSelect(e.target.value)}
-                className="w-full h-10 rounded-xl border px-3 text-sm outline-none"
-                style={{
-                  borderColor: 'var(--border-subtle)',
-                  backgroundColor: 'var(--bg-canvas)',
-                  color: 'var(--text-primary)',
-                }}
+                className="w-full outline-none"
               >
                 <option value="">Externo / Otro</option>
                 {users.map((u) => (
@@ -1271,9 +1296,10 @@ export function InstallationEditorPage() {
                   </option>
                 ))}
               </select>
-            </div>
+            </Md3OutlinedField>
 
             <GlobalInputField
+              styleOverride="FLOATING_LABEL"
               label="Nombre del técnico (impresión)"
               placeholder="Ej. Juan Pérez"
               value={form.technicianName}
@@ -1409,9 +1435,10 @@ export function InstallationEditorPage() {
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="sm:col-span-2">
               <GlobalInputField
+                styleOverride="FLOATING_LABEL"
                 label="Dirección de instalación"
                 placeholder="Calle, número, referencia... o usa «Ubicar en mapa»"
                 value={form.address}
@@ -1419,24 +1446,28 @@ export function InstallationEditorPage() {
               />
             </div>
             <GlobalInputField
+              styleOverride="FLOATING_LABEL"
               label="Ciudad"
               placeholder="Ej. Carabayllo"
               value={form.city}
               onChange={(v) => setForm((p) => ({ ...p, city: v }))}
             />
             <GlobalInputField
+              styleOverride="FLOATING_LABEL"
               label="Zona / Sector"
               placeholder="Ej. Sector A / NAP-01"
               value={form.zone}
               onChange={(v) => setForm((p) => ({ ...p, zone: v }))}
             />
             <GlobalInputField
+              styleOverride="FLOATING_LABEL"
               label="Coordenadas GPS"
               placeholder="-12.0464, -77.0428"
               value={form.coordinates}
               onChange={(v) => setForm((p) => ({ ...p, coordinates: v }))}
             />
             <GlobalInputField
+              styleOverride="FLOATING_LABEL"
               label="Potencia óptica (dBm)"
               placeholder="Ej. -18.5 dBm"
               value={form.opticalPowerDbm}
@@ -1444,6 +1475,7 @@ export function InstallationEditorPage() {
             />
             <div className="sm:col-span-2">
               <GlobalInputField
+                styleOverride="FLOATING_LABEL"
                 label="VLAN / Usuario PPPoE / IP"
                 placeholder="Ej. VLAN 210 / user123"
                 value={form.vlanOrPppoe}
@@ -1491,16 +1523,17 @@ export function InstallationEditorPage() {
             </button>
           </div>
 
-          <div className="flex flex-col md:flex-row md:items-end gap-3">
+          <div className="flex flex-col md:flex-row md:items-end gap-3.5">
             <div className="flex-1 min-w-0">
               <GlobalInputField
+                styleOverride="FLOATING_LABEL"
                 label="Material"
                 placeholder="Ej. Cable drop fibra, conector verde CAPC, grapa..."
                 value={newMat.name}
                 onChange={(v) => setNewMat((p) => ({ ...p, name: v }))}
               />
             </div>
-            <div className="w-full md:w-[155px] shrink-0">
+            <div className="w-full md:w-[155px] shrink-0 acta-md3-number">
               <GlobalNumberField
                 label="Cantidad"
                 value={newMat.quantity}
@@ -1511,35 +1544,31 @@ export function InstallationEditorPage() {
                 unit={newMat.unit}
               />
             </div>
-            <div className="w-full md:w-[150px] shrink-0 space-y-1">
-              <label className="text-xs font-medium block">Unidad</label>
-              <select
-                value={newMat.unit}
-                onChange={(e) => setNewMat((p) => ({ ...p, unit: e.target.value }))}
-                className="w-full h-10 rounded-full border px-3 text-xs outline-none cursor-pointer"
-                style={{
-                  borderColor: 'var(--border-subtle)',
-                  backgroundColor: 'var(--bg-canvas)',
-                  color: 'var(--text-primary)',
-                }}
-              >
-                {UNIT_OPTIONS.map((u) => (
-                  <option key={u.value} value={u.value}>
-                    {u.label}
-                  </option>
-                ))}
-              </select>
+            <div className="w-full md:w-[155px] shrink-0">
+              <Md3OutlinedField label="Unidad" active>
+                <select
+                  value={newMat.unit}
+                  onChange={(e) => setNewMat((p) => ({ ...p, unit: e.target.value }))}
+                  className="w-full outline-none cursor-pointer"
+                >
+                  {UNIT_OPTIONS.map((u) => (
+                    <option key={u.value} value={u.value}>
+                      {u.label}
+                    </option>
+                  ))}
+                </select>
+              </Md3OutlinedField>
             </div>
             <button
               type="button"
               onClick={handleAddMaterial}
-              className="h-10 px-4 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-opacity hover:opacity-90 shrink-0"
+              className="h-[52px] px-5 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-opacity hover:opacity-90 shrink-0"
               style={{
                 backgroundColor: 'var(--brand-primary)',
                 color: 'var(--brand-primary-foreground)',
               }}
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-4 h-4" />
               <span>Agregar</span>
             </button>
           </div>
@@ -1678,9 +1707,10 @@ export function InstallationEditorPage() {
             </button>
           </div>
 
-          <div className="flex flex-col md:flex-row md:items-end gap-3">
+          <div className="flex flex-col md:flex-row md:items-end gap-3.5">
             <div className="flex-1 min-w-0">
               <GlobalInputField
+                styleOverride="FLOATING_LABEL"
                 label="Equipo"
                 placeholder="Ej. ONU / ONT / Router Wi-Fi"
                 value={newEquip.name}
@@ -1689,13 +1719,14 @@ export function InstallationEditorPage() {
             </div>
             <div className="w-full md:w-[190px] shrink-0">
               <GlobalInputField
+                styleOverride="FLOATING_LABEL"
                 label="Marca"
                 placeholder="Ej. Huawei"
                 value={newEquip.brand}
                 onChange={(v) => setNewEquip((p) => ({ ...p, brand: v }))}
               />
             </div>
-            <div className="w-full md:w-[155px] shrink-0">
+            <div className="w-full md:w-[155px] shrink-0 acta-md3-number">
               <GlobalNumberField
                 label="Cantidad"
                 value={newEquip.quantity}
@@ -1708,9 +1739,10 @@ export function InstallationEditorPage() {
             </div>
           </div>
 
-          <div className="flex flex-col md:flex-row md:items-end gap-3">
+          <div className="flex flex-col md:flex-row md:items-end gap-3.5">
             <div className="flex-1 min-w-0">
               <GlobalInputField
+                styleOverride="FLOATING_LABEL"
                 label="MAC"
                 placeholder="Ej. 806036A12FE7"
                 value={newEquip.mac}
@@ -1719,6 +1751,7 @@ export function InstallationEditorPage() {
             </div>
             <div className="flex-1 min-w-0">
               <GlobalInputField
+                styleOverride="FLOATING_LABEL"
                 label="Serie (SN)"
                 placeholder="Ej. 48575443E1545B7"
                 value={newEquip.serial}
@@ -1728,13 +1761,13 @@ export function InstallationEditorPage() {
             <button
               type="button"
               onClick={handleAddEquipment}
-              className="h-10 px-5 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-opacity hover:opacity-90 shrink-0"
+              className="h-[52px] px-5 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-opacity hover:opacity-90 shrink-0"
               style={{
                 backgroundColor: 'var(--brand-primary)',
                 color: 'var(--brand-primary-foreground)',
               }}
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-4 h-4" />
               <span>Agregar equipo</span>
             </button>
           </div>
@@ -2218,14 +2251,16 @@ export function InstallationEditorPage() {
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <GlobalInputField
+                styleOverride="FLOATING_LABEL"
                 label="Nombre de quien recibe"
                 placeholder="Ej. María Fernanda Gómez"
                 value={form.signedByName}
                 onChange={(v) => setForm((p) => ({ ...p, signedByName: v }))}
               />
               <GlobalInputField
+                styleOverride="FLOATING_LABEL"
                 label="Documento de identidad"
                 placeholder="Ej. 70112407"
                 value={form.signedByDocument}
@@ -2270,21 +2305,15 @@ export function InstallationEditorPage() {
             </div>
           )}
 
-          <div className="space-y-1">
-            <label className="text-xs font-medium block">Observaciones</label>
+          <Md3OutlinedField label="Observaciones" active={Boolean(form.observations)}>
             <textarea
               rows={3}
               value={form.observations}
               onChange={(e) => setForm((p) => ({ ...p, observations: e.target.value }))}
               placeholder="Notas adicionales de la instalación..."
-              className="w-full rounded-xl border px-3 py-2.5 text-sm outline-none resize-y"
-              style={{
-                borderColor: 'var(--border-subtle)',
-                backgroundColor: 'var(--bg-canvas)',
-                color: 'var(--text-primary)',
-              }}
+              className="w-full outline-none resize-y"
             />
-          </div>
+          </Md3OutlinedField>
         </ActaCollapsibleCard>
 
         {evidencePreviewUrl &&

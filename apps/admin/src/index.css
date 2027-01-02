@@ -927,3 +927,82 @@ select.ui-select {
   }
 }
 
+/* =====================================================================
+   Material Design 3 Outlined Text Fields (Acta de Instalación)
+   Consistent 52px touch targets, notched floating labels, 1.5px outlines,
+   and tonal focus halos across inputs, selects, number steppers & textareas.
+   ===================================================================== */
+.acta-md3-form .acta-md3-control,
+.acta-md3-form input:not([type='checkbox']):not([type='radio']):not([type='file']):not(.sr-only):not(.acta-md3-bare),
+.acta-md3-form select:not([multiple]) {
+  min-height: 3.25rem !important;
+  border-radius: 1rem !important;
+  border-width: 1.5px !important;
+  border-style: solid !important;
+  border-color: var(--border-strong) !important;
+  background-color: var(--bg-surface) !important;
+  color: var(--text-primary) !important;
+  padding-left: 1rem !important;
+  padding-right: 1rem !important;
+  font-size: 0.9375rem !important;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    background-color 160ms ease !important;
+}
+
+.acta-md3-form select:not([multiple]) {
+  padding-right: 2.5rem !important;
+}
+
+.acta-md3-form textarea {
+  border-radius: 1rem !important;
+  border-width: 1.5px !important;
+  border-style: solid !important;
+  border-color: var(--border-strong) !important;
+  background-color: var(--bg-surface) !important;
+  color: var(--text-primary) !important;
+  padding: 0.95rem 1rem !important;
+  font-size: 0.9375rem !important;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease !important;
+}
+
+.acta-md3-form .acta-md3-control:hover,
+.acta-md3-form input:not([type='checkbox']):not([type='radio']):not([type='file']):not(.sr-only):not(.acta-md3-bare):hover:not(:disabled),
+.acta-md3-form select:not([multiple]):hover:not(:disabled),
+.acta-md3-form textarea:hover:not(:disabled) {
+  border-color: var(--text-primary) !important;
+}
+
+.acta-md3-form .acta-md3-control:focus-visible,
+.acta-md3-form input:not([type='checkbox']):not([type='radio']):not([type='file']):not(.sr-only):not(.acta-md3-bare):focus,
+.acta-md3-form select:not([multiple]):focus,
+.acta-md3-form textarea:focus {
+  border-color: var(--brand-accent) !important;
+  box-shadow:
+    0 0 0 1px var(--brand-accent),
+    0 0 0 4px color-mix(in srgb, var(--brand-accent) 16%, transparent) !important;
+  outline: none !important;
+}
+
+/* Align GlobalNumberField height & shape to MD3 52px outlined fields */
+.acta-md3-form .acta-md3-number > div > div {
+  min-height: 3.25rem !important;
+  border-radius: 1rem !important;
+  border-width: 1.5px !important;
+  border-color: var(--border-strong) !important;
+  background-color: var(--bg-surface) !important;
+}
+
+.acta-md3-form .acta-md3-number input {
+  min-height: 0 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  padding-left: 0.25rem !important;
+  padding-right: 0.25rem !important;
+}
+
+
