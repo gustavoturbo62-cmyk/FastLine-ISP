@@ -24,6 +24,7 @@ export interface ContractDocumentBranding {
   supportPhone?: string | null;
   website?: string | null;
   logoLightUrl?: string | null;
+  logoDarkUrl?: string | null;
   accentColor?: string;
 }
 
@@ -175,23 +176,24 @@ export function ContractDocumentView({
   const hasInstallFee = Number.isFinite(installFeeNum) && installFeeNum > 0;
   const fullAddress = [customer.address, customer.zone, customer.city].filter(Boolean).join(' · ');
   const { date: signedDate, time: signedTime } = formatDateParts(meta?.signedAt);
+  const logoSrc = branding.logoLightUrl || branding.logoDarkUrl || null;
 
   return (
     <div id={id} className="space-y-6 text-zinc-900 select-text">
       {/* ==================== PÁGINA 1 ==================== */}
       <article
-        className={`bg-white rounded-2xl border border-zinc-200 shadow-sm print:shadow-none print:border-0 print:rounded-none print:p-6 ${
+        className={`bg-white rounded-2xl border border-zinc-200 shadow-sm print:shadow-none print:border-0 print:rounded-none print:p-4 ${
           compact ? 'p-4 sm:p-5' : 'p-5 sm:p-8'
         }`}
       >
-        <div className={`grid grid-cols-1 md:grid-cols-2 ${compact ? 'gap-4 sm:gap-5' : 'gap-6 sm:gap-8'}`}>
+        <div className={`grid grid-cols-1 md:grid-cols-2 print:grid-cols-2 print-keep-2col ${compact ? 'gap-4 sm:gap-5' : 'gap-6 sm:gap-8'}`}>
           {/* COLUMNA IZQUIERDA — PÁGINA 1 */}
           <div className="space-y-4">
             {/* Header Logo + Título */}
             <div className="flex items-start gap-3 pb-2">
-              {branding.logoLightUrl ? (
+              {logoSrc ? (
                 <img
-                  src={branding.logoLightUrl}
+                  src={logoSrc}
                   alt={tradeName}
                   className="h-9 max-w-[115px] w-auto object-contain shrink-0 mt-0.5"
                 />
@@ -446,11 +448,11 @@ export function ContractDocumentView({
 
       {/* ==================== PÁGINA 2 ==================== */}
       <article
-        className={`bg-white rounded-2xl border border-zinc-200 shadow-sm print:shadow-none print:border-0 print:rounded-none print:p-6 print:break-before-page ${
+        className={`bg-white rounded-2xl border border-zinc-200 shadow-sm print:shadow-none print:border-0 print:rounded-none print:p-4 print:break-before-page print-page-break ${
           compact ? 'p-4 sm:p-5' : 'p-5 sm:p-8'
         }`}
       >
-        <div className={`grid grid-cols-1 md:grid-cols-2 ${compact ? 'gap-4 sm:gap-5' : 'gap-6 sm:gap-8'}`}>
+        <div className={`grid grid-cols-1 md:grid-cols-2 print:grid-cols-2 print-keep-2col ${compact ? 'gap-4 sm:gap-5' : 'gap-6 sm:gap-8'}`}>
           {/* COLUMNA IZQUIERDA — PÁGINA 2 */}
           <div className="space-y-4">
             {/* 6) INSTALACIÓN DEL SERVICIO */}

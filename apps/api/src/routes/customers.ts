@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { Prisma } from '@prisma/client';
+import { z } from 'zod';
 import {
   CUSTOMER_STATUSES,
   CUSTOMER_TYPES,
@@ -717,3 +718,36 @@ customersRouter.delete('/customers/:id', requirePermission('customers.delete'), 
 
   return sendOk(res, { deleted: true });
 });
+
+const bulkDeleteSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1).max(500),
+});
+
+customersRouter.post('/customers/bulk-delete', requirePermission('customers.delete'), async (req, res) => {
+  const parsed = bulkDeleteSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return sendError(res, 400, 'VALIDATION_ERROR', 'Selecciona al menos un cliente válido para eliminar.');
+  }
+
+  const uniqueIds = Array.from(new Set(parsed.data.ids));
+  const tenantFilter = buildTenantFilter(req.auth!.tenantId);
+
+  const result = await prisma.customer.deleteMany({
+    where: {
+      id: { in: uniqueIds },
+      ...tenantFilter,
+    },
+  });
+
+  await recordAudit({
+    userId: req.auth!.sub,
+    tenantId: req.auth!.tenantId ?? null,
+    action: 'customers.bulk_delete',
+    entity: 'Customer',
+    metadata: { requestedCount: uniqueIds.length, deletedCount: result.count },
+    ipAddress: req.ip,
+  });
+
+  return sendOk(res, { deletedCount: result.count });
+});
+

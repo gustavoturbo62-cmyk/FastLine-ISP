@@ -8,7 +8,12 @@ import { ConfirmModalProvider } from './providers/ConfirmModalProvider.js';
 import { AdminShell } from './components/AdminShell.js';
 import { AttendanceGate } from './components/AttendanceGate.js';
 import { Md3ControlOverlay } from './components/Md3ControlOverlay.js';
-import { isNativeApp, notifyNativeRoute, syncNativeTheme } from './lib/nativeBridge.js';
+import {
+  isNativeApp,
+  notifyNativeRoute,
+  setNativePullToRefresh,
+  syncNativeTheme,
+} from './lib/nativeBridge.js';
 
 const LoginPage = lazy(() => import('./pages/LoginPage.js').then((m) => ({ default: m.LoginPage })));
 const CustomerPortalPage = lazy(() =>
@@ -251,7 +256,25 @@ function AppRoutes() {
 function NativeBridgeSync() {
   const location = useLocation();
 
+  // Disable native APK pull-to-refresh globally so downward scroll gestures never reload accidentally
   useEffect(() => {
+    const disablePull = () => {
+      setNativePullToRefresh(false);
+    };
+    disablePull();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        disablePull();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
+  useEffect(() => {
+    setNativePullToRefresh(false);
     if (!isNativeApp()) return;
     notifyNativeRoute(`/admin${location.pathname}${location.search}`);
   }, [location.pathname, location.search]);

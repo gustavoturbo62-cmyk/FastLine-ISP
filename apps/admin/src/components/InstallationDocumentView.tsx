@@ -107,7 +107,7 @@ export function InstallationDocumentView({
 
       {/* Document Header */}
       <div
-        className={`${compact ? 'p-4 sm:p-5' : 'p-6 sm:p-8'} border-b border-zinc-200 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4`}
+        className={`${compact ? 'p-4 sm:p-5' : 'p-6 sm:p-8'} border-b border-zinc-200 flex flex-col sm:flex-row sm:items-start sm:justify-between print-keep-row gap-4`}
       >
         <div className="flex items-start gap-3.5 min-w-0">
           {logoSrc ? (
@@ -137,14 +137,14 @@ export function InstallationDocumentView({
           </div>
         </div>
 
-        <div className="sm:text-right shrink-0 space-y-1.5">
+        <div className="sm:text-right print-keep-right shrink-0 space-y-1.5">
           <div className="text-[10px] font-semibold uppercase tracking-widest text-zinc-400">
             Acta de Instalación
           </div>
           <div className={`${compact ? 'text-base' : 'text-lg'} font-mono font-bold text-zinc-900`}>
             {record.code ?? 'ACTA'}
           </div>
-          <div className="flex sm:justify-end items-center gap-2 flex-wrap">
+          <div className="flex sm:justify-end print:justify-end items-center gap-2 flex-wrap">
             <span
               className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border"
               style={{
@@ -166,7 +166,7 @@ export function InstallationDocumentView({
       {/* Body */}
       <div className={`${compact ? 'p-4 sm:p-5 space-y-4' : 'p-6 sm:p-8 space-y-6'}`}>
         {/* Highlight Row */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 print:grid-cols-3 print-keep-3col gap-3">
           <div className="rounded-2xl bg-zinc-50 border border-zinc-200/80 p-3.5">
             <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
               <Wifi className="w-3 h-3" style={{ color: accent }} />
@@ -213,7 +213,7 @@ export function InstallationDocumentView({
         </div>
 
         {/* Client & Technical Details */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 print:grid-cols-2 print-keep-2col gap-4">
           <div className="rounded-2xl border border-zinc-200 p-4 space-y-2.5">
             <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
               <User className="w-3.5 h-3.5" style={{ color: accent }} />
@@ -370,11 +370,11 @@ export function InstallationDocumentView({
         </div>
 
         {/* Checklist */}
-        <div className="rounded-2xl border border-zinc-200 p-4 space-y-2.5">
+        <div className="rounded-2xl border border-zinc-200 p-4 space-y-2.5 print-avoid-break">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
             Lista de Verificación Técnica
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 print-keep-2col gap-2">
             {CHECKLIST_LABELS.map((item) => {
               const checked = Boolean(record.checklist?.[item.key]);
               return (
@@ -398,9 +398,61 @@ export function InstallationDocumentView({
           </div>
         </div>
 
+        {/* Evidencias fotográficas y videos */}
+        {Array.isArray(record.evidencePhotos) && record.evidencePhotos.length > 0 && (
+          <div className="rounded-2xl border border-zinc-200 p-4 space-y-2.5 print-avoid-break">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              Evidencias de Instalación ({record.evidencePhotos.length})
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 print:grid-cols-3 print-keep-3col gap-2.5">
+              {record.evidencePhotos.map((url, idx) => {
+                const lower = url.toLowerCase().split('?')[0] ?? '';
+                const isVideo =
+                  lower.startsWith('data:video/') ||
+                  lower.endsWith('.mp4') ||
+                  lower.endsWith('.webm') ||
+                  lower.endsWith('.mov') ||
+                  lower.endsWith('.3gp') ||
+                  lower.endsWith('.mkv');
+                if (isVideo) {
+                  return (
+                    <div
+                      key={`ev-${idx}`}
+                      className="rounded-xl border border-zinc-200 overflow-hidden bg-zinc-950"
+                    >
+                      <video
+                        src={url}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        className="w-full h-32 object-cover print:hidden"
+                      />
+                      <div className="hidden print:flex h-24 items-center justify-center bg-zinc-100 text-[10px] text-zinc-600 p-2 text-center">
+                        Video de evidencia #{idx + 1} (ver en enlace digital)
+                      </div>
+                    </div>
+                  );
+                }
+                return (
+                  <div
+                    key={`ev-${idx}`}
+                    className="rounded-xl border border-zinc-200 overflow-hidden bg-zinc-50"
+                  >
+                    <img
+                      src={url}
+                      alt={`Evidencia ${idx + 1}`}
+                      className="w-full h-32 object-cover"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Observations */}
         {record.observations && (
-          <div className="rounded-2xl border border-zinc-200 bg-zinc-50/70 p-4 space-y-1">
+          <div className="rounded-2xl border border-zinc-200 bg-zinc-50/70 p-4 space-y-1 print-avoid-break">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
               Observaciones
             </div>
@@ -411,7 +463,7 @@ export function InstallationDocumentView({
         )}
 
         {/* Official Service Rules Footer Box (matching Hoja de Instalación) */}
-        <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-4 space-y-1.5 text-[11px] text-zinc-600">
+        <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-4 space-y-1.5 text-[11px] text-zinc-600 print-avoid-break">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
             Condiciones del servicio
           </div>
@@ -424,7 +476,7 @@ export function InstallationDocumentView({
         </div>
 
         {/* Signatures */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 print-keep-2col gap-4 pt-2 print-avoid-break">
           <div className="rounded-2xl border border-zinc-200 p-4 text-center bg-white">
             {record.customerSignature ? (
               <img
@@ -474,7 +526,7 @@ export function InstallationDocumentView({
       </div>
 
       {/* Document Footer */}
-      <div className="px-6 py-3.5 bg-zinc-50 border-t border-zinc-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 text-[11px] text-zinc-500">
+      <div className="px-6 py-3.5 bg-zinc-50 border-t border-zinc-200 flex flex-col sm:flex-row sm:items-center sm:justify-between print-keep-row gap-1 text-[11px] text-zinc-500">
         <span>
           {branding.legalName}
           {branding.address ? ` · ${branding.address}` : ''}

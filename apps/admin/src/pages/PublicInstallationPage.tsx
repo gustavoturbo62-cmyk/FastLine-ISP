@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { AlertCircle, Loader2, Printer } from 'lucide-react';
 import type { PublicInstallationView } from '@fastline/shared';
 import { InstallationDocumentView } from '../components/InstallationDocumentView.js';
+import { printElementById } from '../lib/printDocument.js';
 
 export function PublicInstallationPage() {
   const { token } = useParams<{ token: string }>();
@@ -72,7 +73,12 @@ export function PublicInstallationPage() {
         <div className="flex items-center justify-end print:hidden">
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() =>
+              printElementById(
+                'public-installation-doc',
+                `Acta ${data.record.code ?? ''} - ${data.branding.tradeName}`,
+              )
+            }
             className="h-10 px-4 rounded-full bg-zinc-900 text-white text-xs font-semibold inline-flex items-center gap-2 cursor-pointer hover:bg-zinc-800 transition-colors shadow-sm"
           >
             <Printer className="w-4 h-4" />
@@ -80,7 +86,9 @@ export function PublicInstallationPage() {
           </button>
         </div>
 
-        <InstallationDocumentView record={data.record} branding={data.branding} />
+        <div id="public-installation-doc">
+          <InstallationDocumentView record={data.record} branding={data.branding} />
+        </div>
       </div>
     </div>
   );

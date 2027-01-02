@@ -644,6 +644,50 @@ export function CustomersPage() {
     await loadData();
   }
 
+  async function handleBulkDelete(rowsToDelete: CustomerItem[], clear: () => void) {
+    if (rowsToDelete.length === 0) return;
+    const count = rowsToDelete.length;
+    const previewNames =
+      count <= 4
+        ? rowsToDelete.map((c) => c.fullName).join(', ')
+        : `${rowsToDelete
+            .slice(0, 3)
+            .map((c) => c.fullName)
+            .join(', ')} y ${count - 3} más`;
+
+    const ok = await confirm({
+      title: `Eliminar ${count} cliente${count === 1 ? '' : 's'}`,
+      description: `Se eliminarán permanentemente ${count} cliente${count === 1 ? '' : 's'} (${previewNames}) junto con sus registros asociados. Esta acción no se puede deshacer.`,
+      confirmLabel: `Eliminar (${count})`,
+      cancelLabel: 'Cancelar',
+      destructive: true,
+    });
+    if (!ok) return;
+
+    const ids = rowsToDelete.map((c) => c.id);
+    const res = await apiFetch<{ deletedCount: number }>('/admin/api/v1/customers/bulk-delete', {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    });
+    if (res.ok) {
+      clear();
+      if (selected && ids.includes(selected.id)) {
+        setSelected(null);
+      }
+      showToast({
+        variant: 'success',
+        title: `${res.data.deletedCount} cliente${res.data.deletedCount === 1 ? '' : 's'} eliminado${res.data.deletedCount === 1 ? '' : 's'}`,
+      });
+      await loadData();
+    } else {
+      showToast({
+        variant: 'error',
+        title: 'Error al eliminar clientes',
+        description: res.error.message,
+      });
+    }
+  }
+
   function exportSelectedCsv(rowsToExport: CustomerItem[]) {
     const cols = ['Código', 'Nombre', 'Documento', 'Teléfono', 'Correo', 'PPPoE', 'ONU SN', 'Servicio', 'Estado'];
     const lines = [
@@ -1567,33 +1611,37 @@ export function CustomersPage() {
           enableColumnPicker
           columnStorageKey={`fastline.customers_cols.${activeTenantId ?? 'default'}`}
           groupByOptions={groupByOptions}
-          selectable={canUpdate}
+          selectable={canUpdate || canDelete}
           renderBulkActions={(selectedRows, clear) => (
             <>
-              <button
-                type="button"
-                onClick={() => void handleBulkStatus(selectedRows, 'ACTIVE', clear)}
-                className="h-8 px-3 rounded-full text-[11px] font-semibold border cursor-pointer transition-colors"
-                style={{
-                  borderColor: 'color-mix(in srgb, #10b981 35%, transparent)',
-                  backgroundColor: 'var(--bg-surface)',
-                  color: '#059669',
-                }}
-              >
-                Activar
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleBulkStatus(selectedRows, 'SUSPENDED', clear)}
-                className="h-8 px-3 rounded-full text-[11px] font-semibold border cursor-pointer transition-colors"
-                style={{
-                  borderColor: 'color-mix(in srgb, #f59e0b 35%, transparent)',
-                  backgroundColor: 'var(--bg-surface)',
-                  color: '#d97706',
-                }}
-              >
-                Suspender
-              </button>
+              {canUpdate && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleBulkStatus(selectedRows, 'ACTIVE', clear)}
+                    className="h-8 px-3 rounded-full text-[11px] font-semibold border cursor-pointer transition-colors"
+                    style={{
+                      borderColor: 'color-mix(in srgb, #10b981 35%, transparent)',
+                      backgroundColor: 'var(--bg-surface)',
+                      color: '#059669',
+                    }}
+                  >
+                    Activar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleBulkStatus(selectedRows, 'SUSPENDED', clear)}
+                    className="h-8 px-3 rounded-full text-[11px] font-semibold border cursor-pointer transition-colors"
+                    style={{
+                      borderColor: 'color-mix(in srgb, #f59e0b 35%, transparent)',
+                      backgroundColor: 'var(--bg-surface)',
+                      color: '#d97706',
+                    }}
+                  >
+                    Suspender
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => exportSelectedCsv(selectedRows)}
@@ -1606,6 +1654,21 @@ export function CustomersPage() {
                 <Download className="w-3 h-3" />
                 Exportar
               </button>
+              {canDelete && (
+                <button
+                  type="button"
+                  onClick={() => void handleBulkDelete(selectedRows, clear)}
+                  className="h-8 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 border cursor-pointer transition-colors"
+                  style={{
+                    borderColor: 'color-mix(in srgb, var(--brand-danger) 40%, transparent)',
+                    backgroundColor: 'var(--md3-danger-container)',
+                    color: 'var(--brand-danger)',
+                  }}
+                >
+                  <Trash2 className="w-3 h-3" />
+                  Eliminar ({selectedRows.length})
+                </button>
+              )}
             </>
           )}
           renderExpandedRow={(row) => {

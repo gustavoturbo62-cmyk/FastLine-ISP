@@ -1,4 +1,6 @@
+import { useRef } from 'react';
 import { ArrowDown, ArrowUp, CheckCircle2, Clock, Printer } from 'lucide-react';
+import { printHtmlElement } from '../lib/printDocument.js';
 
 export interface ReceiptLineItem {
   description: string;
@@ -121,15 +123,17 @@ export function ReceiptDocumentView({
   const tech = receipt.technicalDetails ?? {};
   const lines = Array.isArray(receipt.items) ? receipt.items : [];
   const guaranteedPct = tech.guaranteedPercent ?? 70;
+  const articleRef = useRef<HTMLElement | null>(null);
 
   return (
     <article
-      className="rounded-3xl border bg-white text-zinc-900 p-5 sm:p-8 space-y-6 shadow-sm print:shadow-none print:border-0 print:rounded-none"
+      ref={articleRef}
+      className="rounded-3xl border bg-white text-zinc-900 p-5 sm:p-8 space-y-6 shadow-sm print:shadow-none print:border-0 print:rounded-none print:p-4"
       style={{ borderColor: '#e4e4e7' }}
     >
       {/* Header */}
       <header
-        className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b"
+        className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b print-keep-row"
         style={{ borderColor: '#e4e4e7' }}
       >
         <div className="space-y-1.5 min-w-0">
@@ -150,7 +154,7 @@ export function ReceiptDocumentView({
           )}
         </div>
 
-        <div className="text-left sm:text-right space-y-1.5">
+        <div className="text-left sm:text-right print-keep-right space-y-1.5">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
             Recibo de Servicio de Internet Fijo
           </div>
@@ -170,7 +174,7 @@ export function ReceiptDocumentView({
       </header>
 
       {/* Subscriber & Billing Dates */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+      <section className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 print-keep-2col gap-4 text-xs">
         <div className="rounded-2xl bg-zinc-50 border border-zinc-200 p-4 space-y-1.5">
           <div
             className="text-[10px] font-semibold uppercase tracking-wider"
@@ -361,7 +365,7 @@ export function ReceiptDocumentView({
         {showPrintButton && (
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => printHtmlElement(articleRef.current, `Recibo - ${receipt.code}`)}
             className="print:hidden h-9 px-4 rounded-full text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
             style={{ backgroundColor: accent }}
           >

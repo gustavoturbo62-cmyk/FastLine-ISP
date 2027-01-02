@@ -283,20 +283,38 @@ export function ApiConnectionsSection() {
   }
 
   async function handleDelete(item: ApiConnectionItem) {
+    const isSmartOlt =
+      item.slug.toLowerCase().includes('smartolt') ||
+      item.name.toLowerCase().includes('smartolt') ||
+      item.baseUrl.toLowerCase().includes('smartolt');
+
     const ok = await confirm({
-      title: 'Eliminar conexión API',
-      description: `Se eliminará "${item.name}" (${item.slug}) junto con sus credenciales cifradas.`,
-      confirmLabel: 'Eliminar',
+      title: isSmartOlt ? 'Desconectar OLT (SmartOLT)' : 'Eliminar conexión API',
+      description: isSmartOlt
+        ? `Se desconectará "${item.name}" (${item.slug}), se eliminarán sus credenciales y también se eliminarán del sistema los clientes sincronizados automáticamente desde esta OLT.`
+        : `Se eliminará "${item.name}" (${item.slug}) junto con sus credenciales cifradas.`,
+      confirmLabel: isSmartOlt ? 'Desconectar y limpiar' : 'Eliminar',
       cancelLabel: 'Cancelar',
       destructive: true,
     });
     if (!ok) return;
 
-    const res = await apiFetch(`/admin/api/v1/settings/api-connections/${item.id}`, {
-      method: 'DELETE',
-    });
+    const res = await apiFetch<{ deleted: boolean; deletedSyncedCustomers?: number }>(
+      `/admin/api/v1/settings/api-connections/${item.id}`,
+      {
+        method: 'DELETE',
+      },
+    );
     if (res.ok) {
-      showToast({ variant: 'success', title: 'Conexión eliminada' });
+      const removed = res.data.deletedSyncedCustomers ?? 0;
+      showToast({
+        variant: 'success',
+        title: isSmartOlt ? 'OLT desconectada' : 'Conexión eliminada',
+        description:
+          removed > 0
+            ? `Se eliminaron ${removed} cliente${removed === 1 ? '' : 's'} sincronizado${removed === 1 ? '' : 's'} del sistema.`
+            : undefined,
+      });
       await loadConnections();
     } else {
       showToast({

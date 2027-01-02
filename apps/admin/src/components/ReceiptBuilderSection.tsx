@@ -4,6 +4,7 @@ import type { ServiceItem } from '@fastline/shared';
 import { useAuth } from '../providers/AuthProvider.js';
 import { useSystemConfig } from '../providers/SystemConfigProvider.js';
 import { useToast } from '../providers/GlobalToastProvider.js';
+import { printElementById } from '../lib/printDocument.js';
 import { ReceiptDocumentView, type ReceiptRecord } from './ReceiptDocumentView.js';
 
 interface ReceiptTemplateConfig {
@@ -179,7 +180,7 @@ export function ReceiptBuilderSection({ services }: { services: ServiceItem[] })
           </button>
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => printElementById('receipt-builder-preview-doc', `Recibo - ${previewReceipt.code}`)}
             className="h-9 px-3.5 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
             style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
           >
@@ -342,7 +343,7 @@ export function ReceiptBuilderSection({ services }: { services: ServiceItem[] })
         </div>
 
         {/* Live Preview */}
-        <div className="min-w-0">
+        <div id="receipt-builder-preview-doc" className="min-w-0">
           <ReceiptDocumentView
             receipt={previewReceipt}
             branding={{

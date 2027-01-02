@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { BillingCycle, ServiceItem } from '@fastline/shared';
 import { apiFetch } from '../lib/api.js';
+import { printElementById } from '../lib/printDocument.js';
 import { useAuth } from '../providers/AuthProvider.js';
 import { useSystemConfig } from '../providers/SystemConfigProvider.js';
 import { useToast } from '../providers/GlobalToastProvider.js';
@@ -315,27 +316,7 @@ export function ContractBuilderSection({ services }: { services: ServiceItem[] }
   }
 
   function handlePrintPreview() {
-    const el = document.getElementById('contract-builder-preview-doc');
-    if (!el) return;
-    const win = window.open('', '_blank', 'width=920,height=780');
-    if (!win) {
-      showToast({
-        variant: 'info',
-        title: 'Ventana bloqueada',
-        description: 'Permite ventanas emergentes para imprimir o guardar en PDF.',
-      });
-      return;
-    }
-    const styles = Array.from(document.querySelectorAll('style, link[rel="stylesheet"]'))
-      .map((n) => n.outerHTML)
-      .join('\n');
-    win.document.open();
-    win.document.write(
-      `<!doctype html><html lang="es"><head><meta charset="utf-8" /><title>${template.title}</title>${styles}<style>body{background:#fff!important;padding:24px;margin:0}@media print{body{padding:0}}</style></head><body>${el.outerHTML}</body></html>`,
-    );
-    win.document.close();
-    win.focus();
-    setTimeout(() => win.print(), 300);
+    printElementById('contract-builder-preview-doc', template.title || 'Contrato');
   }
 
   const enabledClauses = template.clauses.filter((c) => c.enabled);

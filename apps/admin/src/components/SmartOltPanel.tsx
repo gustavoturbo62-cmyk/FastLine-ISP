@@ -13,6 +13,7 @@ import {
   RotateCw,
   Search,
   ShieldAlert,
+  Unplug,
   UserPlus,
   Users,
   X,
@@ -256,6 +257,50 @@ export function SmartOltPanel({
     }
   }
 
+  async function handleDisconnectOlt() {
+    if (!selectedOltId) return;
+    const activeOlt = smartolts.find((s) => s.id === selectedOltId);
+    const ok = await confirm({
+      title: '¿Desconectar esta OLT?',
+      description: `Se desconectará "${activeOlt?.name ?? 'SmartOLT'}" y se eliminarán del sistema los clientes que fueron sincronizados automáticamente desde esta OLT (no afecta a los clientes en la OLT física ni a los clientes creados manualmente).`,
+      confirmLabel: 'Desconectar OLT',
+      cancelLabel: 'Cancelar',
+      destructive: true,
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      const res = await apiFetch<{ deleted: boolean; deletedSyncedCustomers?: number }>(
+        `/admin/api/v1/network/smartolt/${selectedOltId}`,
+        { method: 'DELETE' },
+      );
+      if (res.ok) {
+        const removed = res.data.deletedSyncedCustomers ?? 0;
+        showToast({
+          variant: 'success',
+          title: 'OLT desconectada',
+          description:
+            removed > 0
+              ? `Se eliminaron ${removed} cliente${removed === 1 ? '' : 's'} sincronizado${removed === 1 ? '' : 's'} del sistema.`
+              : 'Conexión eliminada correctamente.',
+        });
+        setOverview(null);
+        setOltList([]);
+        setUnconfigured([]);
+        onSelectOltId('');
+        onReloadDevices();
+      } else {
+        showToast({
+          variant: 'error',
+          title: 'Error al desconectar OLT',
+          description: res.error.message,
+        });
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleSyncCustomers() {
     if (!selectedOltId) return;
     const ok = await confirm({
@@ -477,6 +522,22 @@ export function SmartOltPanel({
         >
           <ShieldAlert className="w-3 h-3" />
           Solo este tenant
+        </button>
+
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void handleDisconnectOlt()}
+          className="h-9 px-3 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          style={{
+            borderColor: 'color-mix(in srgb, var(--brand-danger) 40%, transparent)',
+            backgroundColor: 'var(--md3-danger-container)',
+            color: 'var(--brand-danger)',
+          }}
+          title="Desconectar esta OLT y eliminar del sistema los clientes sincronizados automáticamente"
+        >
+          <Unplug className="w-3.5 h-3.5" />
+          Desconectar OLT
         </button>
       </div>
 

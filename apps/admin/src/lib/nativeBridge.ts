@@ -74,3 +74,20 @@ export function openNativeSettings(): void {
     // ignore outside native shell
   }
 }
+
+export function setNativePullToRefresh(enabled: boolean): void {
+  try {
+    window.FastlineNative?.setPullToRefreshEnabled?.(enabled);
+  } catch {
+    // ignore outside native shell
+  }
+  try {
+    const legacy = (
+      window as unknown as { FastlineApp?: { setPullToRefreshEnabled?: (e: boolean) => void } }
+    ).FastlineApp;
+    legacy?.setPullToRefreshEnabled?.(enabled);
+  } catch {
+    // ignore
+  }
+}
+

@@ -15,6 +15,8 @@ const MIME_TO_EXT: Record<string, string> = {
   'video/mp4': 'mp4',
   'video/webm': 'webm',
   'video/quicktime': 'mov',
+  'video/3gpp': '3gp',
+  'video/x-matroska': 'mkv',
   'audio/webm': 'webm',
   'audio/ogg': 'ogg',
   'audio/mpeg': 'mp3',
@@ -28,6 +30,8 @@ const MIME_TO_EXT: Record<string, string> = {
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
 };
 
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+
 function sanitizeSegment(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'default';
 }
@@ -38,7 +42,7 @@ export function saveMediaDataUrl(params: {
   mimeHint?: string | null;
   nameHint?: string | null;
 }): { url: string; mime: string; size: number } | null {
-  const { dataUrl, tenantId, mimeHint, nameHint } = params;
+  const { dataUrl, tenantId, mimeHint } = params;
   if (!dataUrl || !dataUrl.startsWith('data:')) {
     return null;
   }
@@ -55,7 +59,7 @@ export function saveMediaDataUrl(params: {
     ? Buffer.from(rawPayload, 'base64')
     : Buffer.from(decodeURIComponent(rawPayload), 'utf-8');
 
-  if (buffer.length === 0 || buffer.length > 15 * 1024 * 1024) return null;
+  if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) return null;
 
   const allowedExt = MIME_TO_EXT[detectedMime];
   const ext = sanitizeSegment(allowedExt || 'bin');
@@ -97,7 +101,7 @@ export async function saveMediaDataUrlAsync(params: {
     ? Buffer.from(rawPayload, 'base64')
     : Buffer.from(decodeURIComponent(rawPayload), 'utf-8');
 
-  if (buffer.length === 0 || buffer.length > 15 * 1024 * 1024) return null;
+  if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) return null;
 
   const allowedExt = MIME_TO_EXT[detectedMime];
   const ext = sanitizeSegment(allowedExt || 'bin');

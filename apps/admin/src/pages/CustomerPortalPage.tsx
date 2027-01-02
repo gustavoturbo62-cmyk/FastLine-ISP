@@ -26,6 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api.js';
+import { printElementById } from '../lib/printDocument.js';
 import { useAuth } from '../providers/AuthProvider.js';
 import { useConfirm } from '../providers/ConfirmModalProvider.js';
 import { useSystemConfig } from '../providers/SystemConfigProvider.js';
@@ -730,7 +731,7 @@ export function CustomerPortalPage() {
             <div className="print:hidden flex justify-end">
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={() => printElementById('customer-portal-contract-doc', `Contrato - ${data.fullName}`)}
                 className="h-9 px-4 rounded-full text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
                 style={{ backgroundColor: branding.accentColor }}
               >

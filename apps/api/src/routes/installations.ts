@@ -12,8 +12,8 @@ import { prisma } from '../lib/prisma.js';
 import { sendOctuviaMessageDetailed } from '../lib/octuvia.js';
 import { saveMessageMetadata } from '../lib/messageMeta.js';
 import { broadcastRealtimeEvent } from '../lib/realtime.js';
-import { saveMediaDataUrl } from '../lib/storage.js';
-import { requireAuth, requirePermission } from '../middlewares/auth.js';
+import { saveMediaDataUrl, saveMediaDataUrlAsync } from '../lib/storage.js';
+import { requireAuth, requireAnyPermission, requirePermission } from '../middlewares/auth.js';
 import { recordAudit } from '../lib/audit.js';
 import { sendError, sendOk } from '../lib/response.js';
 
@@ -110,11 +110,11 @@ function normalizeEvidencePhotos(
   for (const item of raw) {
     if (typeof item !== 'string' || !item.trim()) continue;
     const trimmed = item.trim();
-    if (trimmed.startsWith('data:image/')) {
+    if (trimmed.startsWith('data:image/') || trimmed.startsWith('data:video/')) {
       const saved = saveMediaDataUrl({
         dataUrl: trimmed,
         tenantId,
-        nameHint: 'evidencia.jpg',
+        nameHint: trimmed.startsWith('data:video/') ? 'evidencia.mp4' : 'evidencia.jpg',
       });
       if (saved) result.push(saved.url);
     } else {
@@ -144,6 +144,45 @@ function serializeRecord<
   };
   return { ...row, materials, evidencePhotos, checklist };
 }
+
+installationsRouter.post(
+  '/installations/upload-evidence',
+  requireAnyPermission('installations.create', 'installations.update'),
+  async (req, res) => {
+    const body = (req.body ?? {}) as {
+      dataUrl?: unknown;
+      mimeType?: unknown;
+      filename?: unknown;
+    };
+    const dataUrl = typeof body.dataUrl === 'string' ? body.dataUrl.trim() : '';
+    if (!dataUrl || (!dataUrl.startsWith('data:image/') && !dataUrl.startsWith('data:video/'))) {
+      return sendError(
+        res,
+        400,
+        'VALIDATION_ERROR',
+        'Solo se permiten archivos de imagen o video válidos.',
+      );
+    }
+
+    const saved = await saveMediaDataUrlAsync({
+      dataUrl,
+      tenantId: req.auth!.tenantId ?? null,
+      mimeHint: typeof body.mimeType === 'string' ? body.mimeType : null,
+      nameHint: typeof body.filename === 'string' ? body.filename : null,
+    });
+
+    if (!saved) {
+      return sendError(
+        res,
+        400,
+        'UPLOAD_TOO_LARGE',
+        'No se pudo guardar el archivo (máximo 25 MB por foto o video).',
+      );
+    }
+
+    return sendOk(res, saved);
+  },
+);
 
 installationsRouter.get(
   '/installations/stats',

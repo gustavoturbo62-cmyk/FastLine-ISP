@@ -14,6 +14,7 @@ import {
   Receipt,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api.js';
+import { printElementById } from '../lib/printDocument.js';
 import {
   ReceiptDocumentView,
   formatReceiptDate,
@@ -253,7 +254,7 @@ export function PublicDniPortalPage({ mode }: { mode: PublicConsultaMode }) {
             <div className="print:hidden flex justify-end">
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={() => printElementById('public-dni-contract-doc', `Contrato - ${data.customer.fullName}`)}
                 className="h-9 px-4 rounded-full text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
                 style={{ backgroundColor: accent }}
               >

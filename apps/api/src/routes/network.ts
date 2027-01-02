@@ -5,7 +5,10 @@ import {
   decryptCustomerSecret,
   extractOnuSerialFromNotes,
   getCustomerNetworkFields,
+  saveCustomerNetworkFields,
 } from '../lib/customerNetwork.js';
+import { deleteSmartOltSyncedCustomers } from '../lib/smartoltCleanup.js';
+import { recordAudit } from '../lib/audit.js';
 import { decryptSecret } from '../lib/crypto.js';
 import { verifyAccessToken } from '../lib/jwt.js';
 import { requireAuth, requireAnyPermission } from '../middlewares/auth.js';
@@ -648,6 +651,10 @@ networkRouter.post(
           },
           select: { id: true },
         });
+        await saveCustomerNetworkFields(customer.id, {
+          smartoltConnectionId: conn.id,
+          onuSerial: onu.sn || null,
+        });
         byDni.set(parsed.dni, customer.id);
         created += 1;
       }
@@ -656,6 +663,37 @@ networkRouter.post(
     } catch (err) {
       return sendError(res, 502, 'SMARTOLT_ERROR', err instanceof Error ? err.message : 'Error sincronizando clientes.');
     }
+  },
+);
+
+networkRouter.delete(
+  '/network/smartolt/:id',
+  requireAuth,
+  requireAnyPermission('network.manage', 'settings.write'),
+  async (req, res) => {
+    const id = String(req.params.id);
+    const tenantId = req.auth?.tenantId ?? null;
+    const conn = await prisma.apiConnection.findUnique({ where: { id } });
+    if (!conn || !connMatchesTenant(conn, tenantId)) {
+      return sendError(res, 404, 'NOT_FOUND', 'Conexión SmartOLT no encontrada.');
+    }
+    const deletedSyncedCustomers = await deleteSmartOltSyncedCustomers(conn, tenantId);
+    await prisma.apiConnection.delete({ where: { id: conn.id } });
+
+    await recordAudit({
+      userId: req.auth!.sub,
+      tenantId,
+      action: 'network.smartolt.disconnect',
+      entity: 'ApiConnection',
+      metadata: {
+        connectionId: conn.id,
+        name: conn.name,
+        deletedSyncedCustomers,
+      },
+      ipAddress: req.ip,
+    });
+
+    return sendOk(res, { deleted: true, deletedSyncedCustomers });
   },
 );
 

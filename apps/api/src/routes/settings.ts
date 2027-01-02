@@ -15,6 +15,7 @@ import {
 } from '../lib/octuvia.js';
 import { requireStaffAuth, requirePermission } from '../middlewares/auth.js';
 import { recordAudit } from '../lib/audit.js';
+import { deleteSmartOltSyncedCustomers } from '../lib/smartoltCleanup.js';
 import { sendError, sendOk } from '../lib/response.js';
 
 export const settingsRouter = Router();
@@ -466,8 +467,31 @@ settingsRouter.delete(
   requirePermission('settings.write'),
   async (req, res) => {
     const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const conn = await prisma.apiConnection.findUnique({ where: { id } });
+    if (!conn) {
+      return sendError(res, 404, 'NOT_FOUND', 'Conexión API no encontrada.');
+    }
+    const deletedSyncedCustomers = await deleteSmartOltSyncedCustomers(
+      conn,
+      req.auth?.tenantId ?? null,
+    );
     await prisma.apiConnection.delete({ where: { id } });
-    return sendOk(res, { deleted: true });
+
+    await recordAudit({
+      userId: req.auth!.sub,
+      tenantId: req.auth?.tenantId ?? null,
+      action: 'settings.api_connection.delete',
+      entity: 'ApiConnection',
+      metadata: {
+        connectionId: conn.id,
+        name: conn.name,
+        slug: conn.slug,
+        deletedSyncedCustomers,
+      },
+      ipAddress: req.ip,
+    });
+
+    return sendOk(res, { deleted: true, deletedSyncedCustomers });
   },
 );
 

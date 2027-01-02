@@ -1,13 +1,18 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
+  AlertCircle,
   ArrowLeft,
+  ArrowRight,
   Camera,
   Check,
   ChevronDown,
+  ChevronsDownUp,
+  ChevronsUpDown,
   ClipboardCheck,
   FileSignature,
+  ImagePlus,
   Loader2,
   MapPin,
   Package,
@@ -16,8 +21,10 @@ import {
   Save,
   Search,
   Trash2,
+  Upload,
   User,
   UserCheck,
+  Video,
   X,
 } from 'lucide-react';
 import type {
@@ -110,12 +117,222 @@ interface InstallationFormState {
   opticalPowerDbm: string;
   vlanOrPppoe: string;
   materials: InstallationMaterial[];
+  evidencePhotos: string[];
   checklist: InstallationChecklist;
   customerSignature: string;
   technicianSignature: string;
   signedByName: string;
   signedByDocument: string;
   observations: string;
+}
+
+type ActaSectionId =
+  | 'general'
+  | 'location'
+  | 'materials'
+  | 'equipment'
+  | 'checklist'
+  | 'evidence'
+  | 'signatures';
+
+function isVideoEvidenceUrl(url: string): boolean {
+  const lower = url.toLowerCase();
+  if (lower.startsWith('data:video/')) return true;
+  const clean = lower.split('?')[0] ?? '';
+  return (
+    clean.endsWith('.mp4') ||
+    clean.endsWith('.webm') ||
+    clean.endsWith('.mov') ||
+    clean.endsWith('.3gp') ||
+    clean.endsWith('.mkv')
+  );
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(new Error('No se pudo leer el archivo.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function prepareEvidenceDataUrl(file: File): Promise<{ dataUrl: string; mimeType: string }> {
+  if (file.type.startsWith('video/')) {
+    const dataUrl = await readFileAsDataUrl(file);
+    return { dataUrl, mimeType: file.type || 'video/mp4' };
+  }
+  // Compress images client-side (max 1600px) so mobile/APK uploads are fast
+  const rawUrl = await readFileAsDataUrl(file);
+  if (!file.type.startsWith('image/') || file.size < 450_000) {
+    return { dataUrl: rawUrl, mimeType: file.type || 'image/jpeg' };
+  }
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('image_load_failed'));
+      el.src = rawUrl;
+    });
+    const maxDim = 1600;
+    let w = img.naturalWidth || img.width;
+    let h = img.naturalHeight || img.height;
+    if (w > maxDim || h > maxDim) {
+      if (w >= h) {
+        h = Math.round((h * maxDim) / w);
+        w = maxDim;
+      } else {
+        w = Math.round((w * maxDim) / h);
+        h = maxDim;
+      }
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return { dataUrl: rawUrl, mimeType: file.type || 'image/jpeg' };
+    ctx.drawImage(img, 0, 0, w, h);
+    return { dataUrl: canvas.toDataURL('image/jpeg', 0.82), mimeType: 'image/jpeg' };
+  } catch {
+    return { dataUrl: rawUrl, mimeType: file.type || 'image/jpeg' };
+  }
+}
+
+function ActaCollapsibleCard({
+  id,
+  step,
+  title,
+  icon,
+  summary,
+  completed,
+  required,
+  accentHeader,
+  isOpen,
+  onToggle,
+  nextLabel,
+  onNext,
+  headerActions,
+  children,
+}: {
+  id: ActaSectionId;
+  step: number;
+  title: string;
+  icon: ReactNode;
+  summary?: string;
+  completed?: boolean;
+  required?: boolean;
+  accentHeader?: boolean;
+  isOpen: boolean;
+  onToggle: () => void;
+  nextLabel?: string;
+  onNext?: () => void;
+  headerActions?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      id={`acta-card-${id}`}
+      className="rounded-[24px] sm:rounded-[28px] border overflow-hidden transition-all scroll-mt-24"
+      style={{
+        borderColor: isOpen
+          ? 'color-mix(in srgb, var(--brand-accent) 42%, var(--border-subtle))'
+          : 'var(--border-subtle)',
+        backgroundColor: 'var(--bg-surface)',
+        boxShadow: isOpen ? 'var(--md3-elevation-2)' : 'var(--md3-elevation-1)',
+      }}
+    >
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={isOpen}
+        className="w-full px-4 sm:px-6 py-4 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors hover:bg-[var(--bg-subtle)]/40"
+      >
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <span
+            className="w-7 h-7 rounded-full text-xs font-bold inline-flex items-center justify-center shrink-0 transition-colors"
+            style={{
+              backgroundColor: completed
+                ? 'color-mix(in srgb, #10b981 18%, transparent)'
+                : isOpen
+                  ? 'var(--brand-accent)'
+                  : 'var(--bg-subtle)',
+              color: completed
+                ? '#059669'
+                : isOpen
+                  ? '#ffffff'
+                  : 'var(--text-muted)',
+            }}
+          >
+            {completed ? <Check className="w-4 h-4" /> : step}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span
+                className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide"
+                style={{ color: accentHeader || isOpen ? 'var(--brand-accent)' : 'var(--text-primary)' }}
+              >
+                {icon}
+                <span>{title}</span>
+              </span>
+              {required && (
+                <span
+                  className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide"
+                  style={{
+                    backgroundColor: completed
+                      ? 'color-mix(in srgb, #10b981 15%, transparent)'
+                      : 'var(--md3-danger-container)',
+                    color: completed ? '#059669' : 'var(--brand-danger)',
+                  }}
+                >
+                  {completed ? 'Completo' : 'Obligatorio *'}
+                </span>
+              )}
+            </div>
+            {!isOpen && summary && (
+              <p className="text-xs truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                {summary}
+              </p>
+            )}
+          </div>
+        </div>
+        <ChevronDown
+          className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
+            isOpen ? 'rotate-180' : ''
+          }`}
+          style={{ color: 'var(--text-muted)' }}
+        />
+      </button>
+
+      {isOpen && (
+        <div
+          className="px-4 sm:px-6 pb-5 sm:pb-6 pt-2 border-t space-y-4"
+          style={{ borderColor: 'var(--border-subtle)' }}
+        >
+          {headerActions && <div className="flex flex-wrap items-center justify-end gap-2">{headerActions}</div>}
+          {children}
+          {onNext && nextLabel && (
+            <div
+              className="pt-3 border-t flex items-center justify-end"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <button
+                type="button"
+                onClick={onNext}
+                className="h-10 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all active:scale-95"
+                style={{
+                  backgroundColor: 'var(--md3-accent-container)',
+                  color: 'var(--brand-accent)',
+                }}
+              >
+                <span>Siguiente: {nextLabel}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
 }
 
 const DEFAULT_CHECKLIST: InstallationChecklist = {
@@ -172,6 +389,7 @@ function makeEmptyForm(currentUser?: { id: string; fullName: string } | null): I
     opticalPowerDbm: '',
     vlanOrPppoe: '',
     materials: [],
+    evidencePhotos: [],
     checklist: { ...DEFAULT_CHECKLIST },
     customerSignature: '',
     technicianSignature: '',
@@ -219,6 +437,39 @@ export function InstallationEditorPage() {
   // Searchable customer picker modal (fixes Android WebView/APK native select issues)
   const [customerPickerOpen, setCustomerPickerOpen] = useState(false);
   const [customerQuery, setCustomerQuery] = useState('');
+
+  // Collapsible step-by-step accordion state (finish one card -> opens next)
+  const [openSection, setOpenSection] = useState<ActaSectionId | null>('general');
+  const [expandAllSections, setExpandAllSections] = useState(false);
+
+  // Evidence photos & videos upload state
+  const [uploadingEvidence, setUploadingEvidence] = useState(false);
+  const [evidencePreviewUrl, setEvidencePreviewUrl] = useState<string | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const videoInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
+
+  function isSectionOpen(sec: ActaSectionId): boolean {
+    return expandAllSections || openSection === sec;
+  }
+
+  function handleToggleSection(sec: ActaSectionId) {
+    if (expandAllSections) {
+      setExpandAllSections(false);
+      setOpenSection(sec);
+      return;
+    }
+    setOpenSection((prev) => (prev === sec ? null : sec));
+  }
+
+  function advanceToSection(nextSec: ActaSectionId) {
+    setExpandAllSections(false);
+    setOpenSection(nextSec);
+    requestAnimationFrame(() => {
+      const el = document.getElementById(`acta-card-${nextSec}`);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -285,6 +536,7 @@ export function InstallationEditorPage() {
           opticalPowerDbm: item.opticalPowerDbm ?? '',
           vlanOrPppoe: item.vlanOrPppoe ?? '',
           materials: Array.isArray(item.materials) ? [...item.materials] : [],
+          evidencePhotos: Array.isArray(item.evidencePhotos) ? [...item.evidencePhotos] : [],
           checklist: item.checklist ? { ...item.checklist } : { ...DEFAULT_CHECKLIST },
           customerSignature: item.customerSignature ?? '',
           technicianSignature: item.technicianSignature ?? '',
@@ -302,6 +554,7 @@ export function InstallationEditorPage() {
             setForm((prev) => ({
               ...prev,
               ...parsed,
+              evidencePhotos: Array.isArray(parsed.evidencePhotos) ? parsed.evidencePhotos : [],
               technicianId: parsed.technicianId || user?.id || prev.technicianId,
               technicianName: parsed.technicianName || user?.fullName || prev.technicianName,
             }));
@@ -337,6 +590,7 @@ export function InstallationEditorPage() {
           form.routerSerial ||
           form.observations ||
           form.materials.length > 0 ||
+          form.evidencePhotos.length > 0 ||
           form.customerSignature,
       );
       if (hasContent) {
@@ -595,12 +849,108 @@ export function InstallationEditorPage() {
     }));
   }
 
+  async function handleEvidenceFilesSelected(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    const remainingSlots = Math.max(0, 20 - form.evidencePhotos.length);
+    if (remainingSlots === 0) {
+      showToast({
+        variant: 'error',
+        title: 'Límite alcanzado',
+        description: 'Puedes adjuntar un máximo de 20 fotos o videos por acta.',
+      });
+      return;
+    }
+
+    const list = Array.from(files).slice(0, remainingSlots);
+    setUploadingEvidence(true);
+    let uploadedCount = 0;
+    const uploadedUrls: string[] = [];
+
+    try {
+      for (const file of list) {
+        if (!file.type.startsWith('image/') && !file.type.startsWith('video/')) {
+          showToast({
+            variant: 'error',
+            title: 'Formato no permitido',
+            description: `"${file.name}" no es una imagen ni un video válido.`,
+          });
+          continue;
+        }
+        if (file.size > 25 * 1024 * 1024) {
+          showToast({
+            variant: 'error',
+            title: 'Archivo demasiado grande',
+            description: `"${file.name}" supera el máximo de 25 MB.`,
+          });
+          continue;
+        }
+        const { dataUrl, mimeType } = await prepareEvidenceDataUrl(file);
+        const res = await apiFetch<{ url: string; mime: string; size: number }>(
+          '/admin/api/v1/installations/upload-evidence',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              dataUrl,
+              mimeType,
+              filename: file.name,
+            }),
+          },
+        );
+        if (res.ok && res.data.url) {
+          uploadedUrls.push(res.data.url);
+          uploadedCount += 1;
+        } else if (!res.ok) {
+          showToast({
+            variant: 'error',
+            title: 'Error al subir evidencia',
+            description: res.error.message,
+          });
+        }
+      }
+
+      if (uploadedUrls.length > 0) {
+        setForm((prev) => ({
+          ...prev,
+          evidencePhotos: [...prev.evidencePhotos, ...uploadedUrls].slice(0, 20),
+        }));
+        showToast({
+          variant: 'success',
+          title: `${uploadedCount} archivo${uploadedCount === 1 ? '' : 's'} adjuntado${uploadedCount === 1 ? '' : 's'}`,
+        });
+      }
+    } catch (err) {
+      showToast({
+        variant: 'error',
+        title: 'Error al procesar archivo',
+        description: err instanceof Error ? err.message : 'Intenta nuevamente.',
+      });
+    } finally {
+      setUploadingEvidence(false);
+    }
+  }
+
+  function handleRemoveEvidence(index: number) {
+    setForm((prev) => ({
+      ...prev,
+      evidencePhotos: prev.evidencePhotos.filter((_, i) => i !== index),
+    }));
+  }
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setFormError(null);
 
     if (!form.customerId) {
       setFormError('Debes seleccionar un cliente.');
+      advanceToSection('general');
+      return;
+    }
+
+    if (form.evidencePhotos.length === 0) {
+      setFormError(
+        'Debes tomar o adjuntar al menos una foto o video de evidencia antes de guardar el acta.',
+      );
+      advanceToSection('evidence');
       return;
     }
 
@@ -623,6 +973,7 @@ export function InstallationEditorPage() {
         opticalPowerDbm: form.opticalPowerDbm.trim() || null,
         vlanOrPppoe: form.vlanOrPppoe.trim() || null,
         materials: form.materials,
+        evidencePhotos: form.evidencePhotos,
         checklist: form.checklist,
         customerSignature: form.customerSignature || null,
         technicianSignature: form.technicianSignature || null,
@@ -706,21 +1057,51 @@ export function InstallationEditorPage() {
               Completa los datos del cliente, ubicación, OLT, equipos, materiales y firmas de conformidad.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => navigate(backPath)}
-            title="Volver a actas"
-            aria-label="Volver a actas"
-            className="h-10 px-3.5 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:border-[var(--border-strong)] transition-all active:scale-95 shrink-0"
-            style={{
-              borderColor: 'var(--border-subtle)',
-              backgroundColor: 'var(--bg-surface)',
-              boxShadow: 'var(--md3-elevation-1)',
-            }}
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span className="hidden sm:inline">Volver</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                if (expandAllSections) {
+                  setExpandAllSections(false);
+                  setOpenSection('general');
+                } else {
+                  setExpandAllSections(true);
+                }
+              }}
+              title={expandAllSections ? 'Modo paso a paso' : 'Expandir todas las secciones'}
+              aria-expanded={expandAllSections}
+              className="h-10 px-3 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:border-[var(--border-strong)] transition-all active:scale-95"
+              style={{
+                borderColor: 'var(--border-subtle)',
+                backgroundColor: 'var(--bg-surface)',
+                boxShadow: 'var(--md3-elevation-1)',
+              }}
+            >
+              {expandAllSections ? (
+                <ChevronsDownUp className="w-4 h-4" />
+              ) : (
+                <ChevronsUpDown className="w-4 h-4" />
+              )}
+              <span className="hidden md:inline">
+                {expandAllSections ? 'Paso a paso' : 'Expandir todo'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate(backPath)}
+              title="Volver a actas"
+              aria-label="Volver a actas"
+              className="h-10 px-3.5 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:border-[var(--border-strong)] transition-all active:scale-95 shrink-0"
+              style={{
+                borderColor: 'var(--border-subtle)',
+                backgroundColor: 'var(--bg-surface)',
+                boxShadow: 'var(--md3-elevation-1)',
+              }}
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span className="hidden sm:inline">Volver</span>
+            </button>
+          </div>
         </div>
 
         {hasRestoredDraft && !isEditing && (
@@ -756,22 +1137,24 @@ export function InstallationEditorPage() {
           </div>
         )}
 
-        {/* Section 1: General (MD3) */}
-        <section
-          className="rounded-[28px] border p-5 sm:p-6 space-y-4"
-          style={{
-            borderColor: 'var(--border-subtle)',
-            backgroundColor: 'var(--bg-surface)',
-            boxShadow: 'var(--shadow-sm)',
-          }}
+        {/* Section 1: General (MD3 Collapsible) */}
+        <ActaCollapsibleCard
+          id="general"
+          step={1}
+          title="Datos generales"
+          icon={<User className="w-3.5 h-3.5" />}
+          required
+          completed={Boolean(form.customerId)}
+          summary={
+            selectedCustomer
+              ? `${selectedCustomer.fullName}${form.technicianName ? ` · Técnico: ${form.technicianName}` : ''}`
+              : 'Selecciona cliente, servicio y técnico'
+          }
+          isOpen={isSectionOpen('general')}
+          onToggle={() => handleToggleSection('general')}
+          nextLabel="Ubicación y datos técnicos"
+          onNext={() => advanceToSection('location')}
         >
-          <div
-            className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            <User className="w-3.5 h-3.5" />
-            <span>Datos generales</span>
-          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div className="space-y-1">
@@ -897,27 +1280,26 @@ export function InstallationEditorPage() {
               onChange={(v) => setForm((p) => ({ ...p, technicianName: v }))}
             />
           </div>
-        </section>
+        </ActaCollapsibleCard>
 
-        {/* Section 2: Location & Technical (MD3 with Map Picker & OLT Search) */}
-        <section
-          className="rounded-[28px] border p-5 sm:p-6 space-y-4"
-          style={{
-            borderColor: 'var(--border-subtle)',
-            backgroundColor: 'var(--bg-surface)',
-            boxShadow: 'var(--shadow-sm)',
-          }}
+        {/* Section 2: Location & Technical (MD3 Collapsible) */}
+        <ActaCollapsibleCard
+          id="location"
+          step={2}
+          title="Ubicación y datos técnicos"
+          icon={<Router className="w-3.5 h-3.5" />}
+          accentHeader
+          completed={Boolean(form.address || form.routerSerial || form.opticalPowerDbm)}
+          summary={
+            [form.address, form.routerModel, form.routerSerial].filter(Boolean).join(' · ') ||
+            'Dirección, GPS, ONU / router y potencia óptica'
+          }
+          isOpen={isSectionOpen('location')}
+          onToggle={() => handleToggleSection('location')}
+          nextLabel="Materiales utilizados"
+          onNext={() => advanceToSection('materials')}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div
-              className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide"
-              style={{ color: 'var(--brand-accent)' }}
-            >
-              <Router className="w-3.5 h-3.5" />
-              <span>Ubicación y datos técnicos</span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setMapPickerOpen(true)}
@@ -949,7 +1331,6 @@ export function InstallationEditorPage() {
                 <span>Buscar en OLT</span>
               </button>
             </div>
-          </div>
 
           {oltOpen && (
             <div
@@ -1070,24 +1451,27 @@ export function InstallationEditorPage() {
               />
             </div>
           </div>
-        </section>
+        </ActaCollapsibleCard>
 
-        {/* Section 3A: Materiales utilizados (wider Material, compact Cantidad, camera scanner) */}
-        <section
-          className="rounded-3xl border p-5 sm:p-6 space-y-4"
-          style={{
-            borderColor: 'var(--border-subtle)',
-            backgroundColor: 'var(--bg-surface)',
-          }}
+        {/* Section 3A: Materiales utilizados (Collapsible) */}
+        <ActaCollapsibleCard
+          id="materials"
+          step={3}
+          title="Materiales utilizados"
+          icon={<Package className="w-3.5 h-3.5" />}
+          completed={form.materials.some((m) => m.unit !== 'equipo')}
+          summary={(() => {
+            const count = form.materials.filter((m) => m.unit !== 'equipo').length;
+            return count > 0
+              ? `${count} material${count === 1 ? '' : 'es'} registrado${count === 1 ? '' : 's'}`
+              : 'Cable drop, conectores, tensores, etc.';
+          })()}
+          isOpen={isSectionOpen('materials')}
+          onToggle={() => handleToggleSection('materials')}
+          nextLabel="Equipos utilizados"
+          onNext={() => advanceToSection('equipment')}
         >
-          <div className="flex items-center justify-between gap-2">
-            <div
-              className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide"
-              style={{ color: 'var(--text-muted)' }}
-            >
-              <Package className="w-3.5 h-3.5" />
-              <span>Materiales utilizados</span>
-            </div>
+          <div className="flex items-center justify-end gap-2">
             <button
               type="button"
               onClick={() => {
@@ -1254,24 +1638,27 @@ export function InstallationEditorPage() {
               </div>
             );
           })()}
-        </section>
+        </ActaCollapsibleCard>
 
-        {/* Section 3B: Equipos utilizados (wider Equipo, compact Cantidad, camera scanner) */}
-        <section
-          className="rounded-3xl border p-5 sm:p-6 space-y-4"
-          style={{
-            borderColor: 'var(--border-subtle)',
-            backgroundColor: 'var(--bg-surface)',
-          }}
+        {/* Section 3B: Equipos utilizados (Collapsible) */}
+        <ActaCollapsibleCard
+          id="equipment"
+          step={4}
+          title="Equipos utilizados"
+          icon={<Router className="w-3.5 h-3.5" />}
+          completed={form.materials.some((m) => m.unit === 'equipo')}
+          summary={(() => {
+            const count = form.materials.filter((m) => m.unit === 'equipo').length;
+            return count > 0
+              ? `${count} equipo${count === 1 ? '' : 's'} registrado${count === 1 ? '' : 's'}`
+              : 'ONT, Router Wi-Fi, Mesh, etc.';
+          })()}
+          isOpen={isSectionOpen('equipment')}
+          onToggle={() => handleToggleSection('equipment')}
+          nextLabel="Lista de verificación técnica"
+          onNext={() => advanceToSection('checklist')}
         >
-          <div className="flex items-center justify-between gap-2">
-            <div
-              className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide"
-              style={{ color: 'var(--text-muted)' }}
-            >
-              <Router className="w-3.5 h-3.5" />
-              <span>Equipos utilizados</span>
-            </div>
+          <div className="flex items-center justify-end gap-2">
             <button
               type="button"
               onClick={() => {
@@ -1495,24 +1882,24 @@ export function InstallationEditorPage() {
               </div>
             );
           })()}
-        </section>
+        </ActaCollapsibleCard>
 
-        {/* Section 4: Checklist */}
-        <section
-          className="rounded-3xl border p-5 sm:p-6 space-y-4"
-          style={{
-            borderColor: 'var(--border-subtle)',
-            backgroundColor: 'var(--bg-surface)',
-          }}
+        {/* Section 5: Checklist (Collapsible) */}
+        <ActaCollapsibleCard
+          id="checklist"
+          step={5}
+          title="Lista de verificación técnica"
+          icon={<ClipboardCheck className="w-3.5 h-3.5" />}
+          completed={Object.values(form.checklist).some(Boolean)}
+          summary={(() => {
+            const done = Object.values(form.checklist).filter(Boolean).length;
+            return `${done} de ${CHECKLIST_LABELS.length} verificaciones marcadas`;
+          })()}
+          isOpen={isSectionOpen('checklist')}
+          onToggle={() => handleToggleSection('checklist')}
+          nextLabel="Evidencias fotográficas y videos"
+          onNext={() => advanceToSection('evidence')}
         >
-          <div
-            className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            <ClipboardCheck className="w-3.5 h-3.5" />
-            <span>Lista de verificación técnica</span>
-          </div>
-
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {CHECKLIST_LABELS.map((item) => (
               <label
@@ -1542,23 +1929,241 @@ export function InstallationEditorPage() {
               </label>
             ))}
           </div>
-        </section>
+        </ActaCollapsibleCard>
 
-        {/* Section 5: Signatures & Observations */}
-        <section
-          className="rounded-3xl border p-5 sm:p-6 space-y-4"
-          style={{
-            borderColor: 'var(--border-subtle)',
-            backgroundColor: 'var(--bg-surface)',
-          }}
+        {/* Section 6: Evidencias fotográficas y videos (OBLIGATORIO) */}
+        <ActaCollapsibleCard
+          id="evidence"
+          step={6}
+          title="Evidencias fotográficas y videos"
+          icon={<Camera className="w-3.5 h-3.5" />}
+          required
+          accentHeader
+          completed={form.evidencePhotos.length > 0}
+          summary={
+            form.evidencePhotos.length > 0
+              ? `${form.evidencePhotos.length} archivo${form.evidencePhotos.length === 1 ? '' : 's'} adjuntado${form.evidencePhotos.length === 1 ? '' : 's'}`
+              : 'Obligatorio: toma fotos y/o videos de la instalación'
+          }
+          isOpen={isSectionOpen('evidence')}
+          onToggle={() => handleToggleSection('evidence')}
+          nextLabel="Conformidad y firmas digitales"
+          onNext={() => advanceToSection('signatures')}
         >
-          <div
-            className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            <FileSignature className="w-3.5 h-3.5" />
-            <span>Conformidad y firmas digitales</span>
+          <div className="space-y-3.5">
+            <div
+              className="rounded-2xl border p-3.5 flex items-start gap-2.5 text-xs"
+              style={{
+                borderColor:
+                  form.evidencePhotos.length > 0
+                    ? 'color-mix(in srgb, #10b981 35%, transparent)'
+                    : 'color-mix(in srgb, var(--brand-danger) 35%, transparent)',
+                backgroundColor:
+                  form.evidencePhotos.length > 0
+                    ? 'color-mix(in srgb, #10b981 8%, transparent)'
+                    : 'var(--md3-danger-container)',
+                color: form.evidencePhotos.length > 0 ? '#059669' : 'var(--brand-danger)',
+              }}
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold">
+                  {form.evidencePhotos.length > 0
+                    ? `${form.evidencePhotos.length} de 20 evidencias registradas.`
+                    : 'Evidencia obligatoria requerida.'}
+                </p>
+                <p className="opacity-90 mt-0.5">
+                  Adjunta fotos y/o videos del router/ONT instalado, cableado, potencia óptica o fachada (máx. 20 archivos, 25 MB c/u).
+                </p>
+              </div>
+            </div>
+
+            {/* Hidden file inputs for Camera Photo, Camera Video, and Multi-File Gallery */}
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                void handleEvidenceFilesSelected(e.target.files);
+                e.target.value = '';
+              }}
+            />
+            <input
+              ref={videoInputRef}
+              type="file"
+              accept="video/*"
+              capture="environment"
+              className="hidden"
+              onChange={(e) => {
+                void handleEvidenceFilesSelected(e.target.files);
+                e.target.value = '';
+              }}
+            />
+            <input
+              ref={galleryInputRef}
+              type="file"
+              accept="image/*,video/*"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                void handleEvidenceFilesSelected(e.target.files);
+                e.target.value = '';
+              }}
+            />
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <button
+                type="button"
+                disabled={uploadingEvidence || form.evidencePhotos.length >= 20}
+                onClick={() => photoInputRef.current?.click()}
+                className="h-12 px-4 rounded-2xl border text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-95 disabled:opacity-50"
+                style={{
+                  borderColor: 'color-mix(in srgb, var(--brand-accent) 40%, transparent)',
+                  backgroundColor: 'var(--md3-accent-container)',
+                  color: 'var(--brand-accent)',
+                }}
+              >
+                {uploadingEvidence ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Camera className="w-4 h-4" />
+                )}
+                <span>Tomar foto</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={uploadingEvidence || form.evidencePhotos.length >= 20}
+                onClick={() => videoInputRef.current?.click()}
+                className="h-12 px-4 rounded-2xl border text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-95 disabled:opacity-50"
+                style={{
+                  borderColor: 'color-mix(in srgb, #7c3aed 40%, transparent)',
+                  backgroundColor: 'color-mix(in srgb, #7c3aed 12%, transparent)',
+                  color: '#7c3aed',
+                }}
+              >
+                {uploadingEvidence ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Video className="w-4 h-4" />
+                )}
+                <span>Grabar video</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={uploadingEvidence || form.evidencePhotos.length >= 20}
+                onClick={() => galleryInputRef.current?.click()}
+                className="h-12 px-4 rounded-2xl border text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-95 disabled:opacity-50 hover:border-[var(--border-strong)]"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  backgroundColor: 'var(--bg-canvas)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                {uploadingEvidence ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Upload className="w-4 h-4" />
+                )}
+                <span>Galería (múltiples)</span>
+              </button>
+            </div>
+
+            {uploadingEvidence && (
+              <div
+                className="flex items-center gap-2 text-xs px-3 py-2 rounded-xl"
+                style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+              >
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                <span>Subiendo fotos / videos...</span>
+              </div>
+            )}
+
+            {form.evidencePhotos.length > 0 ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                {form.evidencePhotos.map((url, idx) => {
+                  const isVid = isVideoEvidenceUrl(url);
+                  return (
+                    <div
+                      key={`${url}-${idx}`}
+                      className="relative group rounded-2xl border overflow-hidden aspect-square bg-black/5"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      {isVid ? (
+                        <video
+                          src={url}
+                          controls
+                          playsInline
+                          preload="metadata"
+                          className="w-full h-full object-cover bg-black"
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setEvidencePreviewUrl(url)}
+                          className="w-full h-full block cursor-pointer"
+                          title="Ver foto completa"
+                        >
+                          <img
+                            src={url}
+                            alt={`Evidencia ${idx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                        </button>
+                      )}
+                      <span className="absolute left-2 top-2 px-2 py-0.5 rounded-full text-[10px] font-bold bg-black/65 text-white pointer-events-none">
+                        {isVid ? 'Video' : `Foto ${idx + 1}`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveEvidence(idx)}
+                        aria-label={`Eliminar evidencia ${idx + 1}`}
+                        className="absolute right-2 top-2 w-7 h-7 rounded-full bg-black/70 text-white inline-flex items-center justify-center cursor-pointer hover:bg-red-600 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div
+                className="rounded-2xl border border-dashed p-6 text-center space-y-1.5"
+                style={{ borderColor: 'var(--border-strong)', color: 'var(--text-muted)' }}
+              >
+                <ImagePlus className="w-7 h-7 mx-auto opacity-50" />
+                <p className="text-xs font-medium">Aún no hay fotos ni videos cargados</p>
+                <p className="text-[11px] opacity-80">
+                  Usa los botones superiores para capturar con la cámara o elegir varios archivos de tu galería.
+                </p>
+              </div>
+            )}
           </div>
+        </ActaCollapsibleCard>
+
+        {/* Section 7: Signatures & Observations (Collapsible) */}
+        <ActaCollapsibleCard
+          id="signatures"
+          step={7}
+          title="Conformidad y firmas digitales"
+          icon={<FileSignature className="w-3.5 h-3.5" />}
+          completed={Boolean(form.customerSignature || form.technicianSignature)}
+          summary={
+            form.customerSignature && form.technicianSignature
+              ? 'Ambas firmas registradas'
+              : form.customerSignature
+                ? 'Firma del cliente registrada'
+                : form.technicianSignature
+                  ? 'Firma del técnico registrada'
+                  : 'Firmas digitales y observaciones finales'
+          }
+          isOpen={isSectionOpen('signatures')}
+          onToggle={() => handleToggleSection('signatures')}
+        >
 
           <div className="space-y-3">
             {signerCandidates.length > 0 && (
@@ -1680,7 +2285,31 @@ export function InstallationEditorPage() {
               }}
             />
           </div>
-        </section>
+        </ActaCollapsibleCard>
+
+        {evidencePreviewUrl &&
+          createPortal(
+            <div
+              className="fixed inset-0 z-[1550] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+              onClick={() => setEvidencePreviewUrl(null)}
+            >
+              <button
+                type="button"
+                onClick={() => setEvidencePreviewUrl(null)}
+                aria-label="Cerrar vista previa"
+                className="fixed top-4 right-4 w-10 h-10 rounded-full bg-white/15 text-white inline-flex items-center justify-center cursor-pointer hover:bg-white/25"
+              >
+                <X className="w-5 h-5" />
+              </button>
+              <img
+                src={evidencePreviewUrl}
+                alt="Evidencia"
+                className="max-w-full max-h-[88dvh] rounded-2xl object-contain shadow-2xl"
+                onClick={(e) => e.stopPropagation()}
+              />
+            </div>,
+            document.body,
+          )}
 
         {/* Bottom action bar */}
         <div className="flex items-center justify-end gap-2.5 pt-2">

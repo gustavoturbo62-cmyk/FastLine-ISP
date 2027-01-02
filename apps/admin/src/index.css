@@ -72,6 +72,8 @@ body {
   -moz-osx-font-smoothing: grayscale;
   margin: 0;
   text-rendering: optimizeLegibility;
+  overscroll-behavior: none;
+  overscroll-behavior-y: none;
 }
 
 button,
@@ -866,3 +868,62 @@ select.ui-select {
 .md3-field-app button:active {
   transform: scale(0.975);
 }
+
+/* =====================================================================
+   Global Print Rules (Contract, Receipts & Acta de Instalación)
+   Preserve multi-column layouts, logos, and brand colors on A4 printouts.
+   ===================================================================== */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+
+  *,
+  *::before,
+  *::after {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    color-adjust: exact !important;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #18181b !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .print-keep-2col {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .print-keep-3col {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+
+  .print-keep-row {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: flex-start !important;
+    justify-content: space-between !important;
+  }
+
+  .print-keep-right {
+    text-align: right !important;
+  }
+
+  .print-page-break {
+    break-before: page !important;
+    page-break-before: always !important;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+}
+

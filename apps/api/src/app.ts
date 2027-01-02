@@ -66,7 +66,7 @@ export function createApp() {
   app.use(cookieParser());
   app.use(
     express.json({
-      limit: '15mb',
+      limit: '35mb',
       verify: (req, _res, buf) => {
         if (req.url && req.url.includes('/webhooks/')) {
           (req as express.Request & { rawBody?: string }).rawBody = buf.toString('utf8');
