@@ -736,21 +736,87 @@ export function GlobalDataTable<T extends { id: string }>({
         )}
       </div>
 
-      {/* Mobile / Tablet responsive collapsible cards with clear visual hierarchy */}
-      <div className="md:hidden px-3.5 pb-3 space-y-2.5">
+      {/* Mobile / Tablet Material Design 3 Expressive responsive cards */}
+      <div className="md:hidden px-3.5 pb-3.5 space-y-3">
+        {!loading && paged.length > 0 && (() => {
+          const anyExpanded = paged.some((r) => Boolean(expandedIds[r.id]));
+          return (
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              {selectable ? (
+                <button
+                  type="button"
+                  onClick={toggleAllPage}
+                  className="h-9 px-3 rounded-full border text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-all active:scale-95"
+                  style={{
+                    borderColor: allPageSelected ? 'var(--brand-accent)' : 'var(--border-subtle)',
+                    backgroundColor: allPageSelected
+                      ? 'var(--md3-accent-container)'
+                      : 'var(--bg-surface)',
+                    color: allPageSelected ? 'var(--brand-accent)' : 'var(--text-primary)',
+                  }}
+                >
+                  <span
+                    className="w-4 h-4 rounded-md border inline-flex items-center justify-center shrink-0"
+                    style={{
+                      borderColor: allPageSelected ? 'var(--brand-accent)' : 'var(--border-strong)',
+                      backgroundColor: allPageSelected ? 'var(--brand-accent)' : 'transparent',
+                      color: '#FFFFFF',
+                    }}
+                  >
+                    {allPageSelected && <Check className="w-3 h-3" />}
+                  </span>
+                  <span>{allPageSelected ? 'Deseleccionar' : 'Seleccionar página'}</span>
+                </button>
+              ) : (
+                <span className="text-[11px] font-medium px-1" style={{ color: 'var(--text-muted)' }}>
+                  {paged.length} registro{paged.length === 1 ? '' : 's'}
+                </span>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (anyExpanded) {
+                    setExpandedIds({});
+                  } else {
+                    const next: Record<string, boolean> = {};
+                    for (const r of paged) next[r.id] = true;
+                    setExpandedIds(next);
+                  }
+                }}
+                className="h-9 px-3 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all active:scale-95"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  backgroundColor: 'var(--bg-surface)',
+                  color: 'var(--text-muted)',
+                }}
+              >
+                {anyExpanded ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+                <span>{anyExpanded ? 'Contraer' : 'Expandir todo'}</span>
+              </button>
+            </div>
+          );
+        })()}
+
         {loading ? (
-          <div className="space-y-2.5">
-            <div
-              className="h-20 rounded-2xl animate-pulse"
-              style={{ backgroundColor: 'var(--bg-subtle)' }}
-            />
-            <div
-              className="h-20 rounded-2xl animate-pulse"
-              style={{ backgroundColor: 'var(--bg-subtle)' }}
-            />
+          <div className="space-y-3">
+            {[1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className="h-28 rounded-[24px] animate-pulse"
+                style={{ backgroundColor: 'var(--bg-subtle)' }}
+              />
+            ))}
           </div>
         ) : paged.length === 0 ? (
-          <div className="py-10 px-4 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
+          <div
+            className="py-12 px-5 rounded-[24px] border border-dashed text-center text-sm"
+            style={{ borderColor: 'var(--border-strong)', color: 'var(--text-muted)' }}
+          >
             {emptyMessage}
           </div>
         ) : (
@@ -763,12 +829,12 @@ export function GlobalDataTable<T extends { id: string }>({
               /status|estado/i.test(`${c.key} ${c.label}`),
             );
             const collapsibleCols = detailCols.filter((c) => c !== statusCol);
+            const quickPreviewCols = collapsibleCols.slice(0, 2);
+            const bodyCols = collapsibleCols.slice(2);
             const hasCollapsible =
-              collapsibleCols.length > 0 || Boolean(actionsCol) || Boolean(renderExpandedRow);
+              bodyCols.length > 0 || Boolean(renderExpandedRow) || Boolean(actionsCol);
             const isOpen = Boolean(expandedIds[row.id]);
             const isSelected = Boolean(selectedIds[row.id]);
-            const previewMetaCol = !statusCol ? collapsibleCols[0] : undefined;
-            const bodyCols = previewMetaCol ? collapsibleCols.slice(1) : collapsibleCols;
 
             // Keep unused props referenced cleanly without lint warnings
             void mobileVisibleFields;
@@ -778,27 +844,30 @@ export function GlobalDataTable<T extends { id: string }>({
             return (
               <article
                 key={row.id}
-                className="rounded-2xl border transition-all overflow-hidden"
+                className="rounded-[24px] border transition-all overflow-hidden"
                 style={{
                   backgroundColor: isSelected
-                    ? 'color-mix(in srgb, var(--brand-accent) 8%, var(--bg-canvas))'
-                    : 'var(--bg-canvas)',
+                    ? 'color-mix(in srgb, var(--brand-accent) 7%, var(--bg-surface))'
+                    : 'var(--bg-surface)',
                   borderColor: isSelected
                     ? 'var(--brand-accent)'
                     : isOpen
-                      ? 'var(--border-strong)'
+                      ? 'color-mix(in srgb, var(--brand-accent) 40%, var(--border-subtle))'
                       : 'var(--border-subtle)',
-                  boxShadow: isOpen ? 'var(--md3-elevation-1)' : 'none',
+                  boxShadow: isOpen || isSelected ? 'var(--md3-elevation-2)' : 'var(--md3-elevation-1)',
                 }}
               >
-                <div className="flex items-center">
+                <div className="flex items-stretch">
                   {selectable && (
-                    <div className="pl-3 py-3 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => toggleSelectRow(row.id)}
-                        aria-label="Seleccionar fila"
-                        className="w-5 h-5 rounded-md border flex items-center justify-center cursor-pointer transition-colors"
+                    <button
+                      type="button"
+                      onClick={() => toggleSelectRow(row.id)}
+                      aria-label="Seleccionar fila"
+                      aria-pressed={isSelected}
+                      className="w-12 flex items-center justify-center shrink-0 cursor-pointer transition-colors hover:bg-[var(--bg-subtle)]/60"
+                    >
+                      <span
+                        className="w-5 h-5 rounded-md border-2 flex items-center justify-center transition-all"
                         style={{
                           borderColor: isSelected ? 'var(--brand-accent)' : 'var(--border-strong)',
                           backgroundColor: isSelected ? 'var(--brand-accent)' : 'transparent',
@@ -806,66 +875,82 @@ export function GlobalDataTable<T extends { id: string }>({
                         }}
                       >
                         {isSelected && <Check className="w-3.5 h-3.5" />}
-                      </button>
-                    </div>
+                      </span>
+                    </button>
                   )}
+
                   <button
                     type="button"
                     onClick={() => hasCollapsible && toggleRowExpand(row.id)}
                     aria-expanded={isOpen}
-                    className="flex-1 min-w-0 px-3.5 py-3 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-[var(--bg-subtle)] transition-colors"
+                    className={`flex-1 min-w-0 ${selectable ? 'pr-4 pl-1' : 'px-4'} py-3.5 flex items-start justify-between gap-3 text-left cursor-pointer transition-colors hover:bg-[var(--bg-subtle)]/35`}
                   >
-                  <div className="min-w-0 flex-1 space-y-1">
-                    {primaryCol && (
-                      <>
-                        <div className="flex items-center justify-between gap-2">
-                          <span
-                            className="text-[10px] font-semibold uppercase tracking-wider leading-none truncate"
-                            style={{ color: 'var(--text-muted)' }}
-                          >
-                            {primaryCol.label}
-                          </span>
-                          {statusCol && (
-                            <span className="shrink-0 text-[11px]">
-                              {renderCell(row, statusCol)}
+                    <div className="min-w-0 flex-1 space-y-2">
+                      {primaryCol && (
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className="text-[10px] font-bold uppercase tracking-wider leading-none truncate"
+                              style={{ color: 'var(--text-muted)' }}
+                            >
+                              {primaryCol.label}
                             </span>
-                          )}
+                            {statusCol && (
+                              <span className="shrink-0 text-[11px]">
+                                {renderCell(row, statusCol)}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[15px] font-semibold break-words leading-snug">
+                            {renderCell(row, primaryCol)}
+                          </div>
                         </div>
-                        <div className="text-sm font-semibold break-words leading-snug">
-                          {renderCell(row, primaryCol)}
-                        </div>
-                      </>
-                    )}
-                    {previewMetaCol && (
-                      <div
-                        className="text-[11px] truncate pt-0.5 flex items-center gap-1.5"
-                        style={{ color: 'var(--text-muted)' }}
-                      >
-                        <span className="uppercase tracking-wider text-[10px] opacity-80">
-                          {previewMetaCol.label}:
-                        </span>
-                        <span className="truncate font-medium" style={{ color: 'var(--text-primary)' }}>
-                          {renderCell(row, previewMetaCol)}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                  {hasCollapsible && (
-                    <span
-                      className="w-7 h-7 rounded-full border inline-flex items-center justify-center shrink-0 transition-colors"
-                      style={{
-                        borderColor: isOpen ? 'var(--brand-accent)' : 'var(--border-subtle)',
-                        backgroundColor: 'var(--bg-surface)',
-                        color: isOpen ? 'var(--brand-accent)' : 'var(--text-muted)',
-                      }}
-                    >
-                      {isOpen ? (
-                        <ChevronUp className="w-3.5 h-3.5" />
-                      ) : (
-                        <ChevronDown className="w-3.5 h-3.5" />
                       )}
-                    </span>
-                  )}
+
+                      {/* Quick-glance MD3 tonal summary chips (always visible without expanding) */}
+                      {quickPreviewCols.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                          {quickPreviewCols.map((col) => (
+                            <div
+                              key={col.key}
+                              className="max-w-full inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] min-w-0"
+                              style={{
+                                backgroundColor: 'var(--bg-subtle)',
+                                color: 'var(--text-primary)',
+                              }}
+                            >
+                              <span
+                                className="text-[10px] font-semibold uppercase tracking-wide shrink-0"
+                                style={{ color: 'var(--text-muted)' }}
+                              >
+                                {col.label}:
+                              </span>
+                              <span className="font-medium truncate">
+                                {renderCell(row, col)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {hasCollapsible && (
+                      <span
+                        className="w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 mt-0.5 transition-all"
+                        style={{
+                          backgroundColor: isOpen
+                            ? 'var(--md3-accent-container)'
+                            : 'var(--bg-subtle)',
+                          color: isOpen ? 'var(--brand-accent)' : 'var(--text-muted)',
+                        }}
+                      >
+                        <ChevronDown
+                          className={`w-4 h-4 transition-transform duration-200 ${
+                            isOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </span>
+                    )}
                   </button>
                 </div>
 
@@ -878,11 +963,15 @@ export function GlobalDataTable<T extends { id: string }>({
                     }}
                   >
                     {bodyCols.length > 0 && (
-                      <div className="px-3.5 py-3 grid grid-cols-2 gap-x-3 gap-y-2.5">
+                      <div className="p-3.5 grid grid-cols-2 gap-2.5">
                         {bodyCols.map((col) => (
-                          <div key={col.key} className="min-w-0">
+                          <div
+                            key={col.key}
+                            className="min-w-0 rounded-2xl px-3 py-2"
+                            style={{ backgroundColor: 'var(--bg-canvas)' }}
+                          >
                             <div
-                              className="text-[10px] font-semibold uppercase tracking-wider leading-tight mb-0.5"
+                              className="text-[10px] font-bold uppercase tracking-wider leading-tight mb-0.5 truncate"
                               style={{ color: 'var(--text-muted)' }}
                             >
                               {col.label}
@@ -897,7 +986,7 @@ export function GlobalDataTable<T extends { id: string }>({
 
                     {renderExpandedRow && (
                       <div
-                        className="px-3.5 pb-3 pt-1 border-t"
+                        className="px-3.5 py-3 border-t"
                         style={{
                           borderColor: 'var(--border-subtle)',
                           backgroundColor: 'var(--bg-canvas)',
@@ -909,10 +998,10 @@ export function GlobalDataTable<T extends { id: string }>({
 
                     {actionsCol && (
                       <div
-                        className="px-3.5 py-2.5 border-t flex items-center justify-end gap-2"
+                        className="px-3.5 py-2.5 border-t flex flex-wrap items-center justify-end gap-2"
                         style={{
                           borderColor: 'var(--border-subtle)',
-                          backgroundColor: 'var(--bg-canvas)',
+                          backgroundColor: 'color-mix(in srgb, var(--bg-subtle) 55%, var(--bg-surface))',
                         }}
                       >
                         {renderCell(row, actionsCol)}
@@ -929,7 +1018,7 @@ export function GlobalDataTable<T extends { id: string }>({
       {/* Summary Footer (e.g. totals, active counts) */}
       {summaryFooter && !loading && filtered.length > 0 && (
         <div
-          className="px-5 py-2.5 border-t text-xs flex flex-wrap items-center justify-between gap-2"
+          className="px-4 sm:px-5 py-2.5 border-t text-xs flex flex-wrap items-center justify-between gap-2"
           style={{
             borderColor: 'var(--border-subtle)',
             backgroundColor: 'var(--bg-canvas)',
@@ -943,7 +1032,7 @@ export function GlobalDataTable<T extends { id: string }>({
       {/* Floating Bulk Actions Pill Bar */}
       {selectable && selectedRows.length > 0 && renderBulkActions && (
         <div
-          className="px-4 py-2.5 border-t flex flex-wrap items-center justify-between gap-2.5"
+          className="px-4 py-3 border-t flex flex-wrap items-center justify-between gap-2.5"
           style={{
             borderColor: 'color-mix(in srgb, var(--brand-accent) 28%, var(--border-subtle))',
             backgroundColor: 'var(--md3-accent-container)',
@@ -954,7 +1043,7 @@ export function GlobalDataTable<T extends { id: string }>({
             <button
               type="button"
               onClick={clearSelection}
-              className="w-5 h-5 rounded-full inline-flex items-center justify-center hover:bg-black/10 cursor-pointer"
+              className="w-7 h-7 rounded-full inline-flex items-center justify-center hover:bg-black/10 cursor-pointer"
               title="Limpiar selección"
             >
               <X className="w-3.5 h-3.5" />
@@ -968,11 +1057,11 @@ export function GlobalDataTable<T extends { id: string }>({
 
       {/* Modern Numbered Pagination Footer */}
       <div
-        className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-t text-xs"
+        className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-t text-xs"
         style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
       >
         <div className="flex items-center gap-3">
-          <span className="tabular-nums">
+          <span className="tabular-nums font-medium">
             {filtered.length === 0
               ? 'Mostrando 0 de 0'
               : `Mostrando ${rangeStart}–${rangeEnd} de ${filtered.length}`}
@@ -985,7 +1074,7 @@ export function GlobalDataTable<T extends { id: string }>({
                 setPage(1);
               }}
               aria-label="Filas por página"
-              className="ui-select h-7 px-2 text-[11px] rounded-lg border cursor-pointer"
+              className="ui-select h-8 px-2.5 text-[11px] rounded-full border cursor-pointer"
               style={{
                 borderColor: 'var(--border-subtle)',
                 backgroundColor: 'var(--bg-canvas)',
@@ -1006,7 +1095,7 @@ export function GlobalDataTable<T extends { id: string }>({
             type="button"
             disabled={safePage <= 1}
             onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="h-8 w-8 inline-flex items-center justify-center rounded-xl disabled:opacity-35 cursor-pointer hover:bg-[var(--bg-subtle)] transition-colors"
+            className="h-9 w-9 inline-flex items-center justify-center rounded-full disabled:opacity-35 cursor-pointer hover:bg-[var(--bg-subtle)] transition-colors"
             aria-label="Página anterior"
           >
             <ChevronLeft className="w-4 h-4" />
