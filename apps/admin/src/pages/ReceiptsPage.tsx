@@ -32,7 +32,7 @@ interface ReceiptRow {
   status: ReceiptStatus;
   totalCents: number;
   currency: string;
-  publicToken: string;
+  shareToken: string;
   customer: {
     id: string;
     fullName: string;
@@ -146,7 +146,7 @@ export function ReceiptsPage() {
             : 'Ilimitado',
         amountLabel: formatMoney(r.totalCents, r.currency),
         dueDateLabel: new Date(r.dueDate).toLocaleDateString('es-PE'),
-        receiptUrl: `${window.location.origin}/admin/recibos/${r.publicToken}`,
+        receiptUrl: `${window.location.origin}/admin/recibos/${r.shareToken}`,
       })),
     [rows],
   );
@@ -165,14 +165,14 @@ export function ReceiptsPage() {
   }
 
   function handleCopyUrl(row: ReceiptRow) {
-    const url = `${window.location.origin}/admin/recibos/${row.publicToken}`;
+    const url = `${window.location.origin}/admin/recibos/${row.shareToken}`;
     void navigator.clipboard.writeText(url).then(() => {
       showToast({ variant: 'success', title: 'Enlace del recibo copiado' });
     });
   }
 
   function handleOpenWhatsapp(row: ReceiptRow) {
-    const url = `${window.location.origin}/admin/recibos/${row.publicToken}`;
+    const url = `${window.location.origin}/admin/recibos/${row.shareToken}`;
     const phone = (row.customer.phone || '').replace(/\D+/g, '');
     const msg = `Hola ${row.customer.fullName}, te compartimos tu recibo ${row.code} por ${formatMoney(row.totalCents, row.currency)} (vence el ${new Date(row.dueDate).toLocaleDateString('es-PE')}): ${url}`;
     window.open(
@@ -273,7 +273,7 @@ export function ReceiptsPage() {
       render: (r) => (
         <div className="inline-flex items-center gap-1">
           <a
-            href={`/admin/recibos/${r.publicToken}`}
+            href={`/admin/recibos/${r.shareToken}`}
             target="_blank"
             rel="noreferrer"
             title="Abrir recibo público"
