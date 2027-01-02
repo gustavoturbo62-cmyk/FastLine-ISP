@@ -17,6 +17,7 @@ import {
 import { apiFetch } from '../lib/api.js';
 import { useAuth } from '../providers/AuthProvider.js';
 import { useToast } from '../providers/GlobalToastProvider.js';
+import { NumericInput } from './GlobalNumberField.js';
 
 interface BackpackAlert {
   severity: 'danger' | 'warning';
@@ -596,12 +597,11 @@ export function TechnicianBackpackView() {
                   <label className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
                     Cantidad ({actionModal.item.unit || 'und'})
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={1}
-                    max={actionModal.mode === 'return_request' ? actionModal.item.quantity : undefined}
+                    max={actionModal.mode === 'return_request' ? actionModal.item.quantity : 99999}
                     value={actionQty}
-                    onChange={(e) => setActionQty(Math.max(1, Number(e.target.value) || 1))}
+                    onChange={setActionQty}
                     className="w-full h-11 px-4 rounded-2xl border text-sm font-semibold tabular-nums outline-none focus:border-[var(--brand-accent)]"
                     style={{
                       backgroundColor: 'var(--bg-canvas)',

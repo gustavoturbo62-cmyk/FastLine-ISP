@@ -23,6 +23,7 @@ import {
 import { apiFetch } from '../../lib/api.js';
 import { useToast } from '../../providers/GlobalToastProvider.js';
 import { GlobalContentModal } from '../GlobalContentModal.js';
+import { NumericInput } from '../GlobalNumberField.js';
 import { Md3Switch } from '../Md3Switch.js';
 import type { InventoryCategoryItem } from './InventoryCategoriesDrawer.js';
 
@@ -630,13 +631,13 @@ export function InventoryProductModal({ open, product, categories, onClose, onSa
               <label htmlFor="inv-prod-cost" className="block text-xs font-semibold mb-1.5">
                 Costo Base ({currencySymbol}) <span className="text-red-500">*</span>
               </label>
-              <input
+              <NumericInput
                 id="inv-prod-cost"
-                type="number"
-                step="0.01"
+                step={0.01}
                 min={0}
+                fallbackValue={0}
                 value={purchasePrice}
-                onChange={(e) => setPurchasePrice(Number(e.target.value) || 0)}
+                onChange={setPurchasePrice}
                 className="w-full h-10 px-3.5 rounded-xl border text-xs tabular-nums outline-none"
                 style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
               />
@@ -646,13 +647,13 @@ export function InventoryProductModal({ open, product, categories, onClose, onSa
               <label htmlFor="inv-prod-price" className="block text-xs font-semibold mb-1.5">
                 Precio Venta ({currencySymbol})
               </label>
-              <input
+              <NumericInput
                 id="inv-prod-price"
-                type="number"
-                step="0.01"
+                step={0.01}
                 min={0}
+                fallbackValue={0}
                 value={salePrice}
-                onChange={(e) => setSalePrice(Number(e.target.value) || 0)}
+                onChange={setSalePrice}
                 className="w-full h-10 px-3.5 rounded-xl border text-xs tabular-nums outline-none"
                 style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
               />
@@ -665,13 +666,13 @@ export function InventoryProductModal({ open, product, categories, onClose, onSa
               <label htmlFor="inv-prod-stock" className="block text-xs font-semibold mb-1.5">
                 Stock Inicial <span className="text-red-500">*</span>
               </label>
-              <input
+              <NumericInput
                 id="inv-prod-stock"
-                type="number"
-                step={productType === 'BULK' ? '0.01' : '1'}
+                step={productType === 'BULK' ? 0.01 : 1}
                 min={0}
+                fallbackValue={0}
                 value={stock}
-                onChange={(e) => setStock(Number(e.target.value) || 0)}
+                onChange={setStock}
                 className="w-full h-10 px-3.5 rounded-xl border text-xs tabular-nums outline-none"
                 style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
               />
@@ -681,13 +682,13 @@ export function InventoryProductModal({ open, product, categories, onClose, onSa
               <label htmlFor="inv-prod-min" className="block text-xs font-semibold mb-1.5">
                 Stock Mínimo <span className="text-red-500">*</span>
               </label>
-              <input
+              <NumericInput
                 id="inv-prod-min"
-                type="number"
-                step="1"
+                step={1}
                 min={0}
+                fallbackValue={0}
                 value={minStock}
-                onChange={(e) => setMinStock(Number(e.target.value) || 0)}
+                onChange={setMinStock}
                 className="w-full h-10 px-3.5 rounded-xl border text-xs tabular-nums outline-none"
                 style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
               />
@@ -697,13 +698,13 @@ export function InventoryProductModal({ open, product, categories, onClose, onSa
               <label htmlFor="inv-prod-crit" className="block text-xs font-semibold mb-1.5">
                 Stock Crítico <span className="text-red-500">*</span>
               </label>
-              <input
+              <NumericInput
                 id="inv-prod-crit"
-                type="number"
-                step="1"
+                step={1}
                 min={0}
+                fallbackValue={0}
                 value={criticalStock}
-                onChange={(e) => setCriticalStock(Number(e.target.value) || 0)}
+                onChange={setCriticalStock}
                 className="w-full h-10 px-3.5 rounded-xl border text-xs tabular-nums outline-none"
                 style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
               />
@@ -784,11 +785,11 @@ export function InventoryProductModal({ open, product, categories, onClose, onSa
                 {(expiryMode === 'lifespan' || expiryMode === 'both') && (
                   <div>
                     <label className="block text-[11px] font-medium mb-1">Duración (meses)</label>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={1}
+                      fallbackValue={1}
                       value={lifespanValue}
-                      onChange={(e) => setLifespanValue(Number(e.target.value) || 1)}
+                      onChange={setLifespanValue}
                       className="w-full h-9 px-2.5 rounded-xl border text-xs"
                       style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
                     />
@@ -854,13 +855,13 @@ export function InventoryProductModal({ open, product, categories, onClose, onSa
                     className="h-8 px-2 rounded-lg border text-xs font-mono"
                     style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
                   />
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
+                    fallbackValue={0}
                     value={v.qty}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       setVariants((prev) =>
-                        prev.map((x, i) => (i === idx ? { ...x, qty: Number(e.target.value) || 0 } : x)),
+                        prev.map((x, i) => (i === idx ? { ...x, qty: val } : x)),
                       )
                     }
                     className="h-8 px-2 rounded-lg border text-xs text-center"

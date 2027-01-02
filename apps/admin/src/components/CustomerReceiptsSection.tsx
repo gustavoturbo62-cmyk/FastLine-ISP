@@ -15,6 +15,7 @@ import { apiFetch } from '../lib/api.js';
 import { useConfirm } from '../providers/ConfirmModalProvider.js';
 import { useToast } from '../providers/GlobalToastProvider.js';
 import { useSystemConfig } from '../providers/SystemConfigProvider.js';
+import { NumericInput } from './GlobalNumberField.js';
 import {
   ReceiptDocumentView,
   formatReceiptDate,
@@ -359,12 +360,12 @@ export function CustomerReceiptsSection({ customer }: { customer: CustomerItem }
                 <label className="text-[11px] font-semibold block" style={{ color: 'var(--text-muted)' }}>
                   IGV (%)
                 </label>
-                <input
-                  type="number"
+                <NumericInput
                   min={0}
                   max={30}
+                  fallbackValue={0}
                   value={igvRate}
-                  onChange={(e) => setIgvRate(Math.max(0, Math.min(30, Number(e.target.value) || 0)))}
+                  onChange={setIgvRate}
                   className="w-full h-10 px-3.5 rounded-2xl border text-xs font-mono font-semibold tabular-nums outline-none focus:border-[var(--brand-accent)]"
                   style={{
                     backgroundColor: 'var(--bg-surface)',
@@ -438,15 +439,13 @@ export function CustomerReceiptsSection({ customer }: { customer: CustomerItem }
                     <span className="text-[10.5px] shrink-0" style={{ color: 'var(--text-muted)' }}>
                       Cant.
                     </span>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={1}
+                      fallbackValue={1}
                       value={line.quantity}
-                      onChange={(e) =>
+                      onChange={(v) =>
                         setLines((prev) =>
-                          prev.map((row, i) =>
-                            i === idx ? { ...row, quantity: Math.max(1, Number(e.target.value) || 1) } : row,
-                          ),
+                          prev.map((row, i) => (i === idx ? { ...row, quantity: v } : row)),
                         )
                       }
                       className="w-full h-8 px-2.5 rounded-xl border text-xs font-mono text-center tabular-nums outline-none"

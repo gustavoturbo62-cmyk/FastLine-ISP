@@ -57,6 +57,7 @@ import {
   type TableGroupOption,
 } from '../components/GlobalDataTable.js';
 import { GlobalInputField } from '../components/GlobalInputField.js';
+import { NumericInput } from '../components/GlobalNumberField.js';
 import { GlobalOffCanvas } from '../components/GlobalOffCanvas.js';
 import { GlobalTabs, type GlobalTabItem } from '../components/GlobalTabs.js';
 import { CustomerDocumentsSection } from '../components/CustomerDocumentsSection.js';
@@ -2321,17 +2322,12 @@ export function CustomersPage() {
                     <label className="block text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
                       Día de emisión (1 – 28)
                     </label>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={1}
                       max={28}
+                      fallbackValue={1}
                       value={form.billingDay}
-                      onChange={(e) =>
-                        setForm((p) => ({
-                          ...p,
-                          billingDay: Math.min(28, Math.max(1, Number(e.target.value) || 1)),
-                        }))
-                      }
+                      onChange={(v) => setForm((p) => ({ ...p, billingDay: v }))}
                       className="w-full h-10 px-3 text-sm font-mono tabular-nums rounded-full border outline-none focus:border-[var(--brand-accent)]"
                       style={{
                         backgroundColor: 'var(--bg-surface)',
@@ -2344,17 +2340,12 @@ export function CustomersPage() {
                     <label className="block text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
                       Plazo vencimiento (días)
                     </label>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={1}
                       max={60}
+                      fallbackValue={15}
                       value={form.billingDueDays}
-                      onChange={(e) =>
-                        setForm((p) => ({
-                          ...p,
-                          billingDueDays: Math.min(60, Math.max(1, Number(e.target.value) || 15)),
-                        }))
-                      }
+                      onChange={(v) => setForm((p) => ({ ...p, billingDueDays: v }))}
                       className="w-full h-10 px-3 text-sm font-mono tabular-nums rounded-full border outline-none focus:border-[var(--brand-accent)]"
                       style={{
                         backgroundColor: 'var(--bg-surface)',

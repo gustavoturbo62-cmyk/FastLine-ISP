@@ -5,6 +5,7 @@ import { useAuth } from '../providers/AuthProvider.js';
 import { useSystemConfig } from '../providers/SystemConfigProvider.js';
 import { useToast } from '../providers/GlobalToastProvider.js';
 import { printElementById } from '../lib/printDocument.js';
+import { NumericInput } from './GlobalNumberField.js';
 import { ReceiptDocumentView, type ReceiptRecord } from './ReceiptDocumentView.js';
 
 interface ReceiptTemplateConfig {
@@ -256,40 +257,36 @@ export function ReceiptBuilderSection({ services }: { services: ServiceItem[] })
           <div className="grid grid-cols-3 gap-2.5">
             <div>
               <label className="block text-[11px] font-semibold mb-1">IGV (%)</label>
-              <input
-                type="number"
+              <NumericInput
                 min={0}
                 max={30}
+                fallbackValue={0}
                 value={config.igvRate}
-                onChange={(e) => setConfig((p) => ({ ...p, igvRate: Number(e.target.value) || 0 }))}
+                onChange={(v) => setConfig((p) => ({ ...p, igvRate: v }))}
                 className={inputClass}
                 style={inputStyle}
               />
             </div>
             <div>
               <label className="block text-[11px] font-semibold mb-1">Ciclo (días)</label>
-              <input
-                type="number"
+              <NumericInput
                 min={1}
                 max={365}
+                fallbackValue={30}
                 value={config.billingCycleDays}
-                onChange={(e) =>
-                  setConfig((p) => ({ ...p, billingCycleDays: Number(e.target.value) || 30 }))
-                }
+                onChange={(v) => setConfig((p) => ({ ...p, billingCycleDays: v }))}
                 className={inputClass}
                 style={inputStyle}
               />
             </div>
             <div>
               <label className="block text-[11px] font-semibold mb-1">Mín. (%)</label>
-              <input
-                type="number"
+              <NumericInput
                 min={10}
                 max={100}
+                fallbackValue={70}
                 value={config.guaranteedPercent}
-                onChange={(e) =>
-                  setConfig((p) => ({ ...p, guaranteedPercent: Number(e.target.value) || 70 }))
-                }
+                onChange={(v) => setConfig((p) => ({ ...p, guaranteedPercent: v }))}
                 className={inputClass}
                 style={inputStyle}
               />

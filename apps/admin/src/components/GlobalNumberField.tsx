@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useEffect, useId, useState, type InputHTMLAttributes } from 'react';
 import { ChevronDown, ChevronUp, Minus, Plus } from 'lucide-react';
 import type { NumberInputStyle } from '@fastline/shared';
 import { useSystemConfig } from '../providers/SystemConfigProvider.js';
@@ -13,6 +13,124 @@ interface GlobalNumberFieldProps {
   step?: number;
   unit?: string;
   styleOverride?: NumberInputStyle;
+}
+
+export interface NumericInputProps
+  extends Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type'> {
+  value: number;
+  onChange: (value: number) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+  fallbackValue?: number;
+}
+
+function clampNumber(next: number, min: number, max: number): number {
+  const rounded = Math.round(next * 1e6) / 1e6;
+  return Math.min(max, Math.max(min, rounded));
+}
+
+/**
+ * Mobile-friendly numeric input that allows clearing the field completely while typing,
+ * opens the native numeric/decimal keypad on Android/iOS, auto-selects on focus,
+ * and clamps/restores cleanly only on blur.
+ */
+export function NumericInput({
+  value,
+  onChange,
+  min = Number.NEGATIVE_INFINITY,
+  max = Number.POSITIVE_INFINITY,
+  step = 1,
+  fallbackValue,
+  onFocus,
+  onBlur,
+  ...rest
+}: NumericInputProps) {
+  const [draft, setDraft] = useState<string>(() => (Number.isFinite(value) ? String(value) : ''));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setDraft(Number.isFinite(value) ? String(value) : '');
+    }
+  }, [value, focused]);
+
+  const allowNegative = min < 0;
+  const allowDecimal = step < 1 || !Number.isInteger(step);
+
+  const handleChange = (raw: string) => {
+    const normalized = raw.replace(',', '.');
+    const pattern = allowDecimal
+      ? allowNegative
+        ? /^-?\d*\.?\d*$/
+        : /^\d*\.?\d*$/
+      : allowNegative
+        ? /^-?\d*$/
+        : /^\d*$/;
+    if (!pattern.test(normalized)) return;
+
+    setDraft(normalized);
+
+    if (
+      normalized === '' ||
+      normalized === '-' ||
+      normalized === '.' ||
+      normalized === '-.' ||
+      normalized.endsWith('.')
+    ) {
+      return;
+    }
+
+    const parsed = Number(normalized);
+    if (!Number.isNaN(parsed) && Number.isFinite(parsed)) {
+      if (parsed >= min && parsed <= max) {
+        onChange(parsed);
+      }
+    }
+  };
+
+  const commitDraft = () => {
+    const trimmed = draft.trim();
+    const defaultVal =
+      fallbackValue !== undefined
+        ? fallbackValue
+        : Number.isFinite(min)
+          ? Math.max(min, 0)
+          : 0;
+
+    if (trimmed === '' || trimmed === '-' || trimmed === '.' || trimmed === '-.') {
+      const clamped = clampNumber(defaultVal, min, max);
+      setDraft(String(clamped));
+      onChange(clamped);
+      return;
+    }
+    const parsed = Number(trimmed);
+    const next = Number.isNaN(parsed) ? defaultVal : parsed;
+    const clamped = clampNumber(next, min, max);
+    setDraft(String(clamped));
+    onChange(clamped);
+  };
+
+  return (
+    <input
+      {...NO_AUTOFILL_INPUT_PROPS}
+      {...rest}
+      type="text"
+      inputMode={allowDecimal ? 'decimal' : 'numeric'}
+      value={draft}
+      onFocus={(e) => {
+        setFocused(true);
+        e.currentTarget.select();
+        onFocus?.(e);
+      }}
+      onBlur={(e) => {
+        setFocused(false);
+        commitDraft();
+        onBlur?.(e);
+      }}
+      onChange={(e) => handleChange(e.target.value)}
+    />
+  );
 }
 
 const FOCUS_WITHIN =
@@ -32,19 +150,9 @@ export function GlobalNumberField({
   const { appearance } = useSystemConfig();
   const activeStyle = styleOverride ?? appearance.numberInputStyle;
 
-  const clamp = (next: number) => {
-    const rounded = Math.round(next * 1e6) / 1e6;
-    return Math.min(max, Math.max(min, rounded));
-  };
+  const clamp = (next: number) => clampNumber(next, min, max);
   const dec = () => onChange(clamp(value - step));
   const inc = () => onChange(clamp(value + step));
-
-  const parseAndSet = (raw: string) => {
-    const num = Number(raw);
-    if (!Number.isNaN(num)) {
-      onChange(clamp(num));
-    }
-  };
 
   if (activeStyle === 'STEPPER_SIDE') {
     return (
@@ -69,16 +177,14 @@ export function GlobalNumberField({
           >
             <Minus className="w-3.5 h-3.5" />
           </button>
-          <input
+          <NumericInput
             id={id}
-            type="number"
             value={value}
             min={min}
             max={max}
             step={step}
-            {...NO_AUTOFILL_INPUT_PROPS}
-            onChange={(e) => parseAndSet(e.target.value)}
-            className="flex-1 min-w-0 text-center text-sm font-mono tabular-nums bg-transparent outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+            onChange={onChange}
+            className="flex-1 min-w-0 text-center text-sm font-mono tabular-nums bg-transparent outline-none"
             style={{ color: 'var(--text-primary)' }}
           />
           <button
@@ -109,16 +215,14 @@ export function GlobalNumberField({
             borderColor: 'var(--border-subtle)',
           }}
         >
-          <input
+          <NumericInput
             id={id}
-            type="number"
             value={value}
             min={min}
             max={max}
             step={step}
-            {...NO_AUTOFILL_INPUT_PROPS}
-            onChange={(e) => parseAndSet(e.target.value)}
-            className="flex-1 min-w-0 text-sm font-mono tabular-nums bg-transparent outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+            onChange={onChange}
+            className="flex-1 min-w-0 text-sm font-mono tabular-nums bg-transparent outline-none"
             style={{ color: 'var(--text-primary)' }}
           />
           <div
@@ -176,16 +280,14 @@ export function GlobalNumberField({
           >
             <Minus className="w-3.5 h-3.5" />
           </button>
-          <input
+          <NumericInput
             id={id}
-            type="number"
             value={value}
             min={min}
             max={max}
             step={step}
-            {...NO_AUTOFILL_INPUT_PROPS}
-            onChange={(e) => parseAndSet(e.target.value)}
-            className="flex-1 min-w-0 text-center text-sm font-semibold font-mono tabular-nums bg-transparent outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+            onChange={onChange}
+            className="flex-1 min-w-0 text-center text-sm font-semibold font-mono tabular-nums bg-transparent outline-none"
             style={{ color: 'var(--text-primary)' }}
           />
           <button
@@ -219,15 +321,13 @@ export function GlobalNumberField({
             borderColor: 'var(--border-subtle)',
           }}
         >
-          <input
+          <NumericInput
             id={id}
-            type="number"
             value={value}
             min={min}
             max={max}
             step={step}
-            {...NO_AUTOFILL_INPUT_PROPS}
-            onChange={(e) => parseAndSet(e.target.value)}
+            onChange={onChange}
             className="flex-1 min-w-0 px-3 text-sm font-mono tabular-nums bg-transparent outline-none"
             style={{ color: 'var(--text-primary)' }}
           />
@@ -256,15 +356,13 @@ export function GlobalNumberField({
           className="flex items-center gap-2 border-b-2 pb-1.5 transition-colors focus-within:border-[var(--brand-accent)]"
           style={{ borderColor: 'var(--border-strong)' }}
         >
-          <input
+          <NumericInput
             id={id}
-            type="number"
             value={value}
             min={min}
             max={max}
             step={step}
-            {...NO_AUTOFILL_INPUT_PROPS}
-            onChange={(e) => parseAndSet(e.target.value)}
+            onChange={onChange}
             className="w-full bg-transparent text-sm font-mono tabular-nums outline-none"
             style={{ color: 'var(--text-primary)' }}
           />
@@ -282,15 +380,13 @@ export function GlobalNumberField({
       <label htmlFor={id} className="block text-xs font-medium">
         {label}
       </label>
-      <input
+      <NumericInput
         id={id}
-        type="number"
         value={value}
         min={min}
         max={max}
         step={step}
-        {...NO_AUTOFILL_INPUT_PROPS}
-        onChange={(e) => parseAndSet(e.target.value)}
+        onChange={onChange}
         className="w-full h-10 px-3 text-sm font-mono tabular-nums rounded-lg border outline-none transition-all duration-150 hover:border-[var(--border-strong)] focus:border-[var(--brand-accent)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--brand-accent)_22%,transparent)]"
         style={{
           backgroundColor: 'var(--bg-canvas)',

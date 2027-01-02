@@ -37,6 +37,7 @@ import { Md3Switch } from './Md3Switch.js';
 import { ContractDocumentView } from './ContractDocumentView.js';
 import { AddressMapPickerModal } from './AddressMapPickerModal.js';
 import { SignaturePad } from './SignaturePad.js';
+import { NumericInput } from './GlobalNumberField.js';
 
 interface TechOption {
   id: string;
@@ -1010,17 +1011,12 @@ export function CustomerOnboardingModal({
                     <label className="text-[10px] font-medium" style={{ color: 'var(--text-muted)' }}>
                       Día emisión (1–28)
                     </label>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={1}
                       max={28}
+                      fallbackValue={1}
                       value={client.billingDay}
-                      onChange={(e) =>
-                        setClient((p) => ({
-                          ...p,
-                          billingDay: Math.min(28, Math.max(1, Number(e.target.value) || 1)),
-                        }))
-                      }
+                      onChange={(v) => setClient((p) => ({ ...p, billingDay: v }))}
                       className={`${inputClass} font-mono tabular-nums`}
                       style={inputStyle}
                     />
@@ -1029,17 +1025,12 @@ export function CustomerOnboardingModal({
                     <label className="text-[10px] font-medium" style={{ color: 'var(--text-muted)' }}>
                       Plazo (días)
                     </label>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={1}
                       max={60}
+                      fallbackValue={15}
                       value={client.billingDueDays}
-                      onChange={(e) =>
-                        setClient((p) => ({
-                          ...p,
-                          billingDueDays: Math.min(60, Math.max(1, Number(e.target.value) || 15)),
-                        }))
-                      }
+                      onChange={(v) => setClient((p) => ({ ...p, billingDueDays: v }))}
                       className={`${inputClass} font-mono tabular-nums`}
                       style={inputStyle}
                     />
@@ -1426,15 +1417,13 @@ export function CustomerOnboardingModal({
                             className="h-8 px-2.5 text-[11px] rounded-lg border outline-none"
                             style={inputStyle}
                           />
-                          <input
-                            type="number"
+                          <NumericInput
                             min={1}
+                            fallbackValue={1}
                             value={eq.quantity}
-                            onChange={(e) =>
+                            onChange={(v) =>
                               setEquipments((prev) =>
-                                prev.map((x, i) =>
-                                  i === idx ? { ...x, quantity: Number(e.target.value) || 1 } : x,
-                                ),
+                                prev.map((x, i) => (i === idx ? { ...x, quantity: v } : x)),
                               )
                             }
                             className="h-8 px-1.5 text-[11px] rounded-lg border text-center outline-none"
@@ -1518,15 +1507,13 @@ export function CustomerOnboardingModal({
                           className="h-8 px-2.5 text-[11px] rounded-lg border outline-none"
                           style={inputStyle}
                         />
-                        <input
-                          type="number"
+                        <NumericInput
                           min={0}
+                          fallbackValue={0}
                           value={m.quantity}
-                          onChange={(e) =>
+                          onChange={(v) =>
                             setMaterials((prev) =>
-                              prev.map((x, i) =>
-                                i === idx ? { ...x, quantity: Number(e.target.value) || 0 } : x,
-                              ),
+                              prev.map((x, i) => (i === idx ? { ...x, quantity: v } : x)),
                             )
                           }
                           className="h-8 px-1.5 text-[11px] rounded-lg border text-center outline-none"
