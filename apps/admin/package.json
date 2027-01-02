@@ -13,6 +13,8 @@
     "@fastline/shared": "*",
     "@puckeditor/core": "^0.24.3",
     "@vis.gl/react-google-maps": "^1.10.2",
+    "html-to-image": "^2.3.105",
+    "jspdf": "^4.2.1",
     "lucide-react": "^0.475.0",
     "maplibre-gl": "^6.23.0",
     "react": "^19.0.0",

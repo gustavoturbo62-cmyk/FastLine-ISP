@@ -48,7 +48,6 @@ function detectIsVeryLightImage(img: HTMLImageElement): boolean | null {
     if (visibleCount === 0) return true;
     const avgLum = totalLum / visibleCount;
     const darkRatio = darkPixelCount / visibleCount;
-    // Mostly white/very light logo on transparent background
     return avgLum > 220 && darkRatio < 0.12;
   } catch {
     return null;
@@ -56,10 +55,11 @@ function detectIsVeryLightImage(img: HTMLImageElement): boolean | null {
 }
 
 /**
- * Renders the tenant/company logo on white documents (Contract, Receipt, Acta) with:
- * - Automatic fallback chain: logoLightUrl -> logoDarkUrl -> faviconUrl -> styled badge
- * - Automatic detection of white/near-white logos on white paper (swaps to darker asset
- *   if available, or places the white logo inside a crisp dark/accent pill so it is always visible).
+ * Renders the tenant/company logo on white documents (Contract, Receipt, Acta):
+ * - Tries logoLightUrl -> logoDarkUrl -> faviconUrl -> styled text badge
+ * - If a logo is white/near-white on transparent background, checks remaining candidates
+ *   for a dark/colored version; if only a white logo exists, darkens its pixels cleanly
+ *   with CSS filter (brightness(0)) directly on the white page — NO black background box.
  */
 export function DocumentBrandLogo({
   logoLightUrl,
@@ -78,7 +78,6 @@ export function DocumentBrandLogo({
       { url: faviconUrl?.trim() || '', kind: 'favicon' as const },
     ].filter((c) => c.url.length > 0);
 
-    // Deduplicate by URL while preserving order
     const seen = new Set<string>();
     return raw.filter((c) => {
       if (seen.has(c.url)) return false;
@@ -88,12 +87,12 @@ export function DocumentBrandLogo({
   }, [logoLightUrl, logoDarkUrl, faviconUrl]);
 
   const [index, setIndex] = useState(0);
-  const [needsDarkBackdrop, setNeedsDarkBackdrop] = useState(false);
+  const [darkenWhiteLogo, setDarkenWhiteLogo] = useState(false);
 
   const candidatesKey = candidates.map((c) => c.url).join('|');
   useEffect(() => {
     setIndex(0);
-    setNeedsDarkBackdrop(false);
+    setDarkenWhiteLogo(false);
   }, [candidatesKey]);
 
   const current = candidates[index];
@@ -106,41 +105,31 @@ export function DocumentBrandLogo({
     );
   }
 
-  const showDarkPill = needsDarkBackdrop || (current.kind === 'dark' && !logoLightUrl?.trim());
-
   return (
-    <div
-      className={
-        showDarkPill
-          ? 'px-2.5 py-1.5 rounded-xl inline-flex items-center justify-center shrink-0'
-          : 'inline-flex items-center shrink-0'
-      }
-      style={showDarkPill ? { backgroundColor: '#0f172a' } : undefined}
-    >
-      <img
-        key={current.url}
-        src={current.url}
-        alt={tradeName}
-        className={imgClassName}
-        onLoad={(e) => {
-          const isTooLight = detectIsVeryLightImage(e.currentTarget);
-          if (isTooLight === true) {
-            // If there is another logo candidate (e.g. user swapped light/dark), try it first
-            if (index === 0 && candidates.length > 1 && candidates[1]?.kind === 'dark') {
-              setNeedsDarkBackdrop(false);
-              setIndex(1);
-            } else {
-              setNeedsDarkBackdrop(true);
-            }
-          } else if (isTooLight === false) {
-            setNeedsDarkBackdrop(false);
+    <img
+      key={current.url}
+      src={current.url}
+      alt={tradeName}
+      className={imgClassName}
+      style={darkenWhiteLogo ? { filter: 'brightness(0)' } : undefined}
+      onLoad={(e) => {
+        const isTooLight = detectIsVeryLightImage(e.currentTarget);
+        if (isTooLight === true) {
+          if (index + 1 < candidates.length) {
+            setDarkenWhiteLogo(false);
+            setIndex((prev) => prev + 1);
+          } else {
+            // Only white logo available: render crisp dark version directly on white paper (no black box)
+            setDarkenWhiteLogo(true);
           }
-        }}
-        onError={() => {
-          setNeedsDarkBackdrop(false);
-          setIndex((prev) => prev + 1);
-        }}
-      />
-    </div>
+        } else if (isTooLight === false) {
+          setDarkenWhiteLogo(false);
+        }
+      }}
+      onError={() => {
+        setDarkenWhiteLogo(false);
+        setIndex((prev) => prev + 1);
+      }}
+    />
   );
 }

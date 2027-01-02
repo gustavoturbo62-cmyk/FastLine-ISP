@@ -1366,6 +1366,25 @@ publicRouter.get('/installations/:token', async (req, res) => {
   }
 });
 
+// Save generated document PDF (Contract, Receipt, Acta) so mobile/APK can download or share via real URL
+publicRouter.post('/export-pdf', async (req, res) => {
+  const body = (req.body ?? {}) as { dataUrl?: unknown; filename?: unknown };
+  const dataUrl = typeof body.dataUrl === 'string' ? body.dataUrl.trim() : '';
+  if (!dataUrl.startsWith('data:application/pdf')) {
+    return sendError(res, 400, 'VALIDATION_ERROR', 'Se requiere un archivo PDF válido.');
+  }
+  const saved = saveMediaDataUrl({
+    dataUrl,
+    tenantId: 'pdf-exports',
+    mimeHint: 'application/pdf',
+    nameHint: typeof body.filename === 'string' ? body.filename : 'documento.pdf',
+  });
+  if (!saved) {
+    return sendError(res, 400, 'UPLOAD_TOO_LARGE', 'El PDF supera el tamaño máximo permitido.');
+  }
+  return sendOk(res, { url: saved.url, size: saved.size });
+});
+
 // Serve uploaded chat media files from disk (safe path traversal guard)
 publicRouter.get('/uploads/:tenant/:filename', (req, res) => {
   const filePath = resolveUploadPath(String(req.params.tenant ?? ''), String(req.params.filename ?? ''));
@@ -1376,8 +1395,11 @@ publicRouter.get('/uploads/:tenant/:filename', (req, res) => {
   const safeInlineExts = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.mp4', '.webm', '.mov', '.ogg', '.mp3', '.m4a', '.wav', '.pdf']);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
-  if (!safeInlineExts.has(ext)) {
-    res.setHeader('Content-Disposition', `attachment; filename="${path.basename(filePath)}"`);
+  const forceDownload = req.query.download === '1' || req.query.download === 'true';
+  if (forceDownload || !safeInlineExts.has(ext)) {
+    const rawName = typeof req.query.name === 'string' ? req.query.name : path.basename(filePath);
+    const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || path.basename(filePath);
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
   }
   res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   return res.sendFile(filePath);
