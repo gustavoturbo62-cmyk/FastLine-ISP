@@ -14,6 +14,7 @@ import {
   UserCheck,
   Wrench,
 } from 'lucide-react';
+import { DocumentBrandLogo } from './DocumentBrandLogo.js';
 
 export interface ContractDocumentBranding {
   tradeName: string;
@@ -177,8 +178,6 @@ export function ContractDocumentView({
   const hasInstallFee = Number.isFinite(installFeeNum) && installFeeNum > 0;
   const fullAddress = [customer.address, customer.zone, customer.city].filter(Boolean).join(' · ');
   const { date: signedDate, time: signedTime } = formatDateParts(meta?.signedAt);
-  const logoSrc = branding.logoLightUrl || branding.logoDarkUrl || branding.faviconUrl || null;
-  const isDarkOnlyLogo = !branding.logoLightUrl && Boolean(branding.logoDarkUrl);
 
   return (
     <div id={id} className="space-y-6 text-zinc-900 select-text">
@@ -193,28 +192,16 @@ export function ContractDocumentView({
           <div className="space-y-4">
             {/* Header Logo + Título */}
             <div className="flex items-start gap-3 pb-2">
-              {logoSrc ? (
-                <div
-                  className={
-                    isDarkOnlyLogo
-                      ? 'px-2.5 py-1.5 rounded-lg bg-zinc-900 inline-flex items-center justify-center shrink-0 mt-0.5'
-                      : 'inline-flex items-center shrink-0 mt-0.5'
-                  }
-                >
-                  <img
-                    src={logoSrc}
-                    alt={tradeName}
-                    className="h-9 max-w-[125px] w-auto object-contain shrink-0"
-                  />
-                </div>
-              ) : (
-                <div
-                  className="px-2.5 py-1.5 rounded-lg font-extrabold text-sm tracking-tight text-white shrink-0"
-                  style={{ backgroundColor: accent }}
-                >
-                  {tradeName}
-                </div>
-              )}
+              <div className="mt-0.5 shrink-0">
+                <DocumentBrandLogo
+                  logoLightUrl={branding.logoLightUrl}
+                  logoDarkUrl={branding.logoDarkUrl}
+                  faviconUrl={branding.faviconUrl}
+                  tradeName={tradeName}
+                  accentColor={accent}
+                  imgClassName="h-9 max-w-[125px] w-auto object-contain shrink-0"
+                />
+              </div>
               <h2 className="text-[12.5px] leading-snug font-extrabold uppercase tracking-tight text-zinc-900">
                 {title}
               </h2>

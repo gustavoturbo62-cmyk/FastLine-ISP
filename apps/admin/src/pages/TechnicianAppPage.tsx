@@ -1679,7 +1679,9 @@ export function TechnicianAppPage() {
                       tradeName: company.tradeName,
                       legalName: company.legalName || company.tradeName,
                       supportEmail: company.supportEmail,
-                      logoLightUrl: company.logoLightUrl || company.logoDarkUrl,
+                      logoLightUrl: company.logoLightUrl,
+                      logoDarkUrl: company.logoDarkUrl,
+                      faviconUrl: company.faviconUrl,
                     }}
                     customer={{
                       code: contractItem.customer?.code,

@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { ArrowDown, ArrowUp, CheckCircle2, Clock, Printer } from 'lucide-react';
 import { printHtmlElement } from '../lib/printDocument.js';
+import { DocumentBrandLogo } from './DocumentBrandLogo.js';
 
 export interface ReceiptLineItem {
   description: string;
@@ -125,8 +126,6 @@ export function ReceiptDocumentView({
   const lines = Array.isArray(receipt.items) ? receipt.items : [];
   const guaranteedPct = tech.guaranteedPercent ?? 70;
   const articleRef = useRef<HTMLElement | null>(null);
-  const logoSrc = branding.logoLightUrl || branding.logoDarkUrl || branding.faviconUrl || null;
-  const isDarkOnlyLogo = !branding.logoLightUrl && Boolean(branding.logoDarkUrl);
 
   return (
     <article
@@ -140,25 +139,14 @@ export function ReceiptDocumentView({
         style={{ borderColor: '#e4e4e7' }}
       >
         <div className="space-y-1.5 min-w-0">
-          {logoSrc ? (
-            <div
-              className={
-                isDarkOnlyLogo
-                  ? 'px-2.5 py-1.5 rounded-lg bg-zinc-900 inline-flex items-center'
-                  : 'inline-flex items-center'
-              }
-            >
-              <img
-                src={logoSrc}
-                alt={branding.tradeName}
-                className="h-9 max-w-[160px] object-contain"
-              />
-            </div>
-          ) : (
-            <div className="text-xl font-bold tracking-tight" style={{ color: accent }}>
-              {branding.tradeName}
-            </div>
-          )}
+          <DocumentBrandLogo
+            logoLightUrl={branding.logoLightUrl}
+            logoDarkUrl={branding.logoDarkUrl}
+            faviconUrl={branding.faviconUrl}
+            tradeName={branding.tradeName}
+            accentColor={accent}
+            imgClassName="h-9 max-w-[160px] w-auto object-contain"
+          />
           <div className="text-xs text-zinc-600">{branding.legalName}</div>
           {branding.supportEmail && (
             <div className="text-[11px] text-zinc-500">{branding.supportEmail}</div>

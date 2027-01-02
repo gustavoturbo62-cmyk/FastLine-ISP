@@ -17,6 +17,7 @@ import type {
   InstallationStatus,
   PublicInstallationBranding,
 } from '@fastline/shared';
+import { DocumentBrandLogo } from './DocumentBrandLogo.js';
 
 const STATUS_CONFIG: Record<
   InstallationStatus,
@@ -93,8 +94,6 @@ export function InstallationDocumentView({
 }: InstallationDocumentViewProps) {
   const accent = branding.accentColor || '#0070F3';
   const statusMeta = STATUS_CONFIG[record.status];
-  const logoSrc = branding.logoLightUrl || branding.logoDarkUrl || branding.faviconUrl || null;
-  const isDarkOnlyLogo = !branding.logoLightUrl && Boolean(branding.logoDarkUrl);
   const completedChecks = CHECKLIST_LABELS.filter((c) => Boolean(record.checklist?.[c.key])).length;
 
   return (
@@ -111,28 +110,16 @@ export function InstallationDocumentView({
         className={`${compact ? 'p-4 sm:p-5' : 'p-6 sm:p-8'} border-b border-zinc-200 flex flex-col sm:flex-row sm:items-start sm:justify-between print-keep-row gap-4`}
       >
         <div className="flex items-start gap-3.5 min-w-0">
-          {logoSrc ? (
-            <div
-              className={
-                isDarkOnlyLogo
-                  ? 'px-2.5 py-1.5 rounded-xl bg-zinc-900 inline-flex items-center shrink-0'
-                  : 'inline-flex items-center shrink-0'
-              }
-            >
-              <img
-                src={logoSrc}
-                alt={branding.tradeName}
-                className={`${compact ? 'h-9 max-w-[140px]' : 'h-12 max-w-[180px]'} w-auto object-contain shrink-0`}
-              />
-            </div>
-          ) : (
-            <div
-              className={`${compact ? 'w-10 h-10 text-sm' : 'w-12 h-12 text-base'} rounded-2xl flex items-center justify-center font-bold text-white shrink-0`}
-              style={{ backgroundColor: accent }}
-            >
-              {(branding.tradeName || 'F').slice(0, 2).toUpperCase()}
-            </div>
-          )}
+          <DocumentBrandLogo
+            logoLightUrl={branding.logoLightUrl}
+            logoDarkUrl={branding.logoDarkUrl}
+            faviconUrl={branding.faviconUrl}
+            tradeName={branding.tradeName}
+            accentColor={accent}
+            imgClassName={`${compact ? 'h-9 max-w-[140px]' : 'h-12 max-w-[180px]'} w-auto object-contain shrink-0`}
+            fallbackBadgeClassName={`${compact ? 'w-10 h-10 text-sm' : 'w-12 h-12 text-base'} rounded-2xl flex items-center justify-center font-bold text-white shrink-0`}
+            fallbackText={(branding.tradeName || 'F').slice(0, 2).toUpperCase()}
+          />
           <div className="min-w-0">
             <h2 className={`${compact ? 'text-base' : 'text-lg'} font-bold tracking-tight text-zinc-900 truncate`}>
               {branding.tradeName}
